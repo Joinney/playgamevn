@@ -25,10 +25,11 @@ import { WaveSimulation } from '../world/WaveSimulation';
 import { LiveFish, WildlifeAndFish } from '../world/WildlifeAndFish';
 
 const SHOWCASE_WAYPOINTS: [number, number][] = [
-  [-2.6, 1.4],
-  [4.8, -4.6],
-  [2.2, 5.4],
-  [-5.8, -2.0]
+  [-4.2, -1.8],
+  [8.4, -7.2],
+  [7.6, 8.5],
+  [-11.8, 6.4],
+  [-6.8, -4.6]
 ];
 
 export class FishingController {
@@ -211,7 +212,7 @@ export class FishingController {
           this.hoverPoint.x - this.skiff.boatGroup.position.x,
           this.hoverPoint.z - this.skiff.boatGroup.position.z
         );
-        if (distFromBoat >= 2.1 && distFromBoat <= 15.0) {
+        if (distFromBoat >= 2.1 && distFromBoat <= 19.5) {
           this.startCast(this.hoverPoint.x, this.hoverPoint.z);
           this.hasUsedCastInPlay = true;
           this.onStateChanged?.();
@@ -411,7 +412,7 @@ export class FishingController {
         this.hoverPoint.x - this.skiff.boatGroup.position.x,
         this.hoverPoint.z - this.skiff.boatGroup.position.z
       );
-      this.env.setReticle(this.hoverPoint.x, this.hoverPoint.z, dist >= 2.1 && dist <= 15.0);
+      this.env.setReticle(this.hoverPoint.x, this.hoverPoint.z, dist >= 2.1 && dist <= 19.5);
     } else {
       this.env.setReticle(0, 0, false);
     }

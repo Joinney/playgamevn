@@ -32,7 +32,7 @@ const camera = new THREE.PerspectiveCamera(
   28.5,
   window.innerWidth / window.innerHeight,
   1.0,
-  180
+  260
 );
 camera.position.set(-1.4, 22.8, 21.4);
 
@@ -108,8 +108,8 @@ window.addEventListener('keyup', (e) => {
 // Smooth User Scroll/Pinch Zoom + Optional Right-Drag Camera Orbit + Dynamic Action Zoom!
 let targetUserZoom = 1.0;
 let currentUserZoom = 1.0;
-const MIN_ZOOM = 0.45; // Close-up macro view
-const MAX_ZOOM = 1.75; // Wide cove panorama
+const MIN_ZOOM = 0.42; // Close-up macro view
+const MAX_ZOOM = 2.55; // Grand panoramic view across the expanded multi-bay lake
 
 let targetOrbitYaw = 0.0;
 let currentOrbitYaw = 0.0;
@@ -262,10 +262,10 @@ function animate(): void {
   vfx.update(dt, elapsed);
 
   const distWaterfall = Math.hypot(
-    skiff.boatGroup.position.x - 9.8,
-    skiff.boatGroup.position.z + 7.8
+    skiff.boatGroup.position.x - 27.3,
+    skiff.boatGroup.position.z + 20.6
   );
-  const wfProx = THREE.MathUtils.clamp(1 - distWaterfall / 24, 0, 1);
+  const wfProx = THREE.MathUtils.clamp(1 - distWaterfall / 38, 0, 1);
   sound.updateAmbience(dt, controller.tod, controller.weather, wfProx);
 
   const boatPos = skiff.boatGroup.position;

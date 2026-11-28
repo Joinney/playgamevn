@@ -130,7 +130,14 @@ export class CoveEnvironment {
   private hemiLight: THREE.HemisphereLight;
   private boathouseLantern: THREE.PointLight;
   private boathouseHalo!: THREE.Sprite;
+  private isletHalo!: THREE.Sprite;
+  private pierHalo!: THREE.Sprite;
+  private campfireLight!: THREE.PointLight;
+  private campfireHalo!: THREE.Sprite;
+  private campfireFlames: THREE.Mesh[] = [];
+  private mooredDinghy?: THREE.Group;
   private boathouseWindowMat: THREE.MeshBasicMaterial;
+  private sunOffset = new THREE.Vector3();
   private waterUniforms: Record<string, THREE.IUniform>;
   private waterfallUniforms: Record<string, THREE.IUniform>;
   private waterfallSurfaceFXGroup = new THREE.Group();
@@ -212,22 +219,26 @@ export class CoveEnvironment {
     );
     this.scene.add(this.hemiLight);
 
+    this.sunOffset.copy(initP.sunPos);
     this.sunLight = new THREE.DirectionalLight(initP.sunColor.getHex(), initP.sunIntensity);
     this.sunLight.position.copy(initP.sunPos);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 4;
-    this.sunLight.shadow.camera.far = 85;
-    const d = 26;
+    this.sunLight.shadow.camera.far = 110;
+    const d = 36;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.02;
+    this.sunLight.shadow.normalBias = 0.024;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
 
-    this.boathouseLantern = new THREE.PointLight(0xffb457, initP.lanternStrength, 18, 1.45);
+    this.boathouseLantern = new THREE.PointLight(0xffb457, initP.lanternStrength, 22, 1.4);
+    this.campfireLight = new THREE.PointLight(0xff7b29, 0, 20, 1.45);
+    this.scene.add(this.campfireLight);
     this.boathouseWindowMat = new THREE.MeshBasicMaterial({ color: 0xdfe3c8 });
     this.waterfallUniforms = {
       uTime: { value: 0 },
@@ -242,6 +253,9 @@ export class CoveEnvironment {
     this.buildBoathouseAndDock();
     this.buildWeepingWillow();
     this.buildNorthWaterfall();
+    this.buildEastPineIslet();
+    this.buildSouthwestFishingPier();
+    this.buildSoutheastCampsite();
     this.buildSubmergedBouldersAndProps();
     this.buildLilyPads();
 
@@ -252,7 +266,7 @@ export class CoveEnvironment {
       uWaveSimMap: { value: this.waveSim.texture },
       uWaveDomainSize: { value: WAVE_DOMAIN_SIZE },
       uCameraNear: { value: 0.5 },
-      uCameraFar: { value: 180.0 },
+      uCameraFar: { value: 240.0 },
       uShallowColor: { value: initP.shallowWater.clone() },
       uDeepColor: { value: initP.deepWater.clone() },
       uSkyReflectColor: { value: initP.skyReflectColor.clone() },
@@ -260,7 +274,9 @@ export class CoveEnvironment {
       uSunColor: { value: initP.sunColor.clone() },
       uSunSparkleStrength: { value: initP.sunSparkleStrength },
       uBoatLanternPos: { value: new THREE.Vector3(0, 0.8, 0) },
-      uDockLanternPos: { value: new THREE.Vector3(-6.9, 2.3, -3.5) },
+      uDockLanternPos: { value: new THREE.Vector3(-9.9, 2.3, -5.8) },
+      uIsletLanternPos: { value: new THREE.Vector3(11.6, 1.9, 3.2) },
+      uPierLanternPos: { value: new THREE.Vector3(-20.4, 1.9, 11.8) },
       uLanternStrength: { value: initP.lanternStrength }
     };
     this.waterMesh = this.createWaterMesh();
@@ -313,37 +329,82 @@ export class CoveEnvironment {
     renderer.setRenderTarget(prevTarget);
   }
 
+  public getShoreRadius(ang: number): number {
+    return (
+      35.5 +
+      Math.sin(ang * 2.0 - 0.45) * 4.2 +
+      Math.cos(ang * 3.0 + 0.75) * 3.1 +
+      Math.sin(ang * 5.0 - 1.1) * 1.6
+    );
+  }
+
+  private getShoreWorldPoint(ang: number, radialOffset = 0): [number, number] {
+    const r0 = this.getShoreRadius(ang) + radialOffset;
+    const x0 = (r0 / 0.92) * Math.cos(ang);
+    const z0 = (r0 / 0.96) * Math.sin(ang);
+    const refinedAng = Math.atan2(z0, x0);
+    const r = this.getShoreRadius(refinedAng) + radialOffset;
+    return [(r / 0.92) * Math.cos(ang), (r / 0.96) * Math.sin(ang)];
+  }
+
   public getBedHeight(x: number, z: number): number {
     const ang = Math.atan2(z, x);
-    const shoreRadius = 18.0 + Math.sin(ang * 3.0 + 0.5) * 1.1 + Math.cos(ang * 2.0 - 0.8) * 0.85;
+    const shoreRadius = this.getShoreRadius(ang);
     const dist = Math.hypot(x * 0.92, z * 0.96);
 
-    if (dist > shoreRadius - 3.6) {
-      const t = THREE.MathUtils.clamp((dist - (shoreRadius - 3.6)) / 4.8, 0, 1.5);
-      return -1.4 + t * t * 1.65;
+    let h = -2.25;
+
+    // Deep Sanctuary Abyss in the Southeast / South basin
+    const dSanctuary = Math.hypot(x - 7.5, z - 16.5);
+    h -= Math.exp(-(dSanctuary * dSanctuary) / 140) * 2.35;
+
+    // Winding Central Deep Channel from NW past the Islet to South Bay
+    const dChannelA = Math.hypot(x + 2.5, z - 1.5);
+    h -= Math.exp(-(dChannelA * dChannelA) / 135) * 1.15;
+    const dChannelB = Math.hypot(x - 4.5, z - 9.5);
+    h -= Math.exp(-(dChannelB * dChannelB) / 120) * 1.1;
+
+    // Northeast Waterfall plunge basin carved deep right in front of the NE cliff canyon
+    const dWfPlunge = Math.hypot(x - 26.2, z + 19.6);
+    h -= Math.exp(-(dWfPlunge * dWfPlunge) / 72) * 2.15;
+
+    // Lush shallow Southwest Reed & Sandbar Bay
+    const dSWShoal = Math.hypot(x + 17.5, z - 11.5);
+    h += Math.exp(-(dSWShoal * dSWShoal) / 125) * 1.05;
+
+    // Northwest Weeping Willow & Boathouse headland shelf
+    const dWillowPoint = Math.hypot((x + 18.2) * 0.95, (z + 9.2) * 1.05);
+    h += Math.exp(-(dWillowPoint * dWillowPoint) / 18.5) * 3.05;
+
+    // Scenic Mid-Lake East Windswept Pine Islet (creates natural sandy shoal + shoreline foam ring!)
+    const dIslet = Math.hypot((x - 14.5) * 0.95, (z - 5.2) * 1.05);
+    h += Math.exp(-(dIslet * dIslet) / 17.5) * 3.25;
+
+    // Outer multi-bay sandy beach sloping into rolling green meadows & pine hills
+    if (dist > shoreRadius - 5.2) {
+      const t = THREE.MathUtils.clamp((dist - (shoreRadius - 5.2)) / 5.2, 0, 3.2);
+      const bankH = -1.65 + t * t * 1.65;
+      const hillUndulation =
+        t > 1.0 ? (Math.sin(x * 0.11 + 0.6) * Math.cos(z * 0.11 - 0.4) + 1.0) * (t - 1.0) * 0.65 : 0;
+      h = Math.max(h, Math.min(4.2, bankH + hillUndulation));
     }
-
-    let h = -2.1;
-    const dSanctuary = Math.hypot(x - 1.8, z - 8.5);
-    h -= Math.exp(-(dSanctuary * dSanctuary) / 55) * 2.1;
-
-    const dChannel = Math.hypot(x - 1.2, z - 3.2);
-    h -= Math.exp(-(dChannel * dChannel) / 75) * 1.15;
-
-    const dNW = Math.hypot(x + 9.5, z + 6.5);
-    h += Math.exp(-(dNW * dNW) / 75) * 0.95;
 
     return h;
   }
 
   public getZoneAt(x: number, z: number): CoveZone {
-    if (Math.hypot(x - 10.2, z + 7.8) < 8.5) {
+    if (Math.hypot(x - 26.5, z + 20.0) < 15.0) {
       return 'Waterfall & Stones';
     }
-    if (Math.hypot(x - 1.8, z - 8.5) < 6.4) {
+    if (Math.hypot(x - 7.5, z - 16.5) < 12.0 || (z > 13.5 && x > -2.0)) {
       return 'Sanctuary Depths';
     }
-    if (x < -4.2 || Math.hypot(x - 6.0, z - 1.8) < 5.0 || Math.hypot(x + 3.4, z + 3.2) < 4.6) {
+    if (
+      x < -9.5 ||
+      Math.hypot(x - 14.5, z - 5.2) < 7.8 ||
+      Math.hypot(x + 17.5, z - 11.5) < 9.5 ||
+      this.getBedHeight(x, z) > -1.45
+    ) {
       return 'Shallows & Reeds';
     }
     return 'Deep Channel';
@@ -438,32 +499,40 @@ export class CoveEnvironment {
   }
 
   private buildSeabedAndGreenShore(): void {
-    const geo = new THREE.PlaneGeometry(72, 72, 136, 136);
+    const geo = new THREE.PlaneGeometry(164, 164, 248, 248);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const colors: number[] = [];
+    const cHighHill = new THREE.Color(0x5b9449);
     const cMeadowBright = new THREE.Color(0x88bd66);
     const cMeadowBank = new THREE.Color(0x6ea354);
+    const cWetSand = new THREE.Color(0xb8ad8e);
     const cSandShelf = new THREE.Color(0x478591);
     const cMidBed = new THREE.Color(0x286778);
-    const cDeepBed = new THREE.Color(0x164457);
+    const cDeepBed = new THREE.Color(0x133e50);
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      const n = (fbm3D(x * 0.2, 0, z * 0.2, 3) - 0.5) * 0.26;
-      const y = this.getBedHeight(x, z) + (this.getBedHeight(x, z) > 0.1 ? n * 0.35 : n);
+      const baseH = this.getBedHeight(x, z);
+      const n = (fbm3D(x * 0.16, 0, z * 0.16, 3) - 0.5) * 0.28;
+      const y = baseH + (baseH > 0.08 ? n * 0.42 : n);
       pos.setY(i, y);
 
-      if (y > 0.18) {
-        tmp.copy(cMeadowBank).lerp(cMeadowBright, Math.min(1, (y - 0.18) / 0.8));
-      } else if (y > -0.15) {
-        tmp.copy(cSandShelf).lerp(cMeadowBank, (y + 0.15) / 0.33);
-      } else if (y > -1.85) {
-        tmp.copy(cSandShelf).lerp(cMidBed, (-y - 0.15) / 1.7);
+      if (y > 1.35) {
+        tmp.copy(cMeadowBright).lerp(cHighHill, Math.min(1, (y - 1.35) / 2.2));
+      } else if (y > 0.24) {
+        tmp.copy(cMeadowBank).lerp(cMeadowBright, Math.min(1, (y - 0.24) / 0.95));
+      } else if (y > -0.02) {
+        // Realistic sandy/pebbly shoreline beach margin between water and grass
+        tmp.copy(cWetSand).lerp(cMeadowBank, (y + 0.02) / 0.26);
+      } else if (y > -0.32) {
+        tmp.copy(cSandShelf).lerp(cWetSand, (y + 0.32) / 0.3);
+      } else if (y > -2.05) {
+        tmp.copy(cSandShelf).lerp(cMidBed, (-y - 0.32) / 1.73);
       } else {
-        tmp.copy(cMidBed).lerp(cDeepBed, Math.min(1, (-y - 1.85) / 2.2));
+        tmp.copy(cMidBed).lerp(cDeepBed, Math.min(1, (-y - 2.05) / 2.4));
       }
       colors.push(tmp.r, tmp.g, tmp.b);
     }
@@ -482,11 +551,86 @@ export class CoveEnvironment {
     this.group.add(bed);
   }
 
+  private createPineTree(height: number, seed: number): THREE.Group {
+    const g = new THREE.Group();
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x543e2e, roughness: 0.9, flatShading: true });
+    const needleDark = new THREE.MeshStandardMaterial({ color: 0x3b7548, roughness: 0.84, flatShading: true });
+    const needleMid = new THREE.MeshStandardMaterial({ color: 0x4b8a55, roughness: 0.84, flatShading: true });
+
+    const trunkH = height * 0.38;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, trunkH, 7), trunkMat);
+    trunk.position.y = trunkH * 0.5;
+    trunk.castShadow = true;
+    g.add(trunk);
+
+    const tiers = 4;
+    for (let t = 0; t < tiers; t++) {
+      const ratio = t / (tiers - 1);
+      const coneR = height * (0.34 - ratio * 0.18);
+      const coneH = height * (0.34 - ratio * 0.06);
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(coneR, coneH, 8),
+        t % 2 === 0 ? needleDark : needleMid
+      );
+      cone.position.y = trunkH * 0.72 + t * (height * 0.19);
+      cone.rotation.y = seed + t * 0.65;
+      cone.castShadow = true;
+      cone.receiveShadow = true;
+      g.add(cone);
+    }
+    return g;
+  }
+
+  private createBirchTree(height: number, seed: number): THREE.Group {
+    const g = new THREE.Group();
+    const birchBarkMat = new THREE.MeshStandardMaterial({ color: 0xe6e3d8, roughness: 0.78 });
+    const knotMat = new THREE.MeshStandardMaterial({ color: 0x3a3833, roughness: 0.9 });
+    const leafGoldGreen = new THREE.MeshStandardMaterial({
+      color: seed % 2 === 0 ? 0x82c25f : 0x99c958,
+      roughness: 0.8,
+      flatShading: true
+    });
+
+    const trunkH = height * 0.62;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.17, trunkH, 7), birchBarkMat);
+    trunk.position.y = trunkH * 0.5;
+    trunk.rotation.z = Math.sin(seed) * 0.06;
+    trunk.castShadow = true;
+    g.add(trunk);
+
+    for (let k = 0; k < 4; k++) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.15, 0.08, 7), knotMat);
+      band.position.y = 0.45 + k * (trunkH * 0.2);
+      g.add(band);
+    }
+
+    const crowns: [number, number, number, number][] = [
+      [0, trunkH + 0.35, 0, height * 0.28],
+      [0.45, trunkH - 0.1, 0.3, height * 0.21],
+      [-0.42, trunkH + 0.05, -0.25, height * 0.22]
+    ];
+    crowns.forEach(([cx, cy, cz, cr]) => {
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(cr, 1), leafGoldGreen);
+      puff.position.set(cx, cy, cz);
+      puff.scale.y = 0.82;
+      puff.castShadow = true;
+      g.add(puff);
+    });
+    return g;
+  }
+
   private buildShorelineFloraAndLogs(): void {
     const stalkMat = new THREE.MeshStandardMaterial({ color: 0x4e8645, roughness: 0.85 });
     const cattailHeadMat = new THREE.MeshStandardMaterial({ color: 0x69452c, roughness: 0.9 });
     const logBarkMat = new THREE.MeshStandardMaterial({ color: 0x6d695e, roughness: 0.9, flatShading: true });
     const logEndMat = new THREE.MeshStandardMaterial({ color: 0x45413a, roughness: 0.92 });
+    const rockTex = createPainterlyRockTexture();
+    const shoreRockMat = new THREE.MeshStandardMaterial({
+      map: rockTex,
+      color: 0x869e9c,
+      roughness: 0.78,
+      flatShading: true
+    });
     const treeMat1 = new THREE.MeshStandardMaterial({
       color: 0x65a357,
       roughness: 0.82,
@@ -497,71 +641,137 @@ export class CoveEnvironment {
       roughness: 0.82,
       flatShading: true
     });
+    const flowerColors = [0xf6e06d, 0xf2a7c3, 0xb8a4f2, 0xffffff];
+    const flowerMats = flowerColors.map(
+      (col) => new THREE.MeshBasicMaterial({ color: col })
+    );
 
-    const cattailAngles = [-2.25, -1.82, -1.48, -1.22, 2.38, 2.68, 0.58];
+    // 1. Lush Cattail & Bullrush Stands along shallow bays & marsh margins
+    const cattailAngles = [
+      -2.75, -2.42, -2.05, -1.68, -1.35, -0.98, 0.15, 0.48,
+      1.05, 1.42, 1.88, 2.22, 2.48, 2.72, 2.95, -3.02
+    ];
     cattailAngles.forEach((ang, idx) => {
-      for (let s = 0; s < 5; s++) {
-        const a = ang + (s - 2) * 0.026;
-        const r = 18.6 + (s % 2) * 0.45;
-        const cx = Math.cos(a) * r;
-        const cz = Math.sin(a) * r * 0.96;
+      for (let s = 0; s < 7; s++) {
+        const a = ang + (s - 3) * 0.018;
+        const [cx, cz] = this.getShoreWorldPoint(a, -0.55 + (s % 3) * 0.42);
         const cy = this.getBedHeight(cx, cz);
-        if (cy < 0.06) continue;
+        if (cy < -0.35 || cy > 0.65) continue;
 
-        const h = 1.35 + (s % 3) * 0.25;
-        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.036, h, 6), stalkMat);
-        stalk.position.set(cx, cy + h * 0.5, cz);
+        const h = 1.35 + (s % 3) * 0.3;
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.038, h, 6), stalkMat);
+        stalk.position.set(cx, Math.max(-0.08, cy) + h * 0.5, cz);
         stalk.rotation.z = ((s + idx) % 3 - 1) * 0.09;
         stalk.castShadow = true;
         this.group.add(stalk);
 
         if (s % 2 === 0) {
-          const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.24, 4, 6), cattailHeadMat);
-          head.position.set(cx, cy + h * 0.78, cz);
+          const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.25, 4, 6), cattailHeadMat);
+          head.position.set(cx, Math.max(-0.08, cy) + h * 0.78, cz);
           head.rotation.z = stalk.rotation.z;
           this.group.add(head);
         }
       }
     });
 
-    const logs: [number, number, number][] = [
-      [-13.8, -13.4, 0.25],
-      [6.8, -17.0, 1.48]
+    // 2. Half-submerged Driftwood Logs & Fallen Shoreline Timbers (great fish & turtle habitat!)
+    const logSpecs: [number, number, number][] = [
+      [-1.95, -0.8, 0.35],
+      [2.35, -1.4, 1.12],
+      [2.82, -0.6, -0.45],
+      [1.25, -0.5, 1.65],
+      [-0.22, -0.9, 0.85]
     ];
-    logs.forEach(([lx, lz, rotY]) => {
-      const ly = Math.max(0.22, this.getBedHeight(lx, lz));
+    logSpecs.forEach(([ang, offset, rotY]) => {
+      const [lx, lz] = this.getShoreWorldPoint(ang, offset);
+      const ly = Math.max(-0.06, this.getBedHeight(lx, lz));
       const logGroup = new THREE.Group();
-      logGroup.position.set(lx, ly + 0.22, lz);
+      logGroup.position.set(lx, ly + 0.18, lz);
       logGroup.rotation.y = rotY;
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 2.4, 8), logBarkMat);
+      logGroup.rotation.z = 0.06;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 2.8, 8), logBarkMat);
       body.rotation.z = Math.PI / 2;
       body.castShadow = true;
-      const hollow = new THREE.Mesh(new THREE.CircleGeometry(0.21, 8), logEndMat);
+      const hollow = new THREE.Mesh(new THREE.CircleGeometry(0.22, 8), logEndMat);
       hollow.rotation.y = Math.PI / 2;
-      hollow.position.x = 1.21;
+      hollow.position.x = 1.41;
       logGroup.add(body, hollow);
       this.group.add(logGroup);
     });
 
-    const shoreTrees: [number, number, number][] = [
-      [-16.8, -14.0, 2.3],
-      [-3.8, -18.8, 2.1],
-      [2.2, -19.0, 1.7],
-      [18.4, -11.5, 2.4],
-      [17.4, 12.2, 2.6],
-      [-17.5, 11.8, 2.5]
-    ];
-    shoreTrees.forEach(([tx, tz, rad], i) => {
-      const ty = Math.max(0.2, this.getBedHeight(tx, tz));
-      const puff = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(rad, 1),
-        i % 2 === 0 ? treeMat1 : treeMat2
+    // 3. Natural Shoreline Boulders & Pebble Clusters around the lake rim
+    for (let b = 0; b < 22; b++) {
+      const ang = (b / 22) * Math.PI * 2 + 0.13;
+      if (Math.abs(ang + 0.65) < 0.28) continue; // Keep waterfall canyon clear
+      const [rx, rz] = this.getShoreWorldPoint(ang, (b % 3 - 1) * 0.85);
+      const ry = this.getBedHeight(rx, rz);
+      const scaleX = 0.75 + (b % 4) * 0.38;
+      const scaleY = 0.45 + (b % 3) * 0.24;
+      const rockGeo = this.createSculptedRockGeo(
+        scaleX,
+        scaleY,
+        scaleX * 0.88,
+        b * 2.3 + 5,
+        'horizontal',
+        0.05,
+        false,
+        2
       );
-      puff.position.set(tx, ty + rad * 0.68, tz);
-      puff.scale.y = 0.78;
-      puff.castShadow = true;
-      this.group.add(puff);
-    });
+      const rock = new THREE.Mesh(rockGeo, shoreRockMat);
+      rock.position.set(rx, ry + scaleY * 0.25, rz);
+      rock.rotation.y = b * 0.9;
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      this.group.add(rock);
+    }
+
+    // 4. Layered Conifer Pines, Silver Birches & Meadow Trees framing the expanded lake
+    for (let t = 0; t < 38; t++) {
+      const ang = (t / 38) * Math.PI * 2 + (t % 2) * 0.04;
+      if (Math.abs(ang + 0.66) < 0.22) continue; // Behind waterfall cliffs handled separately
+      const inland = 3.2 + (t % 5) * 2.6;
+      const [tx, tz] = this.getShoreWorldPoint(ang, inland);
+      const ty = Math.max(0.2, this.getBedHeight(tx, tz));
+
+      if (t % 3 === 0) {
+        const pine = this.createPineTree(4.6 + (t % 4) * 0.95, t * 1.3);
+        pine.position.set(tx, ty - 0.1, tz);
+        this.group.add(pine);
+      } else if (t % 3 === 1) {
+        const birch = this.createBirchTree(4.2 + (t % 3) * 0.75, t);
+        birch.position.set(tx, ty - 0.08, tz);
+        this.group.add(birch);
+      } else {
+        const rad = 2.0 + (t % 3) * 0.55;
+        const puff = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(rad, 1),
+          t % 2 === 0 ? treeMat1 : treeMat2
+        );
+        puff.position.set(tx, ty + rad * 0.68, tz);
+        puff.scale.y = 0.78;
+        puff.castShadow = true;
+        this.group.add(puff);
+      }
+    }
+
+    // 5. Wildflower Meadow Patches along the sunny grassy banks
+    const petalGeo = new THREE.SphereGeometry(0.085, 6, 5);
+    petalGeo.scale(1, 0.55, 1);
+    for (let f = 0; f < 28; f++) {
+      const ang = (f / 28) * Math.PI * 2 + 0.21;
+      const [fx, fz] = this.getShoreWorldPoint(ang, 1.8 + (f % 4) * 1.4);
+      const fy = this.getBedHeight(fx, fz);
+      if (fy < 0.25) continue;
+      const mat = flowerMats[f % flowerMats.length];
+      for (let p = 0; p < 6; p++) {
+        const px = fx + Math.cos(p * 1.4 + f) * (0.35 + (p % 3) * 0.28);
+        const pz = fz + Math.sin(p * 1.7 + f) * (0.35 + (p % 3) * 0.28);
+        const py = this.getBedHeight(px, pz);
+        const blossom = new THREE.Mesh(petalGeo, mat);
+        blossom.position.set(px, py + 0.08, pz);
+        this.group.add(blossom);
+      }
+    }
   }
 
   /**
@@ -569,9 +779,9 @@ export class CoveEnvironment {
    */
   private buildBoathouseAndDock(): void {
     const bhGroup = new THREE.Group();
-    bhGroup.position.set(-8.6, 0, -6.8);
-    bhGroup.rotation.y = 0.16;
-    bhGroup.scale.setScalar(0.84);
+    bhGroup.position.set(-10.8, 0, -8.2);
+    bhGroup.rotation.y = 0.18;
+    bhGroup.scale.setScalar(0.86);
     this.group.add(bhGroup);
 
     const plankTex = createWoodPlankTexture();
@@ -786,11 +996,43 @@ export class CoveEnvironment {
     this.boathouseHalo.position.set(2.1, deckY + 1.45, 3.9);
     bhGroup.add(this.boathouseHalo);
 
-    this.boathouseLantern.position.set(-6.8, 2.5, -3.5);
+    this.boathouseLantern.position.set(-8.42, 2.52, -5.22);
     this.scene.add(this.boathouseLantern);
 
-    this.obstacles.push({ x: -8.6, z: -6.5, r: 3.5 });
-    this.obstacles.push({ x: -8.2, z: -4.1, r: 2.4 });
+    // Realistic Moored Spare Wooden Dinghy gently bobbing alongside the dock + mooring rope!
+    const dinghy = new THREE.Group();
+    dinghy.position.set(3.25, 0.08, 2.45);
+    dinghy.rotation.y = 0.28;
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x8d5a3b, roughness: 0.78 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xe6decb, roughness: 0.72 });
+    const hullBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.48, 0.42, 12), hullMat);
+    hullBottom.scale.set(0.88, 1, 2.15);
+    hullBottom.castShadow = true;
+    dinghy.add(hullBottom);
+    const gunwale = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.055, 6, 18), trimMat);
+    gunwale.rotation.x = Math.PI / 2;
+    gunwale.scale.set(0.88, 2.15, 1);
+    gunwale.position.y = 0.2;
+    dinghy.add(gunwale);
+    [-0.45, 0.35].forEach((bz) => {
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.24), woodDeckMat);
+      bench.position.set(0, 0.14, bz);
+      dinghy.add(bench);
+    });
+    bhGroup.add(dinghy);
+    this.mooredDinghy = dinghy;
+
+    const tieRopeGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(2.1, deckY + 0.22, 3.85),
+      new THREE.Vector3(2.75, 0.62, 3.4),
+      new THREE.Vector3(3.15, 0.26, 3.65)
+    ]);
+    bhGroup.add(
+      new THREE.Line(tieRopeGeo, new THREE.LineBasicMaterial({ color: 0xd4be94 }))
+    );
+
+    this.obstacles.push({ x: -10.8, z: -7.9, r: 3.6 });
+    this.obstacles.push({ x: -10.2, z: -5.4, r: 2.6 });
   }
 
   /**
@@ -832,7 +1074,7 @@ export class CoveEnvironment {
     });
 
     const wg = new THREE.Group();
-    wg.position.set(-13.8, 0, -5.0);
+    wg.position.set(-16.8, 0, -8.4);
     this.group.add(wg);
 
     const bankGeo = this.createSculptedRockGeo(3.2, 1.3, 3.0, 17, 'horizontal', 0.05, true, 3);
@@ -895,7 +1137,7 @@ export class CoveEnvironment {
       this.willowFronds.push(frond);
     }
 
-    this.obstacles.push({ x: -13.8, z: -5.0, r: 3.85 });
+    this.obstacles.push({ x: -17.2, z: -8.6, r: 4.5 });
   }
 
   /**
@@ -973,8 +1215,8 @@ export class CoveEnvironment {
    */
   private buildNorthWaterfall(): void {
     const wfGroup = new THREE.Group();
-    wfGroup.position.set(10.6, 0, -8.2);
-    wfGroup.rotation.y = -0.35;
+    wfGroup.position.set(28.2, 0, -21.8);
+    wfGroup.rotation.y = -0.58;
     this.group.add(wfGroup);
     wfGroup.add(this.waterfallSurfaceFXGroup);
 
@@ -1457,7 +1699,15 @@ export class CoveEnvironment {
       });
     }
 
-    this.obstacles.push({ x: 10.4, z: -7.9, r: 5.55 });
+    // Crown the upper waterfall canyon cliffs with windswept mountain pines
+    const leftCliffPine = this.createPineTree(4.8, 2.1);
+    leftCliffPine.position.set(-3.2, 4.65, -2.4);
+    wfGroup.add(leftCliffPine);
+    const rightCliffPine = this.createPineTree(5.2, 5.4);
+    rightCliffPine.position.set(3.1, 4.85, -2.2);
+    wfGroup.add(rightCliffPine);
+
+    this.obstacles.push({ x: 28.0, z: -21.5, r: 5.8 });
   }
 
   private resetWaterfallDrop(
@@ -1499,6 +1749,336 @@ export class CoveEnvironment {
   }
 
   /**
+   * Scenic Mid-Lake East Windswept Pine Islet + Channel Navigation Beacon
+   */
+  private buildEastPineIslet(): void {
+    const ix = 14.5;
+    const iz = 5.2;
+    const isletGroup = new THREE.Group();
+    isletGroup.position.set(ix, 0, iz);
+    this.group.add(isletGroup);
+
+    const rockTex = createPainterlyRockTexture();
+    const rockMat = new THREE.MeshStandardMaterial({
+      map: rockTex,
+      color: 0x7f9fa4,
+      roughness: 0.74,
+      flatShading: true
+    });
+    const mossMat = new THREE.MeshStandardMaterial({
+      color: 0x7cb85e,
+      roughness: 0.85,
+      flatShading: true
+    });
+
+    const rocks: [number, number, number, number, number, number][] = [
+      [-0.6, 0.52, -0.3, 1.55, 0.85, 1.35],
+      [0.95, 0.38, 0.55, 1.25, 0.68, 1.15],
+      [-1.35, 0.12, 0.85, 0.85, 0.48, 0.78]
+    ];
+    rocks.forEach(([rx, ry, rz, sx, sy, sz], i) => {
+      const rGeo = this.createSculptedRockGeo(sx, sy, sz, 31 + i * 4.1, 'horizontal', 0.06, true, 2);
+      const mesh = new THREE.Mesh(rGeo, rockMat);
+      mesh.position.set(rx, ry, rz);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      isletGroup.add(mesh);
+
+      const mGeo = this.createSculptedRockGeo(sx * 0.82, 0.26, sz * 0.82, 41 + i * 3, 'horizontal', 0.02, false, 2);
+      const moss = new THREE.Mesh(mGeo, mossMat);
+      moss.position.set(rx, ry + sy * 0.5, rz);
+      isletGroup.add(moss);
+    });
+
+    // Windswept twin lakeside pines leaning slightly over the channel
+    const mainPine = this.createPineTree(5.4, 3.7);
+    mainPine.position.set(-0.35, 0.82, -0.25);
+    mainPine.rotation.z = 0.08;
+    isletGroup.add(mainPine);
+
+    const youngPine = this.createPineTree(3.5, 8.2);
+    youngPine.position.set(0.95, 0.62, 0.45);
+    youngPine.rotation.z = -0.11;
+    isletGroup.add(youngPine);
+
+    // Timber Channel Navigation Beacon Post standing in the shallow NW reef of the islet
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x59493a, roughness: 0.88 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x262b2e, roughness: 0.5, metalness: 0.45 });
+    const beaconX = -2.7;
+    const beaconZ = -1.7;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 2.8, 10), postMat);
+    post.position.set(beaconX, 0.65, beaconZ);
+    post.castShadow = true;
+    isletGroup.add(post);
+
+    const foamCollar = new THREE.Mesh(
+      new THREE.RingGeometry(0.18, 0.42, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0xf7fbfb,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    foamCollar.rotation.x = -Math.PI / 2;
+    foamCollar.position.set(beaconX, 0.035, beaconZ);
+    isletGroup.add(foamCollar);
+
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.18, 8), ironMat);
+    cap.position.set(beaconX, 2.18, beaconZ);
+    isletGroup.add(cap);
+
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.13, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffdf9a })
+    );
+    bulb.position.set(beaconX, 2.02, beaconZ);
+    isletGroup.add(bulb);
+
+    this.isletHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.createHaloTexture(255, 208, 120),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    this.isletHalo.scale.set(2.1, 2.1, 1);
+    this.isletHalo.position.set(beaconX, 2.02, beaconZ);
+    isletGroup.add(this.isletHalo);
+
+    this.obstacles.push({ x: ix, z: iz, r: 3.3 });
+    this.obstacles.push({ x: ix + beaconX, z: iz + beaconZ, r: 0.75 });
+  }
+
+  /**
+   * Rustic Southwest Timber Angler's Jetty jutting into the Marsh & Lily Bay
+   */
+  private buildSouthwestFishingPier(): void {
+    const pierAng = 2.62;
+    const [shoreX, shoreZ] = this.getShoreWorldPoint(pierAng, 0.6);
+    const pierGroup = new THREE.Group();
+    pierGroup.position.set(shoreX, 0, shoreZ);
+    // Point directly inward toward lake center
+    const inwardYaw = Math.atan2(-shoreX, -shoreZ);
+    pierGroup.rotation.y = inwardYaw;
+    this.group.add(pierGroup);
+
+    const plankTex = createWoodPlankTexture();
+    const deckMat = new THREE.MeshStandardMaterial({
+      map: plankTex,
+      color: 0xc8a982,
+      roughness: 0.84
+    });
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x524234, roughness: 0.88 });
+    applyUnderwaterCaustics(timberMat, this.underwaterUniforms);
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x262b2e, roughness: 0.5, metalness: 0.45 });
+    const foamMat = new THREE.MeshBasicMaterial({
+      color: 0xf7fbfb,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+
+    const deckY = 1.05;
+    const pierLen = 7.4;
+
+    for (let i = 0; i < 18; i++) {
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.1, 0.34), deckMat);
+      plank.position.set(0, deckY + ((i * 3) % 2) * 0.005, i * 0.42);
+      plank.castShadow = true;
+      plank.receiveShadow = true;
+      pierGroup.add(plank);
+    }
+
+    [-0.88, 0.88].forEach((bx) => {
+      const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, pierLen), timberMat);
+      stringer.position.set(bx, deckY - 0.12, pierLen * 0.48);
+      pierGroup.add(stringer);
+    });
+
+    [1.4, 3.8, 6.8].forEach((pz, pIdx) => {
+      [-0.95, 0.95].forEach((px) => {
+        const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 4.2, 10), timberMat);
+        piling.position.set(px, -0.55, pz);
+        piling.castShadow = true;
+        pierGroup.add(piling);
+
+        if (pIdx >= 1) {
+          const collar = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.36, 18), foamMat);
+          collar.rotation.x = -Math.PI / 2;
+          collar.position.set(px, 0.034, pz);
+          pierGroup.add(collar);
+        }
+      });
+    });
+
+    // Angler's wooden bench, tackle bucket & resting rod at pier end
+    const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.07, 0.36), deckMat);
+    benchSeat.position.set(-0.35, deckY + 0.38, 6.2);
+    benchSeat.castShadow = true;
+    pierGroup.add(benchSeat);
+    [-0.78, 0.08].forEach((lx) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.32), timberMat);
+      leg.position.set(lx, deckY + 0.19, 6.2);
+      pierGroup.add(leg);
+    });
+
+    const bucket = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.17, 0.14, 0.32, 10),
+      new THREE.MeshStandardMaterial({ color: 0x6c8794, roughness: 0.55, metalness: 0.25 })
+    );
+    bucket.position.set(0.55, deckY + 0.21, 6.45);
+    bucket.castShadow = true;
+    pierGroup.add(bucket);
+
+    // Warm Pier Lantern Post at pier tip
+    const lPost = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.55, 0.12), timberMat);
+    lPost.position.set(0.95, deckY + 0.78, 6.95);
+    pierGroup.add(lPost);
+    const lCap = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.15, 8), ironMat);
+    lCap.position.set(0.95, deckY + 1.66, 6.95);
+    pierGroup.add(lCap);
+    const lBulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.12, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffebb3 })
+    );
+    lBulb.position.set(0.95, deckY + 1.52, 6.95);
+    pierGroup.add(lBulb);
+
+    this.pierHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.createHaloTexture(255, 210, 125),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    this.pierHalo.scale.set(2.0, 2.0, 1);
+    this.pierHalo.position.set(0.95, deckY + 1.52, 6.95);
+    pierGroup.add(this.pierHalo);
+
+    const tipX = shoreX + Math.sin(inwardYaw) * 6.95;
+    const tipZ = shoreZ + Math.cos(inwardYaw) * 6.95;
+    const midX = shoreX + Math.sin(inwardYaw) * 3.8;
+    const midZ = shoreZ + Math.cos(inwardYaw) * 3.8;
+    this.obstacles.push({ x: midX, z: midZ, r: 1.85 });
+    this.obstacles.push({ x: tipX, z: tipZ, r: 1.85 });
+  }
+
+  /**
+   * Cozy Southeast Shoreline Campsite: Canvas A-Frame Tent, Log Seat & Flickering Stone Campfire
+   */
+  private buildSoutheastCampsite(): void {
+    const campAng = 0.74;
+    const [cx, cz] = this.getShoreWorldPoint(campAng, 2.5);
+    const cy = Math.max(0.28, this.getBedHeight(cx, cz));
+
+    const campGroup = new THREE.Group();
+    campGroup.position.set(cx, cy, cz);
+    campGroup.rotation.y = Math.atan2(-cx, -cz) + 0.25;
+    this.group.add(campGroup);
+
+    // Canvas A-Frame Angler's Tent
+    const tentMat = new THREE.MeshStandardMaterial({
+      color: 0xd9cbb0,
+      roughness: 0.88,
+      side: THREE.DoubleSide
+    });
+    const tentDarkMat = new THREE.MeshStandardMaterial({ color: 0x5c4b3a, roughness: 0.9 });
+    const tentShape = new THREE.Shape();
+    tentShape.moveTo(-1.15, 0);
+    tentShape.lineTo(1.15, 0);
+    tentShape.lineTo(0, 1.55);
+    tentShape.closePath();
+    const tentGeo = new THREE.ExtrudeGeometry(tentShape, { depth: 2.35, bevelEnabled: false });
+    const tent = new THREE.Mesh(tentGeo, tentMat);
+    tent.position.set(-1.35, -0.05, -1.65);
+    tent.rotation.y = 0.35;
+    tent.castShadow = true;
+    tent.receiveShadow = true;
+    campGroup.add(tent);
+
+    const doorFlap = new THREE.Mesh(new THREE.ConeGeometry(0.68, 1.32, 3), tentDarkMat);
+    doorFlap.position.set(-0.52, 0.55, 0.52);
+    doorFlap.rotation.y = 0.35;
+    campGroup.add(doorFlap);
+
+    // Split-log campfire bench
+    const seatLog = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.2, 0.22, 1.85, 8),
+      new THREE.MeshStandardMaterial({ color: 0x6e553e, roughness: 0.9 })
+    );
+    seatLog.rotation.z = Math.PI / 2;
+    seatLog.position.set(1.25, 0.18, -0.55);
+    seatLog.rotation.y = -0.45;
+    seatLog.castShadow = true;
+    campGroup.add(seatLog);
+
+    // Stone campfire ring + charred logs + flickering 3D flames
+    const fireRingX = 0.65;
+    const fireRingZ = 1.15;
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x687578, roughness: 0.85, flatShading: true });
+    for (let s = 0; s < 9; s++) {
+      const sa = (s / 9) * Math.PI * 2;
+      const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), stoneMat);
+      stone.scale.set(1.1, 0.7, 1.0);
+      stone.position.set(fireRingX + Math.cos(sa) * 0.48, 0.08, fireRingZ + Math.sin(sa) * 0.48);
+      campGroup.add(stone);
+    }
+
+    for (let l = 0; l < 3; l++) {
+      const fLog = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.72, 6), tentDarkMat);
+      fLog.position.set(fireRingX, 0.12, fireRingZ);
+      fLog.rotation.z = Math.PI / 2 - 0.28;
+      fLog.rotation.y = (l / 3) * Math.PI;
+      campGroup.add(fLog);
+    }
+
+    const flameColors = [0xff6b1a, 0xffa62b, 0xffe169];
+    flameColors.forEach((col, fIdx) => {
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.18 - fIdx * 0.035, 0.58 + fIdx * 0.08, 6),
+        new THREE.MeshBasicMaterial({
+          color: col,
+          transparent: true,
+          opacity: 0.88,
+          depthWrite: false
+        })
+      );
+      flame.position.set(
+        fireRingX + (fIdx - 1) * 0.06,
+        0.34 + fIdx * 0.04,
+        fireRingZ + ((fIdx % 2) - 0.5) * 0.05
+      );
+      campGroup.add(flame);
+      this.campfireFlames.push(flame);
+    });
+
+    this.campfireHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.createHaloTexture(255, 165, 75),
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    this.campfireHalo.scale.set(2.4, 2.4, 1);
+    this.campfireHalo.position.set(fireRingX, 0.55, fireRingZ);
+    campGroup.add(this.campfireHalo);
+
+    const worldFire = new THREE.Vector3(fireRingX, 0.85, fireRingZ);
+    campGroup.updateMatrixWorld(true);
+    worldFire.applyMatrix4(campGroup.matrixWorld);
+    this.campfireLight.position.copy(worldFire);
+  }
+
+  /**
    * Parallel-Ribbed Submerged River Boulders (matching final_step_137.png!)
    */
   private buildSubmergedBouldersAndProps(): void {
@@ -1513,11 +2093,18 @@ export class CoveEnvironment {
     const boulders: [number, number, number, number, number, number][] = [
       [-2.8, -1.42, -3.1, 2.8, 1.08, 2.5],
       [5.8, -1.38, 2.2, 3.3, 1.14, 3.0],
-      [8.0, -1.48, 4.4, 2.0, 1.0, 1.9],
+      [8.2, -1.48, -3.4, 2.2, 1.02, 2.0],
       [-11.8, -1.34, 4.6, 2.8, 1.08, 2.5],
       [-7.2, -1.62, 5.2, 1.4, 0.82, 1.3],
-      [3.8, -1.78, 6.4, 1.15, 0.72, 1.1],
-      [5.2, -1.84, 6.7, 0.9, 0.62, 0.9]
+      [3.8, -1.78, 8.4, 1.55, 0.82, 1.4],
+      [5.6, -1.84, 9.1, 1.05, 0.68, 1.0],
+      [-18.5, -1.36, -1.2, 2.6, 1.05, 2.3],
+      [-14.2, -1.28, 13.5, 2.4, 0.98, 2.1],
+      [18.8, -1.42, -3.8, 2.5, 1.05, 2.3],
+      [21.4, -1.48, 11.2, 2.7, 1.08, 2.4],
+      [-4.8, -1.55, 17.8, 2.3, 0.98, 2.1],
+      [11.5, -1.65, 15.2, 1.9, 0.88, 1.8],
+      [-1.2, -1.48, -13.6, 2.4, 1.02, 2.2]
     ];
 
     boulders.forEach(([bx, by, bz, rx, ry, rz], idx) => {
@@ -1548,8 +2135,11 @@ export class CoveEnvironment {
 
     const reedSpots: [number, number][] = [
       [-5.8, -1.8], [-6.6, -1.0], [-9.2, 2.2], [-8.2, 3.6],
-      [4.2, 2.6], [4.8, 2.0], [8.8, 1.6], [9.2, 3.0],
-      [-1.8, -5.2], [1.6, -4.8], [-10.2, 5.8], [-4.5, 7.2]
+      [4.2, 2.6], [4.8, 2.0], [9.8, 1.8], [10.4, 7.6],
+      [-1.8, -5.2], [1.6, -4.8], [-10.2, 5.8], [-4.5, 7.2],
+      [-16.4, 8.8], [-18.2, 10.6], [-20.5, 4.2], [-22.0, -2.5],
+      [18.6, 1.8], [19.4, 8.4], [12.5, -8.8], [6.4, -12.4],
+      [-6.8, -14.2], [-12.6, 15.8], [2.4, 20.2], [15.8, 18.4]
     ];
     reedSpots.forEach(([rx, rz], idx) => {
       const bedY = this.getBedHeight(rx, rz);
@@ -1629,10 +2219,15 @@ export class CoveEnvironment {
     basePadGeo.computeVertexNormals();
 
     const clusters: { cx: number; cz: number; count: number; spread: number }[] = [
-      { cx: -6.4, cz: -1.8, count: 14, spread: 3.8 },
-      { cx: -9.2, cz: 6.4, count: 11, spread: 3.3 },
-      { cx: 5.2, cz: -5.8, count: 15, spread: 4.1 },
-      { cx: 9.8, cz: -1.2, count: 12, spread: 3.5 }
+      { cx: -6.8, cz: -2.2, count: 14, spread: 3.9 },
+      { cx: -10.5, cz: 6.8, count: 13, spread: 4.0 },
+      { cx: 6.4, cz: -6.8, count: 15, spread: 4.3 },
+      { cx: 13.8, cz: -8.6, count: 14, spread: 4.0 },
+      { cx: -17.8, cz: 10.4, count: 18, spread: 4.8 },
+      { cx: -21.5, cz: 1.5, count: 12, spread: 3.8 },
+      { cx: 18.2, cz: 8.6, count: 13, spread: 4.0 },
+      { cx: -3.5, cz: -14.8, count: 12, spread: 3.8 },
+      { cx: 2.8, cz: 19.5, count: 11, spread: 3.6 }
     ];
 
     let idx = 0;
@@ -1696,7 +2291,7 @@ export class CoveEnvironment {
    * Matches final_step_137.png!
    */
   private createWaterMesh(): THREE.Mesh {
-    const geo = new THREE.PlaneGeometry(72, 72, 160, 160);
+    const geo = new THREE.PlaneGeometry(164, 164, 256, 256);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
@@ -1757,6 +2352,8 @@ export class CoveEnvironment {
         uniform float uSunSparkleStrength;
         uniform vec3 uBoatLanternPos;
         uniform vec3 uDockLanternPos;
+        uniform vec3 uIsletLanternPos;
+        uniform vec3 uPierLanternPos;
         uniform float uLanternStrength;
 
         float linearizeDepth(float fragCoordZ) {
@@ -1764,18 +2361,28 @@ export class CoveEnvironment {
           return -viewZ;
         }
 
-        // Crisp multi-frequency surface wavelets for lively liquid refraction & sunlit flecks!
+        // Isotropic domain-warped 5-direction wavelets (zero straight parallel plane-wave stripes!)
         vec2 ambientWaveSlope(vec2 p, float t) {
+          vec2 wp = p + vec2(
+            sin(p.y * 0.34 + t * 0.45) + cos(p.x * 0.23 - t * 0.35),
+            cos(p.x * 0.31 - t * 0.42) - sin(p.y * 0.27 + t * 0.38)
+          ) * 1.45;
           vec2 slope = vec2(0.0);
-          vec2 d1 = vec2(0.86, 0.51);
-          slope += d1 * cos(dot(p, d1) * 1.75 + t * 1.55) * 0.068;
-          vec2 d2 = vec2(-0.62, 0.78);
-          slope += d2 * cos(dot(p, d2) * 2.45 - t * 1.95) * 0.056;
-          vec2 d3 = vec2(0.35, -0.93);
-          slope += d3 * cos(dot(p, d3) * 3.65 + t * 2.45) * 0.044;
-          vec2 d4 = vec2(-0.91, -0.41);
-          slope += d4 * cos(dot(p, d4) * 5.10 - t * 3.15) * 0.032;
+          vec2 d1 = vec2(0.951, 0.309);
+          vec2 d2 = vec2(0.000, 1.000);
+          vec2 d3 = vec2(-0.951, 0.309);
+          vec2 d4 = vec2(-0.588, -0.809);
+          vec2 d5 = vec2(0.588, -0.809);
+          slope += d1 * cos(dot(wp, d1) * 1.65 + t * 1.45) * 0.042;
+          slope += d2 * cos(dot(wp, d2) * 2.15 - t * 1.75) * 0.040;
+          slope += d3 * cos(dot(wp, d3) * 2.65 + t * 2.05) * 0.036;
+          slope += d4 * cos(dot(wp, d4) * 3.35 - t * 2.35) * 0.032;
+          slope += d5 * cos(dot(wp, d5) * 4.15 + t * 2.75) * 0.028;
           return slope;
+        }
+
+        float sparkleHash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
         }
 
         void main() {
@@ -1821,31 +2428,37 @@ export class CoveEnvironment {
           float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
           col = mix(col, uSkyReflectColor, clamp(fresnel * 0.36, 0.0, 0.18));
 
-          // Signature delicate pin-prick white dancing sun-glint flecks (bottom-right of final_step_137.png!)
-          vec2 capSlope = slope + vec2(
-            cos(dot(xz, vec2(6.4, 4.1)) + uTime * 3.6) * 0.055,
-            sin(dot(xz, vec2(-5.2, 6.8)) - uTime * 4.1) * 0.055
-          );
-          vec3 Nglint = normalize(vec3(-capSlope.x * 2.6, 1.0, -capSlope.y * 2.6));
-          vec3 glintSunDir = normalize(vec3(0.48, 0.72, -0.50));
-          vec3 H = normalize(glintSunDir + V);
-          float ndh = max(dot(Nglint, H), 0.0);
-          float specSoft = pow(max(dot(N, H), 0.0), 140.0) * 0.22;
-          float specFleck = smoothstep(0.9968, 0.9992, ndh) * 0.88;
-          float sunZone = smoothstep(-4.0, 8.0, xz.x * 0.7 + xz.y * 0.7);
-          col += uSunColor * (specSoft + specFleck * (0.25 + 0.75 * sunZone)) * uSunSparkleStrength;
+          // Scattered organic pin-prick sun sparkles (zero parallel band stripes at any zoom!)
+          float camDist = length(cameraPosition - vWorldPos);
+          float glintLod = smoothstep(64.0, 26.0, camDist);
+          vec2 cellUv = xz * 1.35 + slope * 3.2;
+          vec2 cellId = floor(cellUv);
+          vec2 cellF = fract(cellUv) - 0.5;
+          float rndA = sparkleHash(cellId);
+          float rndB = sparkleHash(cellId + vec2(19.3, 47.1));
+          vec2 jitter = (vec2(rndA, rndB) - 0.5) * 0.52;
+          float distToGlint = length(cellF - jitter);
+          float twinkle = pow(sin(uTime * (2.4 + rndA * 2.6) + rndB * 6.28318) * 0.5 + 0.5, 3.0);
+          float specFleck = smoothstep(0.16, 0.04, distToGlint) * twinkle * step(0.58, rndA) * (0.28 + 0.72 * glintLod);
+          float sunZone = smoothstep(-10.0, 12.0, xz.x * 0.65 + xz.y * 0.65);
+          col += uSunColor * (specFleck * 0.92 * (0.25 + 0.75 * sunZone)) * uSunSparkleStrength;
 
           // Warm golden lantern reflections shimmering across 3D waves at Dusk/Night/Dawn
           float dBoat = length(xz - uBoatLanternPos.xz);
           float boatGlow = exp(-(dBoat * dBoat) / 14.0) * uLanternStrength;
           float dDock = length(xz - uDockLanternPos.xz);
-          float dockGlow = exp(-(dDock * dDock) / 13.0) * uLanternStrength * 0.85;
+          float dockGlow = exp(-(dDock * dDock) / 15.0) * uLanternStrength * 0.85;
+          float dIslet = length(xz - uIsletLanternPos.xz);
+          float isletGlow = exp(-(dIslet * dIslet) / 14.0) * uLanternStrength * 0.78;
+          float dPier = length(xz - uPierLanternPos.xz);
+          float pierGlow = exp(-(dPier * dPier) / 14.0) * uLanternStrength * 0.80;
           float waveGlint = 0.78 + 0.45 * clamp(dot(N, normalize(vec3(0.2, 1.0, 0.3))), 0.0, 1.0);
-          col += vec3(1.0, 0.78, 0.42) * (boatGlow + dockGlow) * 0.38 * waveGlint;
+          col += vec3(1.0, 0.78, 0.42) * (boatGlow + dockGlow + isletGlow + pierGlow) * 0.38 * waveGlint;
 
-          // Subtle wake crest highlight + crisp white scalloped shoreline foam
+          // Subtle wake crest highlight + crisp white world-space scalloped shoreline foam (works on bays & islands!)
           float wakeCrest = smoothstep(0.32, 0.80, abs(simData.r)) * 0.32;
-          float scallop = 0.055 * sin(atan(xz.y, xz.x) * 28.0 + uTime * 1.8);
+          float scallop = sin(xz.x * 1.85 + xz.y * 1.65 + uTime * 2.0) * 0.042
+            + cos(xz.x * 3.1 - xz.y * 2.5 - uTime * 1.55) * 0.028;
           float shoreFoam = smoothstep(0.32 + scallop, 0.08 + scallop, vBedDepth);
           col = mix(col, vec3(0.97, 0.99, 1.0), clamp(shoreFoam * 0.95 + wakeCrest, 0.0, 0.96));
 
@@ -1862,13 +2475,13 @@ export class CoveEnvironment {
   }
 
   private createFireflies(): { points: THREE.Points; mat: THREE.PointsMaterial } {
-    const count = 90;
+    const count = 190;
     const positions = new Float32Array(count * 3);
     const phases = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 32;
-      positions[i * 3 + 1] = 0.35 + Math.random() * 3.4;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 28;
+      positions[i * 3] = (Math.random() - 0.5) * 68;
+      positions[i * 3 + 1] = 0.35 + Math.random() * 3.6;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 64;
       phases[i] = Math.random() * Math.PI * 2;
     }
     const geo = new THREE.BufferGeometry();
@@ -1889,12 +2502,12 @@ export class CoveEnvironment {
   }
 
   private createRainSystem(): { lines: THREE.LineSegments; mat: THREE.LineBasicMaterial } {
-    const dropCount = 360;
+    const dropCount = 520;
     const positions = new Float32Array(dropCount * 6);
     for (let i = 0; i < dropCount; i++) {
-      const x = (Math.random() - 0.5) * 42;
-      const y = Math.random() * 18;
-      const z = (Math.random() - 0.5) * 42;
+      const x = (Math.random() - 0.5) * 58;
+      const y = Math.random() * 19;
+      const z = (Math.random() - 0.5) * 58;
       positions[i * 6] = x;
       positions[i * 6 + 1] = y;
       positions[i * 6 + 2] = z;
@@ -1959,9 +2572,9 @@ export class CoveEnvironment {
     if (this.waterfallWaveTimer <= 0) {
       this.waterfallWaveTimer = 0.16;
       this.waveSim.addWorldImpulse(
-        10.05 + (Math.random() - 0.5) * 1.5,
-        -6.85 + (Math.random() - 0.5) * 1.3,
-        1.05,
+        27.3 + (Math.random() - 0.5) * 1.6,
+        -20.65 + (Math.random() - 0.5) * 1.4,
+        1.15,
         (Math.random() - 0.46) * 0.32
       );
     }
@@ -1970,10 +2583,10 @@ export class CoveEnvironment {
     if (this.waterfallRingTimer <= 0) {
       this.waterfallRingTimer = 0.44;
       this.vfx.spawnDashedRing(
-        9.95 + (Math.random() - 0.5) * 0.9,
-        -6.65 + (Math.random() - 0.5) * 0.7,
+        27.2 + (Math.random() - 0.5) * 0.95,
+        -20.5 + (Math.random() - 0.5) * 0.85,
         1.25,
-        4.35,
+        4.45,
         2.35,
         0.48,
         22
@@ -2062,7 +2675,15 @@ export class CoveEnvironment {
     this.sunLight.color.lerp(target.sunColor, lerpRate);
     const rainDim = this.currentWeather === 'rain' ? 0.78 : 1.0;
     this.sunLight.intensity += (target.sunIntensity * rainDim - this.sunLight.intensity) * lerpRate;
-    this.sunLight.position.lerp(target.sunPos, lerpRate);
+    this.sunOffset.lerp(target.sunPos, lerpRate);
+    // Keep high-resolution shadow frustum centered around the boat across the entire expanded lake!
+    this.sunLight.target.position.set(boatLanternWorldPos.x, 0, boatLanternWorldPos.z);
+    this.sunLight.position.set(
+      boatLanternWorldPos.x + this.sunOffset.x,
+      this.sunOffset.y,
+      boatLanternWorldPos.z + this.sunOffset.z
+    );
+    this.sunLight.target.updateMatrixWorld();
 
     this.hemiLight.color.lerp(target.hemiSky, lerpRate);
     this.hemiLight.groundColor.lerp(target.hemiGround, lerpRate);
@@ -2075,7 +2696,7 @@ export class CoveEnvironment {
     this.underwaterUniforms.uDeepTint.value.lerp(target.deepWater, lerpRate);
 
     (this.waterUniforms.uSunColor.value as THREE.Color).lerp(target.sunColor, lerpRate);
-    (this.waterUniforms.uSunDir.value as THREE.Vector3).copy(this.sunLight.position).normalize();
+    (this.waterUniforms.uSunDir.value as THREE.Vector3).copy(this.sunOffset).normalize();
 
     const sparkleRainMul = this.currentWeather === 'rain' ? 0.25 : 1.0;
     this.waterUniforms.uSunSparkleStrength.value +=
@@ -2091,6 +2712,32 @@ export class CoveEnvironment {
     this.boathouseLantern.intensity = lStr * 1.15;
     if (this.boathouseHalo) {
       (this.boathouseHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.68, lStr * 0.32);
+    }
+    if (this.isletHalo) {
+      (this.isletHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.65, lStr * 0.30);
+    }
+    if (this.pierHalo) {
+      (this.pierHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.65, lStr * 0.30);
+    }
+
+    // Flickering Southeast Shoreline Campfire (glows warmly all day, brightest at dusk & starlight!)
+    const fireFlicker = 0.85 + Math.sin(elapsed * 11.5) * 0.1 + Math.cos(elapsed * 17.3) * 0.08;
+    const baseFire = Math.max(0.55, lStr * 0.95);
+    this.campfireLight.intensity = baseFire * 1.35 * fireFlicker;
+    if (this.campfireHalo) {
+      (this.campfireHalo.material as THREE.SpriteMaterial).opacity =
+        Math.min(0.75, 0.22 + lStr * 0.22) * fireFlicker;
+    }
+    this.campfireFlames.forEach((fl, fIdx) => {
+      const s = 0.88 + Math.sin(elapsed * 13.0 + fIdx * 2.1) * 0.18;
+      fl.scale.set(1, s, 1);
+      fl.rotation.z = Math.sin(elapsed * 8.5 + fIdx) * 0.12;
+    });
+
+    if (this.mooredDinghy) {
+      this.mooredDinghy.position.y = 0.08 + Math.sin(elapsed * 1.65 + 0.5) * 0.025;
+      this.mooredDinghy.rotation.z = Math.sin(elapsed * 1.3) * 0.035;
+      this.mooredDinghy.rotation.x = Math.cos(elapsed * 1.1) * 0.025;
     }
 
     const winLit = Math.min(1, lStr * 0.68);

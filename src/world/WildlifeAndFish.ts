@@ -59,6 +59,37 @@ export class WildlifeAndFish {
     offsets: THREE.Vector3[];
   }[] = [];
 
+  // Swimming Mallard Duck Family (Mother + 3 Ducklings in single-file trail)
+  private duckFamily: {
+    group: THREE.Group;
+    head: THREE.Object3D;
+    lagAngle: number;
+  }[] = [];
+  private duckLeadAngle = 1.1;
+  private duckRippleTimer = 0;
+
+  // Gliding White Lake Birds (Egrets / Swallows)
+  private lakeBirds: {
+    group: THREE.Group;
+    leftWing: THREE.Group;
+    rightWing: THREE.Group;
+    center: THREE.Vector3;
+    radiusX: number;
+    radiusZ: number;
+    height: number;
+    angle: number;
+    speed: number;
+    flapPhase: number;
+  }[] = [];
+
+  // Basking Painted Pond Turtles
+  private baskingTurtles: {
+    head: THREE.Mesh;
+    phase: number;
+  }[] = [];
+
+  private surfaceRiseTimer = 3.2;
+
   constructor(scene: THREE.Scene, env: CoveEnvironment) {
     this.env = env;
     scene.add(this.group);
@@ -69,6 +100,9 @@ export class WildlifeAndFish {
     this.buildSpottedStingray();
     this.buildDragonflies();
     this.buildMinnowSchools();
+    this.buildDuckFamily();
+    this.buildLakeBirds();
+    this.buildBaskingTurtles();
   }
 
   private createSoftGlowTexture(): THREE.CanvasTexture {
@@ -131,27 +165,42 @@ export class WildlifeAndFish {
     switch (zone) {
       case 'Shallows & Reeds': {
         const spots = [
-          new THREE.Vector3(-7.2, -0.45, -2.2),
-          new THREE.Vector3(-8.8, -0.48, 4.8),
-          new THREE.Vector3(5.6, -0.5, 1.4),
-          new THREE.Vector3(-4.0, -0.45, -4.4)
+          new THREE.Vector3(-8.2, -0.45, -2.5),
+          new THREE.Vector3(-12.5, -0.48, 6.4),
+          new THREE.Vector3(-18.2, -0.46, 10.5),
+          new THREE.Vector3(-20.5, -0.48, 1.2),
+          new THREE.Vector3(10.2, -0.5, 2.2),
+          new THREE.Vector3(18.5, -0.5, 8.8),
+          new THREE.Vector3(-4.5, -0.48, -13.8)
         ];
         return spots[Math.floor(Math.random() * spots.length)].clone();
       }
       case 'Waterfall & Stones':
-        return new THREE.Vector3(8.5 + (Math.random() - 0.5) * 4.5, -0.55, -5.8 + (Math.random() - 0.5) * 3.8);
+        return new THREE.Vector3(
+          23.5 + (Math.random() - 0.5) * 8.0,
+          -0.58,
+          -17.5 + (Math.random() - 0.5) * 7.0
+        );
       case 'Deep Channel':
-        return new THREE.Vector3(-1.2 + (Math.random() - 0.5) * 9.5, -0.68, 2.2 + (Math.random() - 0.5) * 7.0);
+        return new THREE.Vector3(
+          -1.5 + (Math.random() - 0.5) * 16.0,
+          -0.72,
+          2.5 + (Math.random() - 0.5) * 14.0
+        );
       case 'Sanctuary Depths':
-        return new THREE.Vector3(2.0 + (Math.random() - 0.5) * 6.0, -0.82, 8.2 + (Math.random() - 0.5) * 4.8);
+        return new THREE.Vector3(
+          7.2 + (Math.random() - 0.5) * 13.0,
+          -0.88,
+          16.2 + (Math.random() - 0.5) * 9.5
+        );
     }
   }
 
   private spawnAllFish(): void {
-    // Curated, natural cove population (sleek swimmers, not overcrowded!)
+    // Rich, natural multi-bay lake fish population across all 4 expanded habitats
     const spawnPlan: SpeciesDef[] = [];
     SPECIES_CATALOG.forEach((sp) => {
-      const copies = sp.rarity === 'common' ? 3 : sp.rarity === 'uncommon' ? 2 : 1;
+      const copies = sp.rarity === 'common' ? 6 : sp.rarity === 'uncommon' ? 4 : 2;
       for (let i = 0; i < copies; i++) {
         spawnPlan.push(sp);
       }
@@ -495,10 +544,15 @@ export class WildlifeAndFish {
     });
 
     const homes = [
-      new THREE.Vector3(-5.8, 0.65, -2.4),
-      new THREE.Vector3(4.8, 0.72, -5.8),
-      new THREE.Vector3(7.6, 0.68, 2.0),
-      new THREE.Vector3(-8.2, 0.66, 5.2)
+      new THREE.Vector3(-6.4, 0.65, -2.4),
+      new THREE.Vector3(6.2, 0.72, -6.8),
+      new THREE.Vector3(11.6, 0.68, 2.8),
+      new THREE.Vector3(-10.2, 0.66, 6.2),
+      new THREE.Vector3(-17.8, 0.68, 10.2),
+      new THREE.Vector3(-21.2, 0.64, 1.8),
+      new THREE.Vector3(18.2, 0.7, 8.5),
+      new THREE.Vector3(13.8, 0.72, -8.8),
+      new THREE.Vector3(2.8, 0.66, 19.2)
     ];
 
     homes.forEach((h) => {
@@ -537,12 +591,16 @@ export class WildlifeAndFish {
     const minnowGeo = new THREE.ConeGeometry(0.034, 0.22, 5);
     minnowGeo.rotateX(Math.PI / 2);
 
-    // 4 lively shoals of tiny darting orange & teal minnows across the cove (matching final_step_137.png!)
+    // 8 lively shoals of tiny darting orange & teal minnows across all bays of the expanded lake
     const configs = [
-      { cx: -6.2, cz: 2.2, r: 3.8, speed: 0.42, count: 28, spread: 2.8, mat: orangeMat },
-      { cx: 1.8, cz: -0.5, r: 4.2, speed: -0.35, count: 24, spread: 2.6, mat: orangeMat },
-      { cx: 3.4, cz: -4.8, r: 4.0, speed: 0.38, count: 24, spread: 2.5, mat: cyanMat },
-      { cx: 6.5, cz: 5.5, r: 3.4, speed: -0.4, count: 22, spread: 2.4, mat: cyanMat }
+      { cx: -6.8, cz: 2.2, r: 4.5, speed: 0.38, count: 28, spread: 2.9, mat: orangeMat },
+      { cx: 2.2, cz: -0.8, r: 5.2, speed: -0.32, count: 26, spread: 2.8, mat: orangeMat },
+      { cx: 5.8, cz: -7.2, r: 4.8, speed: 0.35, count: 26, spread: 2.7, mat: cyanMat },
+      { cx: 8.5, cz: 8.8, r: 4.4, speed: -0.36, count: 24, spread: 2.6, mat: cyanMat },
+      { cx: -16.5, cz: 7.5, r: 4.6, speed: 0.34, count: 26, spread: 2.8, mat: orangeMat },
+      { cx: 14.5, cz: -6.2, r: 4.2, speed: -0.38, count: 24, spread: 2.6, mat: cyanMat },
+      { cx: -4.2, cz: 15.8, r: 4.8, speed: 0.31, count: 24, spread: 2.7, mat: cyanMat },
+      { cx: 18.8, cz: 12.2, r: 4.2, speed: -0.34, count: 22, spread: 2.5, mat: orangeMat }
     ];
 
     configs.forEach((cfg) => {
@@ -568,6 +626,191 @@ export class WildlifeAndFish {
         meshes,
         offsets
       });
+    });
+  }
+
+  /**
+   * Realistic Mother Mallard Duck + 3 Fluffy Ducklings paddling calmly across the lake
+   */
+  private buildDuckFamily(): void {
+    const bodyBrownMat = new THREE.MeshStandardMaterial({ color: 0x8a6d56, roughness: 0.72 });
+    const breastMat = new THREE.MeshStandardMaterial({ color: 0x6b4432, roughness: 0.75 });
+    const mallardHeadMat = new THREE.MeshStandardMaterial({ color: 0x1d6b4f, roughness: 0.45, metalness: 0.15 });
+    const collarMat = new THREE.MeshStandardMaterial({ color: 0xf5f7f5, roughness: 0.7 });
+    const billMat = new THREE.MeshStandardMaterial({ color: 0xe6b43c, roughness: 0.5 });
+    const ducklingMat = new THREE.MeshStandardMaterial({ color: 0xe3c359, roughness: 0.8 });
+    const ducklingBackMat = new THREE.MeshStandardMaterial({ color: 0x7c633b, roughness: 0.82 });
+
+    for (let i = 0; i < 4; i++) {
+      const isMother = i === 0;
+      const scale = isMother ? 1.0 : 0.54 - i * 0.03;
+      const duck = new THREE.Group();
+
+      const body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 12, 10),
+        isMother ? bodyBrownMat : ducklingMat
+      );
+      body.scale.set(0.88, 0.72, 1.38);
+      body.position.y = 0.06;
+      body.castShadow = true;
+      duck.add(body);
+
+      if (isMother) {
+        const breast = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), breastMat);
+        breast.position.set(0, 0.08, 0.16);
+        duck.add(breast);
+      } else {
+        const backPatch = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 8), ducklingBackMat);
+        backPatch.scale.set(0.85, 0.55, 1.2);
+        backPatch.position.set(0, 0.14, -0.02);
+        duck.add(backPatch);
+      }
+
+      const tail = new THREE.Mesh(
+        new THREE.ConeGeometry(0.11, 0.24, 6),
+        isMother ? bodyBrownMat : ducklingBackMat
+      );
+      tail.rotation.x = -Math.PI / 2 + 0.35;
+      tail.position.set(0, 0.12, -0.32);
+      duck.add(tail);
+
+      const headPivot = new THREE.Group();
+      headPivot.position.set(0, 0.22, 0.22);
+      duck.add(headPivot);
+
+      if (isMother) {
+        const neckRing = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.09, 0.05, 10), collarMat);
+        neckRing.position.y = 0.02;
+        headPivot.add(neckRing);
+      }
+
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.125, 10, 10),
+        isMother ? mallardHeadMat : ducklingMat
+      );
+      head.position.set(0, 0.11, 0.04);
+      headPivot.add(head);
+
+      const bill = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.04, 0.15), billMat);
+      bill.position.set(0, 0.09, 0.17);
+      headPivot.add(bill);
+
+      duck.scale.setScalar(scale);
+      this.group.add(duck);
+      this.duckFamily.push({
+        group: duck,
+        head: headPivot,
+        lagAngle: i * 0.095
+      });
+    }
+  }
+
+  /**
+   * Graceful White Lake Birds (Egrets / Swallows) wheeling gently above the open bays
+   */
+  private buildLakeBirds(): void {
+    const featherMat = new THREE.MeshStandardMaterial({
+      color: 0xf7fafc,
+      roughness: 0.65,
+      side: THREE.DoubleSide
+    });
+    const wingTipMat = new THREE.MeshStandardMaterial({
+      color: 0x364954,
+      roughness: 0.7,
+      side: THREE.DoubleSide
+    });
+
+    const configs = [
+      { cx: -6.0, cz: 4.0, rx: 14.5, rz: 10.5, h: 7.2, spd: 0.28 },
+      { cx: 10.0, cz: -2.0, rx: 13.0, rz: 11.5, h: 8.4, spd: -0.24 },
+      { cx: 4.0, cz: 14.0, rx: 15.0, rz: 9.5, h: 7.8, spd: 0.26 },
+      { cx: -14.0, cz: -4.0, rx: 11.5, rz: 9.0, h: 6.8, spd: -0.3 }
+    ];
+
+    configs.forEach((cfg, idx) => {
+      const bird = new THREE.Group();
+      const torso = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.56, 6), featherMat);
+      torso.rotation.x = Math.PI / 2;
+      bird.add(torso);
+
+      const makeWing = (side: -1 | 1): THREE.Group => {
+        const pivot = new THREE.Group();
+        const inner = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.2), featherMat);
+        inner.rotation.x = -Math.PI / 2;
+        inner.position.set(side * 0.23, 0, 0.02);
+        pivot.add(inner);
+
+        const outer = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.14), wingTipMat);
+        outer.rotation.x = -Math.PI / 2;
+        outer.position.set(side * 0.56, 0.01, -0.03);
+        outer.rotation.z = side * -0.15;
+        pivot.add(outer);
+        return pivot;
+      };
+
+      const leftWing = makeWing(-1);
+      const rightWing = makeWing(1);
+      bird.add(leftWing, rightWing);
+      this.group.add(bird);
+
+      this.lakeBirds.push({
+        group: bird,
+        leftWing,
+        rightWing,
+        center: new THREE.Vector3(cfg.cx, cfg.h, cfg.cz),
+        radiusX: cfg.rx,
+        radiusZ: cfg.rz,
+        height: cfg.h,
+        angle: idx * 1.6,
+        speed: cfg.spd,
+        flapPhase: idx * 2.1
+      });
+    });
+  }
+
+  /**
+   * Basking Painted Pond Turtles resting on emergent sunny stones near lily bays
+   */
+  private buildBaskingTurtles(): void {
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0x3b593f, roughness: 0.52 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xc97b42, roughness: 0.65 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0x4b6e48, roughness: 0.7 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6e878b, roughness: 0.78, flatShading: true });
+
+    const spots: [number, number, number][] = [
+      [-15.2, 8.6, 0.6],
+      [11.4, -7.2, -0.8],
+      [-7.8, -12.4, 1.2]
+    ];
+
+    spots.forEach(([tx, tz, yaw], idx) => {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.58, 1), stoneMat);
+      rock.scale.set(1.25, 0.42, 1.05);
+      rock.position.set(tx, -0.05, tz);
+      rock.receiveShadow = true;
+      this.group.add(rock);
+
+      const turtle = new THREE.Group();
+      turtle.position.set(tx, 0.17, tz);
+      turtle.rotation.y = yaw;
+
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), shellMat);
+      shell.scale.set(0.95, 0.52, 1.22);
+      shell.castShadow = true;
+      turtle.add(shell);
+
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.025, 6, 14), rimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.scale.set(0.95, 1.22, 1);
+      turtle.add(rim);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), skinMat);
+      head.scale.set(0.85, 0.85, 1.35);
+      head.position.set(0, 0.05, 0.26);
+      turtle.add(head);
+
+      this.group.add(turtle);
+      this.baskingTurtles.push({ head, phase: idx * 1.9 });
     });
   }
 
@@ -599,7 +842,7 @@ export class WildlifeAndFish {
         if (toTarget.length() < 0.85) {
           f.targetPos
             .copy(f.homePos)
-            .add(new THREE.Vector3((Math.random() - 0.5) * 7.2, 0, (Math.random() - 0.5) * 7.2));
+            .add(new THREE.Vector3((Math.random() - 0.5) * 11.5, 0, (Math.random() - 0.5) * 11.5));
           if (!this.env.isNavigableWater(f.targetPos.x, f.targetPos.z, 0.6)) {
             f.targetPos.copy(f.homePos);
           }
@@ -614,10 +857,10 @@ export class WildlifeAndFish {
       }
     }
 
-    // 2. River Otter
-    this.otterAngle += dt * 0.24;
-    const nextOx = -1.2 + Math.sin(this.otterAngle) * 5.2;
-    const nextOz = -0.6 + Math.sin(this.otterAngle * 2) * 3.1;
+    // 2. River Otter (wide figure-8 patrol across the NW & Central cove)
+    this.otterAngle += dt * 0.21;
+    const nextOx = -3.5 + Math.sin(this.otterAngle) * 8.2;
+    const nextOz = -1.2 + Math.sin(this.otterAngle * 2) * 4.8;
     const dx = nextOx - this.otterGroup.position.x;
     const dz = nextOz - this.otterGroup.position.z;
     this.otterGroup.position.set(nextOx, 0.01 + Math.sin(elapsed * 3.2) * 0.022, nextOz);
@@ -634,10 +877,10 @@ export class WildlifeAndFish {
       this.env.spawnRipple(nextOx, nextOz, 0.52, 1.45);
     }
 
-    // 3. Spotted Eagle Stingray
-    this.rayAngle += dt * 0.16;
-    const rx = 2.0 + Math.cos(this.rayAngle) * 6.0;
-    const rz = 0.8 + Math.sin(this.rayAngle * 0.85) * 5.0;
+    // 3. Spotted Eagle Stingray (gliding across the Deep Channel & Sanctuary Trench)
+    this.rayAngle += dt * 0.13;
+    const rx = 2.5 + Math.cos(this.rayAngle) * 9.8;
+    const rz = 4.2 + Math.sin(this.rayAngle * 0.85) * 8.5;
     const rdx = rx - this.rayGroup.position.x;
     const rdz = rz - this.rayGroup.position.z;
     this.rayGroup.position.set(rx, -0.92 + Math.sin(elapsed * 1.2) * 0.05, rz);
@@ -686,6 +929,63 @@ export class WildlifeAndFish {
           sz + off.z + Math.cos(elapsed * 2.3 + i) * 0.14
         );
         m.rotation.y = heading + Math.sin(elapsed * 6 + i) * 0.12;
+      }
+    }
+
+    // 6. Swimming Mallard Duck Family in single-file trail across West & South Reed Bays
+    this.duckLeadAngle += dt * 0.11;
+    for (let i = 0; i < this.duckFamily.length; i++) {
+      const d = this.duckFamily[i];
+      const a = this.duckLeadAngle - d.lagAngle;
+      const dxPos = -11.5 + Math.cos(a) * 8.4;
+      const dzPos = 6.8 + Math.sin(a * 1.3) * 6.2;
+      const prevA = a - 0.02;
+      const tx = dxPos - (-11.5 + Math.cos(prevA) * 8.4);
+      const tz = dzPos - (6.8 + Math.sin(prevA * 1.3) * 6.2);
+      d.group.position.set(dxPos, 0.02 + Math.sin(elapsed * 2.8 + i) * 0.012, dzPos);
+      d.group.rotation.y = Math.atan2(tx, tz);
+      d.group.rotation.z = Math.sin(elapsed * 3.4 + i * 0.9) * 0.045;
+      d.head.rotation.x = Math.sin(elapsed * 4.2 + i) * 0.08;
+    }
+    this.duckRippleTimer -= dt;
+    if (this.duckRippleTimer <= 0 && this.duckFamily.length > 0) {
+      this.duckRippleTimer = 0.52;
+      const leadPos = this.duckFamily[0].group.position;
+      this.env.spawnRipple(leadPos.x, leadPos.z, 0.36, 1.35);
+    }
+
+    // 7. Gliding & Flapping White Lake Birds
+    for (const b of this.lakeBirds) {
+      b.angle += b.speed * dt;
+      const bx = b.center.x + Math.cos(b.angle) * b.radiusX;
+      const bz = b.center.z + Math.sin(b.angle) * b.radiusZ;
+      const by = b.height + Math.sin(elapsed * 0.9 + b.flapPhase) * 0.55;
+      const vx = -Math.sin(b.angle) * b.radiusX * b.speed;
+      const vz = Math.cos(b.angle) * b.radiusZ * b.speed;
+      b.group.position.set(bx, by, bz);
+      b.group.rotation.y = Math.atan2(vx, vz);
+      b.group.rotation.z = -Math.sign(b.speed) * 0.18;
+
+      // Alternate between brisk wingbeats and serene thermal gliding
+      const glideBurst = Math.sin(elapsed * 0.8 + b.flapPhase) > -0.25 ? 1.0 : 0.12;
+      const wingFlap = Math.sin(elapsed * 9.5 + b.flapPhase) * 0.48 * glideBurst;
+      b.leftWing.rotation.z = wingFlap;
+      b.rightWing.rotation.z = -wingFlap;
+    }
+
+    // 8. Basking Turtles subtle curious head bob
+    for (const t of this.baskingTurtles) {
+      t.head.position.y = 0.05 + Math.sin(elapsed * 1.1 + t.phase) * 0.015;
+      t.head.rotation.y = Math.sin(elapsed * 0.7 + t.phase) * 0.18;
+    }
+
+    // 9. Realistic Ambient Wild Fish Surface Rises (distant trout/panfish sipping midges!)
+    this.surfaceRiseTimer -= dt;
+    if (this.surfaceRiseTimer <= 0) {
+      this.surfaceRiseTimer = 3.2 + Math.random() * 3.4;
+      const cand = this.fishes[Math.floor(Math.random() * this.fishes.length)];
+      if (cand && cand.state === 'cruise') {
+        this.env.spawnRipple(cand.root.position.x, cand.root.position.z, 0.72, 1.85);
       }
     }
   }

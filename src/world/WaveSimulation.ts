@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
-const SIM_RES = 256;
-export const WAVE_DOMAIN_SIZE = 44.0; // World [-22 .. +22] in X and Z
-const MAX_DROPS_PER_STEP = 12;
+const SIM_RES = 384;
+export const WAVE_DOMAIN_SIZE = 96.0; // World [-48 .. +48] in X and Z across expanded multi-bay lake
+const MAX_DROPS_PER_STEP = 16;
 
 /**
  * Real-Time GPU 2D Shallow-Water Wave Equation Simulation (Ping-Pong FBO).
