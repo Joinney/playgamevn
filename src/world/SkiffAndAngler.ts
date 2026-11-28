@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SKIFF_COLORWAYS } from '../data/catalog';
 import { FishingPhase, LureId, SkiffColorwayId, SpeciesDef } from '../types';
+import { DetailedFishRig, animateDetailedFishRig, createDetailedFishRig } from './FishArt3D';
 import { createWoodPlankTexture, createWovenStrawTexture } from './ProceduralArt';
 
 export class SkiffAndAngler {
@@ -48,9 +49,10 @@ export class SkiffAndAngler {
   private churnFoamMesh: THREE.Mesh;
   private churnUniforms = { uTime: { value: 0 }, uIntensity: { value: 0 } };
 
-  // 3D Fish Model with articulated tail so it visibly wriggles mid-air & in hands!
+  // Detailed 4-Bone Sculpted 3D Catch Fish Rigs (species-accurate scales, fins, eyes & barbels!)
   private catchFishWorld = new THREE.Group();
-  private catchFishTailPivot = new THREE.Group();
+  private catchFishRigs = new Map<string, DetailedFishRig>();
+  private activeCatchRig: DetailedFishRig | null = null;
   private heldFishBodyMat: THREE.MeshStandardMaterial;
   private heldFishFinMat: THREE.MeshStandardMaterial;
 
@@ -193,37 +195,6 @@ export class SkiffAndAngler {
 
   private buildCatchFishModel(): void {
     this.catchFishWorld.visible = false;
-    const fBody = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), this.heldFishBodyMat);
-    fBody.scale.set(1.58, 0.86, 0.56);
-    this.catchFishWorld.add(fBody);
-
-    this.catchFishTailPivot.position.set(-0.36, 0, 0);
-    const fTail = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.36, 4), this.heldFishFinMat);
-    fTail.rotation.z = Math.PI / 2;
-    fTail.scale.set(1, 1, 0.22);
-    fTail.position.set(-0.16, 0, 0);
-    this.catchFishTailPivot.add(fTail);
-    this.catchFishWorld.add(this.catchFishTailPivot);
-
-    const fDorsal = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.24, 4), this.heldFishFinMat);
-    fDorsal.scale.set(1.45, 1, 0.2);
-    fDorsal.position.set(0.02, 0.24, 0);
-    this.catchFishWorld.add(fDorsal);
-
-    [-1, 1].forEach((s) => {
-      const eyeWhite = new THREE.Mesh(
-        new THREE.SphereGeometry(0.044, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-      );
-      eyeWhite.position.set(0.28, 0.05, s * 0.12);
-      this.catchFishWorld.add(eyeWhite);
-      const eyePupil = new THREE.Mesh(
-        new THREE.SphereGeometry(0.024, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0x1a1e1c })
-      );
-      eyePupil.position.set(0.3, 0.05, s * 0.145);
-      this.catchFishWorld.add(eyePupil);
-    });
   }
 
   private buildSkiffHull(hullHex: number, trimHex: number, interiorHex: number): void {
@@ -819,11 +790,26 @@ export class SkiffAndAngler {
   public configureCatchFishAppearance(species: SpeciesDef | null): void {
     if (!species) {
       this.catchFishWorld.visible = false;
+      this.activeCatchRig = null;
       return;
     }
-    this.heldFishBodyMat.color.setHex(species.bodyColor);
-    this.heldFishFinMat.color.setHex(species.finColor);
-    const s = 0.88 + ((species.minCm + species.maxCm) * 0.5) / 92;
+
+    for (const [id, r] of this.catchFishRigs) {
+      r.root.visible = id === species.id;
+    }
+
+    let rig = this.catchFishRigs.get(species.id);
+    if (!rig) {
+      rig = createDetailedFishRig(species);
+      // Orient +Z snout along +X across the angler's hands!
+      rig.root.rotation.y = Math.PI / 2;
+      this.catchFishWorld.add(rig.root);
+      this.catchFishRigs.set(species.id, rig);
+    }
+    rig.root.visible = true;
+    this.activeCatchRig = rig;
+
+    const s = 0.56 + ((species.minCm + species.maxCm) * 0.5) / 210;
     this.catchFishWorld.scale.setScalar(s);
     this.catchFishWorld.visible = true;
   }
@@ -954,10 +940,12 @@ export class SkiffAndAngler {
         this.solveArmIK(this.rightShoulder, this.rightForearm, new THREE.Vector3(0.2, 0.52, 0.44), 1);
       }
 
-      // Wriggle the fish's tail vigorously in mid-air as it arcs into the boat!
+      // Wriggle the sculpted 4-bone fish realistically in mid-air as it arcs into the boat!
       this.catchFishWorld.visible = true;
       this.catchFishWorld.position.copy(leapWorldPos);
-      this.catchFishTailPivot.rotation.y = Math.sin(elapsed * 34.0) * 0.52;
+      if (this.activeCatchRig) {
+        animateDetailedFishRig(this.activeCatchRig, elapsed * 26.0, 0.55);
+      }
       this.catchFishWorld.rotation.set(
         Math.sin(leapProgress * Math.PI) * 0.45,
         this.boatGroup.rotation.y + (1 - leapProgress) * 1.8,
@@ -984,13 +972,15 @@ export class SkiffAndAngler {
       const bob = Math.sin(elapsed * 5.0) * 0.025;
       const handY = 0.36 + hoistLift + bob;
 
-      this.solveArmIK(this.leftShoulder, this.leftForearm, new THREE.Vector3(-0.22, handY, 0.42), -1);
-      this.solveArmIK(this.rightShoulder, this.rightForearm, new THREE.Vector3(0.22, handY, 0.42), 1);
+      this.solveArmIK(this.leftShoulder, this.leftForearm, new THREE.Vector3(-0.23, handY - 0.03, 0.40), -1);
+      this.solveArmIK(this.rightShoulder, this.rightForearm, new THREE.Vector3(0.23, handY - 0.03, 0.40), 1);
 
-      const holdPos = this.anglerPivot.localToWorld(new THREE.Vector3(0, handY + 0.04, 0.46));
+      const holdPos = this.anglerPivot.localToWorld(new THREE.Vector3(0, handY + 0.05, 0.49));
       this.catchFishWorld.visible = true;
       this.catchFishWorld.position.copy(holdPos);
-      this.catchFishTailPivot.rotation.y = Math.sin(elapsed * 18.0) * 0.32;
+      if (this.activeCatchRig) {
+        animateDetailedFishRig(this.activeCatchRig, elapsed * 14.0, 0.28);
+      }
       this.catchFishWorld.rotation.set(
         0,
         this.boatGroup.rotation.y + Math.sin(elapsed * 3.2) * 0.12,

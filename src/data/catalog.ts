@@ -36,77 +36,194 @@ export const RARITY_META: Record<
   }
 };
 
+let svgUidCounter = 0;
+
 function fishSvg(opts: {
+  arch: 'perch' | 'sunfish' | 'darter' | 'trout' | 'koi' | 'catfish' | 'veilfin' | 'sovereign';
   bodyGrad: [string, string, string];
   finFill: string;
   stroke: string;
   stripes?: string;
   spots?: string;
+  haloSpots?: string;
+  koiPatches?: string;
+  earFlap?: boolean;
   whiskers?: boolean;
   longFins?: boolean;
   slender?: boolean;
   glow?: string;
 }): string {
-  const ry = opts.slender ? 18 : 26;
-  const tailX = opts.longFins ? 208 : 196;
-  const glowFilter = opts.glow
-    ? `<radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="${opts.glow}" stop-opacity="0.45"/><stop offset="100%" stop-color="${opts.glow}" stop-opacity="0"/></radialGradient><ellipse cx="115" cy="64" rx="88" ry="44" fill="url(#g)"/>`
+  const uid = `f${++svgUidCounter}`;
+  const isSunfish = opts.arch === 'sunfish';
+  const isSlender = Boolean(opts.slender || opts.arch === 'darter' || opts.arch === 'trout');
+  const isCatfish = opts.arch === 'catfish';
+  const isVeil = Boolean(opts.longFins || opts.arch === 'veilfin' || opts.arch === 'sovereign');
+
+  const dorsalY = isSunfish ? 26 : isSlender ? 42 : 34;
+  const ventralY = isSunfish ? 96 : isSlender ? 82 : 89;
+  const tailX = isVeil ? 214 : 199;
+
+  // Unique anatomical body silhouette curve
+  const bodyPath = isSunfish
+    ? `M44 63 C54 44, 78 ${dorsalY}, 112 ${dorsalY} C140 ${dorsalY}, 156 48, 166 57 L166 67 C156 76, 138 ${ventralY}, 108 ${ventralY} C76 ${ventralY}, 54 80, 44 63 Z`
+    : isCatfish
+      ? `M40 64 C48 48, 76 38, 114 40 C142 42, 158 51, 168 57 L168 67 C156 73, 138 84, 106 85 C72 86, 46 77, 40 64 Z`
+      : `M42 62 C56 ${dorsalY + 6}, 88 ${dorsalY}, 122 ${dorsalY + 2} C146 ${dorsalY + 5}, 158 53, 167 58 L167 66 C157 71, 142 ${ventralY - 4}, 112 ${ventralY} C80 ${ventralY + 2}, 55 75, 42 62 Z`;
+
+  const glowMarkup = opts.glow
+    ? `<radialGradient id="gl-${uid}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="${opts.glow}" stop-opacity="0.48"/>
+        <stop offset="100%" stop-color="${opts.glow}" stop-opacity="0"/>
+      </radialGradient>
+      <ellipse cx="118" cy="62" rx="94" ry="48" fill="url(#gl-${uid})"/>`
     : '';
+
+  // Tail fin with realistic forked/paddle lobes + radiating fin rays
+  const tailPath = isCatfish
+    ? `M165 57 C182 44, 200 44, 202 55 C203 62, 195 62, 202 69 C200 80, 182 80, 165 67 Z`
+    : isVeil
+      ? `M165 57 C184 36, 204 26, ${tailX} 32 C202 49, 194 58, 185 62 C194 66, 202 75, ${tailX} 92 C204 98, 184 88, 165 67 Z`
+      : `M165 57 L${tailX} 39 Q${tailX - 13} 62 ${tailX} 85 L165 67 Z`;
+
+  const tailRays = `
+    <g stroke="${opts.stroke}" stroke-width="0.8" opacity="0.38" fill="none">
+      <path d="M167 59 L${tailX - 6} ${isVeil ? 37 : 44}"/>
+      <path d="M168 61 L${tailX - 9} ${isVeil ? 47 : 52}"/>
+      <path d="M168 63 L${tailX - 9} ${isVeil ? 77 : 72}"/>
+      <path d="M167 65 L${tailX - 6} ${isVeil ? 87 : 80}"/>
+    </g>`;
+
+  // Species-specific dorsal & adipose fins + fin rays
+  const dorsalFins =
+    opts.arch === 'perch' || opts.arch === 'darter' || isSunfish
+      ? `<path d="M78 ${dorsalY + 4} Q94 ${dorsalY - 17} 116 ${dorsalY + 2} L118 ${dorsalY + 5} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>
+         <g stroke="${opts.stroke}" stroke-width="0.9" opacity="0.45">
+           <line x1="86" y1="${dorsalY + 3}" x2="89" y2="${dorsalY - 10}"/>
+           <line x1="95" y1="${dorsalY + 2}" x2="99" y2="${dorsalY - 12}"/>
+           <line x1="105" y1="${dorsalY + 2}" x2="109" y2="${dorsalY - 9}"/>
+         </g>
+         <path d="M119 ${dorsalY + 3} Q136 ${dorsalY - 14} 151 ${dorsalY + 11} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>`
+      : opts.arch === 'trout' || isCatfish
+        ? `<path d="M88 ${dorsalY + 2} Q104 ${dorsalY - 19} 124 ${dorsalY + 5} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>
+           <g stroke="${opts.stroke}" stroke-width="0.85" opacity="0.42">
+             <line x1="96" y1="${dorsalY + 2}" x2="101" y2="${dorsalY - 12}"/>
+             <line x1="106" y1="${dorsalY + 3}" x2="111" y2="${dorsalY - 10}"/>
+           </g>
+           <path d="M144 ${dorsalY + 9} Q151 ${dorsalY + 1} 156 ${dorsalY + 13} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.2"/>`
+        : `<path d="M80 ${dorsalY + 3} C98 ${dorsalY - (isVeil ? 26 : 18)}, 128 ${dorsalY - (isVeil ? 22 : 12)}, 152 ${dorsalY + 11} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.45"/>
+           <g stroke="${opts.stroke}" stroke-width="0.85" opacity="0.38">
+             <line x1="92" y1="${dorsalY + 2}" x2="98" y2="${dorsalY - (isVeil ? 17 : 11)}"/>
+             <line x1="108" y1="${dorsalY + 3}" x2="116" y2="${dorsalY - (isVeil ? 16 : 10)}"/>
+             <line x1="125" y1="${dorsalY + 6}" x2="134" y2="${dorsalY - (isVeil ? 11 : 6)}"/>
+           </g>`;
+
+  const ventralFins = `
+    <path d="M86 ${ventralY - 3} Q96 ${ventralY + (isVeil ? 22 : 14)} 112 ${ventralY - 2} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.35"/>
+    <path d="M126 ${ventralY - 4} Q139 ${ventralY + (isVeil ? 19 : 13)} 152 ${ventralY - 9} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.35"/>`;
+
+  const scalePattern =
+    isCatfish
+      ? ''
+      : `<pattern id="sc-${uid}" width="12" height="10" patternUnits="userSpaceOnUse">
+           <path d="M2 1 Q8 5 2 9 M8 0 Q13 4 8 8" fill="none" stroke="${opts.stroke}" stroke-width="0.7" opacity="0.20"/>
+           <path d="M1 2 Q6 5 1 8" fill="none" stroke="#ffffff" stroke-width="0.55" opacity="0.22"/>
+         </pattern>
+         <rect x="74" y="24" width="96" height="76" fill="url(#sc-${uid})" clip-path="url(#cp-${uid})"/>`;
+
   const stripePaths = opts.stripes
-    ? `<g stroke="${opts.stripes}" stroke-width="3.2" stroke-linecap="round" opacity="0.58">
-        <path d="M84 44 Q86 60 83 74"/>
-        <path d="M99 40 Q101 60 98 79"/>
-        <path d="M114 40 Q116 60 113 79"/>
-        <path d="M129 42 Q131 60 128 76"/>
-        <path d="M144 46 Q145 60 143 72"/>
-      </g>`
-    : '';
-  const spotCircles = opts.spots
-    ? `<g fill="${opts.spots}" opacity="0.75">
-        <circle cx="92" cy="55" r="2.6"/><circle cx="108" cy="51" r="2.2"/>
-        <circle cx="122" cy="58" r="2.8"/><circle cx="136" cy="53" r="2.2"/>
-        <circle cx="103" cy="64" r="2.1"/><circle cx="128" cy="66" r="2.4"/>
-      </g>`
-    : '';
-  const whiskerPaths = opts.whiskers
-    ? `<g stroke="${opts.stroke}" stroke-width="1.8" fill="none" stroke-linecap="round">
-        <path d="M54 64 Q36 68 28 79"/>
-        <path d="M56 67 Q42 74 37 84"/>
+    ? `<g fill="${opts.stripes}" opacity="0.56" clip-path="url(#cp-${uid})">
+        <path d="M80 26 Q86 55 82 78 Q88 55 87 26 Z"/>
+        <path d="M96 24 Q103 56 98 82 Q105 56 104 24 Z"/>
+        <path d="M113 25 Q119 56 115 80 Q122 56 121 25 Z"/>
+        <path d="M130 28 Q135 56 131 76 Q138 56 137 28 Z"/>
+        <path d="M146 34 Q150 56 147 72 Q153 56 152 34 Z"/>
       </g>`
     : '';
 
-  return `<svg viewBox="0 0 230 124" xmlns="http://www.w3.org/2000/svg">
+  const koiPatchMarkup = opts.koiPatches
+    ? `<g fill="${opts.koiPatches}" opacity="0.82" clip-path="url(#cp-${uid})">
+        <ellipse cx="86" cy="40" rx="18" ry="14" transform="rotate(-8 86 40)"/>
+        <ellipse cx="122" cy="38" rx="22" ry="16" transform="rotate(6 122 38)"/>
+        <ellipse cx="150" cy="48" rx="13" ry="11"/>
+      </g>`
+    : '';
+
+  const spotCircles = opts.spots
+    ? `<g clip-path="url(#cp-${uid})">
+        ${
+          opts.haloSpots
+            ? `<g fill="${opts.haloSpots}" opacity="0.55">
+                <circle cx="90" cy="54" r="4.1"/><circle cx="107" cy="49" r="3.8"/>
+                <circle cx="123" cy="57" r="4.2"/><circle cx="139" cy="52" r="3.6"/>
+                <circle cx="101" cy="64" r="3.6"/><circle cx="130" cy="65" r="3.9"/>
+              </g>`
+            : ''
+        }
+        <g fill="${opts.spots}" opacity="0.88">
+          <circle cx="90" cy="54" r="2.2"/><circle cx="107" cy="49" r="2.0"/>
+          <circle cx="123" cy="57" r="2.4"/><circle cx="139" cy="52" r="1.9"/>
+          <circle cx="101" cy="64" r="1.9"/><circle cx="130" cy="65" r="2.1"/>
+          <circle cx="115" cy="45" r="1.8"/><circle cx="148" cy="59" r="1.8"/>
+        </g>
+      </g>`
+    : '';
+
+  const earFlapMarkup = opts.earFlap
+    ? `<ellipse cx="75" cy="61" rx="4.4" ry="5.6" fill="#1d2c3f"/>
+       <path d="M77 56.5 A4.5 5 0 0 1 77 65.5 Z" fill="#e64833"/>`
+    : '';
+
+  const whiskerPaths = opts.whiskers
+    ? `<g stroke="${opts.stroke}" stroke-width="1.6" fill="none" stroke-linecap="round">
+        <path d="M46 64 Q30 69 21 81"/>
+        <path d="M49 67 Q36 75 30 86"/>
+      </g>`
+    : '';
+
+  return `<svg viewBox="0 0 232 124" xmlns="http://www.w3.org/2000/svg">
     <defs>
-      <linearGradient id="b" x1="0" y1="0" x2="0" y2="1">
+      <linearGradient id="bg-${uid}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="${opts.bodyGrad[0]}"/>
-        <stop offset="58%" stop-color="${opts.bodyGrad[1]}"/>
+        <stop offset="52%" stop-color="${opts.bodyGrad[1]}"/>
         <stop offset="100%" stop-color="${opts.bodyGrad[2]}"/>
       </linearGradient>
+      <linearGradient id="fn-${uid}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${opts.finFill}" stop-opacity="0.96"/>
+        <stop offset="100%" stop-color="${opts.finFill}" stop-opacity="0.62"/>
+      </linearGradient>
+      <clipPath id="cp-${uid}">
+        <path d="${bodyPath}"/>
+      </clipPath>
     </defs>
-    ${glowFilter}
-    <path d="M75 102 Q118 99 162 102" stroke="#c8c2b0" stroke-width="1.2" fill="none" opacity="0.7"/>
-    <path d="M92 106 Q120 105 148 106" stroke="#d5cfbe" stroke-width="1" fill="none" opacity="0.6"/>
-    <!-- Dorsal fins -->
-    <path d="M86 ${62 - ry + 2} Q100 ${36 - (opts.longFins ? 10 : 0)} 118 ${62 - ry + 3} Z" fill="${opts.finFill}" stroke="${opts.stroke}" stroke-width="1.5"/>
-    <path d="M121 ${62 - ry + 4} Q136 ${41 - (opts.longFins ? 8 : 0)} 150 ${62 - ry + 8} Z" fill="${opts.finFill}" stroke="${opts.stroke}" stroke-width="1.5"/>
-    <!-- Ventral fins -->
-    <path d="M92 ${62 + ry - 3} Q101 ${84 + (opts.longFins ? 9 : 0)} 112 ${62 + ry - 2} Z" fill="${opts.finFill}" stroke="${opts.stroke}" stroke-width="1.5"/>
-    <path d="M126 ${62 + ry - 4} Q137 ${82 + (opts.longFins ? 8 : 0)} 148 ${62 + ry - 8} Z" fill="${opts.finFill}" stroke="${opts.stroke}" stroke-width="1.5"/>
-    <!-- Tail fin -->
-    <path d="M162 62 L${tailX} ${opts.longFins ? 34 : 42} Q${tailX - 10} 62 ${tailX} ${opts.longFins ? 90 : 82} Z" fill="${opts.finFill}" stroke="${opts.stroke}" stroke-width="1.6" stroke-linejoin="round"/>
-    <!-- Body -->
-    <path d="M50 62 C64 ${62 - ry * 1.28}, 136 ${62 - ry * 1.24}, 166 62 C136 ${62 + ry * 1.24}, 64 ${62 + ry * 1.28}, 50 62 Z" fill="url(#b)" stroke="${opts.stroke}" stroke-width="1.8"/>
+    ${glowMarkup}
+    <path d="M72 105 Q118 101 166 105" stroke="#c8c2b0" stroke-width="1.2" fill="none" opacity="0.7"/>
+    <path d="M90 109 Q120 107 150 109" stroke="#d5cfbe" stroke-width="1" fill="none" opacity="0.58"/>
+    ${dorsalFins}
+    ${ventralFins}
+    <path d="${tailPath}" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.55" stroke-linejoin="round"/>
+    ${tailRays}
+    <!-- Main anatomical body -->
+    <path d="${bodyPath}" fill="url(#bg-${uid})" stroke="${opts.stroke}" stroke-width="1.8"/>
+    <!-- Iridescent lateral sheen -->
+    <ellipse cx="108" cy="61" rx="52" ry="9" fill="#ffffff" opacity="0.18" clip-path="url(#cp-${uid})"/>
+    ${koiPatchMarkup}
     ${stripePaths}
+    ${scalePattern}
     ${spotCircles}
-    <!-- Lateral line & gill -->
-    <path d="M74 61 Q116 57 158 62" stroke="${opts.stroke}" stroke-width="1" opacity="0.32" fill="none"/>
-    <path d="M74 50 Q80 62 73 74" stroke="${opts.stroke}" stroke-width="1.5" opacity="0.55" fill="none" stroke-linecap="round"/>
-    <!-- Pectoral fin -->
-    <path d="M78 66 Q91 74 86 81 Q75 76 78 66 Z" fill="${opts.finFill}" stroke="${opts.stroke}" stroke-width="1.3" opacity="0.9"/>
-    <!-- Eye -->
-    <circle cx="64" cy="59" r="4.3" fill="#f7f4ea" stroke="${opts.stroke}" stroke-width="1.3"/>
-    <circle cx="64.5" cy="59" r="2.2" fill="#232a24"/>
-    <circle cx="63.5" cy="58" r="0.8" fill="#ffffff"/>
+    <!-- Lateral sensory line & sculpted operculum gill plates -->
+    <path d="M75 58 Q118 55 164 61" stroke="${opts.stroke}" stroke-width="0.95" stroke-dasharray="2.2 1.8" opacity="0.34" fill="none"/>
+    <path d="M68 48 Q76 61 67 75" stroke="${opts.stroke}" stroke-width="1.3" opacity="0.42" fill="none" stroke-linecap="round"/>
+    <path d="M73 46 Q81 61 72 77" stroke="${opts.stroke}" stroke-width="1.65" opacity="0.65" fill="none" stroke-linecap="round"/>
+    ${earFlapMarkup}
+    <!-- Sculpted mouth cleft -->
+    <path d="M42 62 Q48 64 52 62.5" stroke="${opts.stroke}" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+    <!-- Swept rayed pectoral fin -->
+    <path d="M76 66 C88 68, 95 76, 88 83 C80 82, 75 74, 76 66 Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.25"/>
+    <path d="M78 68 L87 78 M77 70 L84 80" stroke="${opts.stroke}" stroke-width="0.7" opacity="0.38"/>
+    <!-- Multi-layered glossy eye (gold iris + dark pupil + specular catchlight) -->
+    <circle cx="58" cy="57.5" r="4.8" fill="#f6dfa4" stroke="${opts.stroke}" stroke-width="1.25"/>
+    <circle cx="58.4" cy="57.6" r="2.7" fill="#18201e"/>
+    <circle cx="57.2" cy="56.4" r="1.05" fill="#ffffff"/>
     ${whiskerPaths}
   </svg>`;
 }
@@ -131,10 +248,11 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.0, 1.05, 0.95],
     fightStrength: 0.72,
     svgIllustration: fishSvg({
-      bodyGrad: ['#4e7b47', '#8aad6e', '#e3e4ce'],
-      finFill: '#d87a52',
-      stroke: '#33482d',
-      stripes: '#2c4726'
+      arch: 'perch',
+      bodyGrad: ['#45733f', '#89ae6b', '#e7e8d2'],
+      finFill: '#dc7449',
+      stroke: '#2e4328',
+      stripes: '#284422'
     })
   },
   {
@@ -155,10 +273,12 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [0.92, 1.18, 0.9],
     fightStrength: 0.68,
     svgIllustration: fishSvg({
-      bodyGrad: ['#c97444', '#ebb071', '#f7ead2'],
-      finFill: '#e59556',
-      stroke: '#5b3924',
-      spots: '#f6d59e'
+      arch: 'sunfish',
+      bodyGrad: ['#c46c3b', '#edb26e', '#f9ecd6'],
+      finFill: '#e89652',
+      stroke: '#593722',
+      spots: '#72cfd4',
+      earFlap: true
     })
   },
   {
@@ -179,11 +299,12 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [0.85, 0.75, 0.8],
     fightStrength: 0.65,
     svgIllustration: fishSvg({
-      bodyGrad: ['#487991', '#84b2c4', '#edf3f5'],
-      finFill: '#9cc3cf',
-      stroke: '#2c4957',
+      arch: 'darter',
+      bodyGrad: ['#467891', '#86b5c7', '#eff5f7'],
+      finFill: '#9cc4d1',
+      stroke: '#2a4756',
       slender: true,
-      spots: '#345869'
+      spots: '#325668'
     })
   },
   {
@@ -205,9 +326,10 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.12, 1.02, 1.02],
     fightStrength: 0.92,
     svgIllustration: fishSvg({
-      bodyGrad: ['#2f5e53', '#6b967c', '#dce3cb'],
-      finFill: '#5d806b',
-      stroke: '#233f38',
+      arch: 'koi',
+      bodyGrad: ['#2d5d51', '#6b977d', '#dfe6ce'],
+      finFill: '#5d826c',
+      stroke: '#223e36',
       whiskers: true
     })
   },
@@ -230,11 +352,13 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.08, 0.88, 0.92],
     fightStrength: 0.98,
     svgIllustration: fishSvg({
-      bodyGrad: ['#326f7a', '#6ea4a8', '#f2e5d4'],
-      finFill: '#dc856e',
-      stroke: '#264952',
+      arch: 'trout',
+      bodyGrad: ['#2f6e7a', '#6fa6aa', '#f4e7d6'],
+      finFill: '#df846c',
+      stroke: '#244750',
       slender: true,
-      spots: '#e07a5f'
+      spots: '#e24f42',
+      haloSpots: '#94dcf5'
     })
   },
   {
@@ -257,11 +381,12 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.06, 0.76, 0.86],
     fightStrength: 0.95,
     svgIllustration: fishSvg({
-      bodyGrad: ['#56634f', '#8f9b7e', '#e5e1ce'],
-      finFill: '#b0a07a',
-      stroke: '#363e32',
+      arch: 'darter',
+      bodyGrad: ['#55624e', '#8f9c7f', '#e7e3d0'],
+      finFill: '#b2a27b',
+      stroke: '#353d31',
       slender: true,
-      stripes: '#3b4235',
+      stripes: '#3a4234',
       whiskers: true
     })
   },
@@ -284,10 +409,11 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.24, 1.0, 1.02],
     fightStrength: 1.25,
     svgIllustration: fishSvg({
-      bodyGrad: ['#a84c24', '#de864e', '#f7e5cc'],
-      finFill: '#e8a24e',
-      stroke: '#592914',
-      spots: '#fce1b6'
+      arch: 'trout',
+      bodyGrad: ['#a64a22', '#df864d', '#f8e6ce'],
+      finFill: '#eaa34f',
+      stroke: '#582813',
+      spots: '#fde4ba'
     })
   },
   {
@@ -308,9 +434,12 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.28, 1.08, 1.06],
     fightStrength: 1.3,
     svgIllustration: fishSvg({
-      bodyGrad: ['#d9962b', '#f2c864', '#fcf5df'],
-      finFill: '#f7da88',
-      stroke: '#6e4b12',
+      arch: 'koi',
+      bodyGrad: ['#eab445', '#f8dc8c', '#fdf7e6'],
+      finFill: '#f9de8e',
+      stroke: '#6c4911',
+      koiPatches: '#df7d24',
+      whiskers: true,
       longFins: true,
       glow: '#f5c249'
     })
@@ -333,11 +462,13 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.16, 1.1, 0.98],
     fightStrength: 1.05,
     svgIllustration: fishSvg({
-      bodyGrad: ['#cf6f2b', '#ee9f54', '#fbf1df'],
+      arch: 'koi',
+      bodyGrad: ['#f4dec2', '#f9ecda', '#fffaf0'],
       finFill: '#f4ba71',
       stroke: '#5e3214',
-      longFins: true,
-      spots: '#fff2d6'
+      koiPatches: '#d95826',
+      whiskers: true,
+      longFins: true
     })
   },
   {
@@ -359,9 +490,10 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.38, 0.96, 1.15],
     fightStrength: 1.42,
     svgIllustration: fishSvg({
-      bodyGrad: ['#394357', '#6a7891', '#dde2e8'],
-      finFill: '#67758f',
-      stroke: '#242b38',
+      arch: 'catfish',
+      bodyGrad: ['#374256', '#697892', '#dfe4ea'],
+      finFill: '#667590',
+      stroke: '#232a37',
       whiskers: true
     })
   },
@@ -384,9 +516,11 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.32, 1.08, 1.0],
     fightStrength: 1.55,
     svgIllustration: fishSvg({
-      bodyGrad: ['#5faec9', '#a8e1f0', '#f7fdff'],
-      finFill: '#c7f0fc',
-      stroke: '#2f657a',
+      arch: 'veilfin',
+      bodyGrad: ['#5badc9', '#a6e2f2', '#f8fdff'],
+      finFill: '#c7f1fc',
+      stroke: '#2d647a',
+      spots: '#e8fcff',
       longFins: true,
       glow: '#8be8ff'
     })
@@ -411,12 +545,14 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
     bodyScale: [1.55, 1.15, 1.14],
     fightStrength: 1.68,
     svgIllustration: fishSvg({
-      bodyGrad: ['#d17b32', '#f5cb69', '#fff9e6'],
-      finFill: '#ffe094',
-      stroke: '#633814',
+      arch: 'sovereign',
+      bodyGrad: ['#d0792f', '#f6cc68', '#fffae8'],
+      finFill: '#ffe196',
+      stroke: '#613612',
+      stripes: '#d47f2a',
       longFins: true,
       whiskers: true,
-      spots: '#fff3c4',
+      spots: '#fff5ca',
       glow: '#ffd269'
     })
   }

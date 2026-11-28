@@ -2,14 +2,13 @@ import * as THREE from 'three';
 import { LURE_CATALOG, SPECIES_CATALOG } from '../data/catalog';
 import { CoveZone, LureId, SpeciesDef, TimeOfDay, WeatherMode } from '../types';
 import { CoveEnvironment } from './CoveEnvironment';
+import { DetailedFishRig, animateDetailedFishRig, createDetailedFishRig } from './FishArt3D';
 import { applyUnderwaterCaustics } from './ProceduralArt';
 
 export interface LiveFish {
   species: SpeciesDef;
   root: THREE.Group;
-  spineSegments: THREE.Group[];
-  leftFin: THREE.Mesh;
-  rightFin: THREE.Mesh;
+  rig: DetailedFishRig;
   glowSprite: THREE.Sprite | null;
   homePos: THREE.Vector3;
   targetPos: THREE.Vector3;
@@ -26,7 +25,6 @@ export class WildlifeAndFish {
 
   private env: CoveEnvironment;
   private glowTexture: THREE.CanvasTexture;
-  private speciesTextures = new Map<string, THREE.CanvasTexture>();
 
   // River Otter
   private otterGroup = new THREE.Group();
@@ -119,48 +117,6 @@ export class WildlifeAndFish {
     return new THREE.CanvasTexture(c);
   }
 
-  private getSpeciesBodyTexture(sp: SpeciesDef): THREE.CanvasTexture {
-    const cached = this.speciesTextures.get(sp.id);
-    if (cached) return cached;
-
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
-
-    // Note: On Three.js SphereGeometry, UV v=1 is TOP (+Y dorsal back) and v=0 is BOTTOM (-Y belly)!
-    // In Canvas2D, y=0 maps to v=1 (dorsal back) and y=128 maps to v=0 (belly) when flipY=true!
-    const topCol = '#' + sp.bodyColor.toString(16).padStart(6, '0');
-    const botCol = '#' + sp.bellyColor.toString(16).padStart(6, '0');
-    const grad = ctx.createLinearGradient(0, 0, 0, 128);
-    grad.addColorStop(0, topCol);
-    grad.addColorStop(0.76, topCol); // Keep rich species dorsal color across top & flanks!
-    grad.addColorStop(1, botCol);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 128, 128);
-
-    if (sp.stripeColor !== undefined) {
-      ctx.fillStyle = '#' + sp.stripeColor.toString(16).padStart(6, '0');
-      ctx.globalAlpha = 0.65;
-      for (let i = 0; i < 6; i++) {
-        ctx.fillRect(16 + i * 18, 0, 8, 96);
-      }
-      ctx.globalAlpha = 1.0;
-    } else {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-      for (let i = 0; i < 12; i++) {
-        ctx.beginPath();
-        ctx.arc(18 + ((i * 23) % 92), 16 + ((i * 19) % 58), 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    this.speciesTextures.set(sp.id, tex);
-    return tex;
-  }
-
   private getZoneAnchor(zone: CoveZone): THREE.Vector3 {
     switch (zone) {
       case 'Shallows & Reeds': {
@@ -214,115 +170,11 @@ export class WildlifeAndFish {
   }
 
   /**
-   * Sleek, streamlined fusiform 3D fish silhouettes with delicate tucked pectoral fins
-   * (matching final_step_137.png & step_105_shot_3!)
+   * Anatomically Sculpted 4-Bone Skinned 3D Fish with Iridescent Scales, Species Markings & Rayed Fins!
    */
   private createFishInstance(sp: SpeciesDef, seed: number): LiveFish {
-    const root = new THREE.Group();
-    const isGlowing = sp.glowStrength > 0.25;
-
-    const bodyMat = new THREE.MeshStandardMaterial({
-      map: this.getSpeciesBodyTexture(sp),
-      emissive: sp.bodyColor,
-      emissiveIntensity: isGlowing ? 0.3 + sp.glowStrength * 0.55 : 0.04,
-      roughness: 0.4
-    });
-    if (!isGlowing) {
-      applyUnderwaterCaustics(bodyMat, this.env.underwaterUniforms);
-    }
-
-    const finMat = new THREE.MeshStandardMaterial({
-      color: sp.finColor,
-      emissive: sp.finColor,
-      emissiveIntensity: isGlowing ? 0.25 + sp.glowStrength * 0.45 : 0.05,
-      roughness: 0.45,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide
-    });
-
-    const [sx, sy, sz] = sp.bodyScale;
-    const baseScale = 0.66;
-
-    const headSeg = new THREE.Group();
-    root.add(headSeg);
-
-    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), bodyMat);
-    headMesh.scale.set(sz * 0.56, sy * 0.75, sx * 1.35);
-    headMesh.position.z = 0.18 * sx;
-    headSeg.add(headMesh);
-
-    [-1, 1].forEach((s) => {
-      const eye = new THREE.Mesh(
-        new THREE.SphereGeometry(0.028, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0x161e1c })
-      );
-      eye.position.set(s * 0.095 * sz, 0.045 * sy, 0.34 * sx);
-      headSeg.add(eye);
-    });
-
-    // Delicate, tucked natural pectoral fins (subtle & sleek, NOT giant wings!)
-    const pecFactor = isGlowing ? 1.25 : 0.75;
-    const pecShape = new THREE.Shape();
-    pecShape.moveTo(0, 0);
-    pecShape.quadraticCurveTo(0.14 * sx * pecFactor, 0.02 * sx, 0.17 * sx * pecFactor, -0.1 * sx);
-    pecShape.quadraticCurveTo(0.08 * sx * pecFactor, -0.15 * sx, 0, -0.07 * sx);
-    pecShape.closePath();
-    const pecGeo = new THREE.ShapeGeometry(pecShape);
-    pecGeo.rotateX(-Math.PI / 2);
-
-    const leftFin = new THREE.Mesh(pecGeo, finMat);
-    leftFin.scale.x = -1;
-    leftFin.position.set(-0.09 * sz, -0.02, 0.14 * sx);
-    headSeg.add(leftFin);
-
-    const rightFin = new THREE.Mesh(pecGeo, finMat);
-    rightFin.position.set(0.09 * sz, -0.02, 0.14 * sx);
-    headSeg.add(rightFin);
-
-    const midSeg = new THREE.Group();
-    midSeg.position.z = -0.06 * sx;
-    headSeg.add(midSeg);
-
-    const midMesh = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 10), bodyMat);
-    midMesh.scale.set(sz * 0.66, sy * 0.78, sx * 1.1);
-    midMesh.position.z = -0.12 * sx;
-    midSeg.add(midMesh);
-
-    // Flowing dorsal sail fin
-    const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.15 * sx, 0.32 * sy, 4), finMat);
-    dorsal.scale.set(0.18, 1, 1.65);
-    dorsal.position.set(0, 0.22 * sy, -0.12 * sx);
-    dorsal.rotation.x = -0.42;
-    midSeg.add(dorsal);
-
-    const tailBaseSeg = new THREE.Group();
-    tailBaseSeg.position.z = -0.28 * sx;
-    midSeg.add(tailBaseSeg);
-
-    const peduncleMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), bodyMat);
-    peduncleMesh.scale.set(sz * 0.52, sy * 0.62, sx * 1.1);
-    peduncleMesh.position.z = -0.1 * sx;
-    tailBaseSeg.add(peduncleMesh);
-
-    const tailFinSeg = new THREE.Group();
-    tailFinSeg.position.z = -0.22 * sx;
-    tailBaseSeg.add(tailFinSeg);
-
-    // Forked ribbon tail fin (looks like watercolor brush-stroke in water!)
-    const tailLen = (sp.rarity === 'rare' || sp.rarity === 'mythic' ? 0.52 : 0.38) * sx;
-    const tailShape = new THREE.Shape();
-    tailShape.moveTo(0, 0);
-    tailShape.quadraticCurveTo(0.18 * sx, -tailLen * 0.45, 0.24 * sx, -tailLen);
-    tailShape.quadraticCurveTo(0, -tailLen * 0.62, -0.24 * sx, -tailLen);
-    tailShape.quadraticCurveTo(-0.18 * sx, -tailLen * 0.45, 0, 0);
-    const tailGeo = new THREE.ShapeGeometry(tailShape);
-    tailGeo.rotateX(-Math.PI / 2);
-    const tailMesh = new THREE.Mesh(tailGeo, finMat);
-    // Slight vertical & horizontal twin tail planes so it's lush from every camera angle
-    const tailVert = tailMesh.clone();
-    tailVert.rotation.z = Math.PI / 2;
-    tailFinSeg.add(tailMesh, tailVert);
+    const rig = createDetailedFishRig(sp, this.env.underwaterUniforms);
+    const root = rig.root;
 
     let glowSprite: THREE.Sprite | null = null;
     if (sp.glowStrength > 0.2) {
@@ -339,7 +191,7 @@ export class WildlifeAndFish {
       root.add(glowSprite);
     }
 
-    root.scale.setScalar(baseScale);
+    root.scale.setScalar(0.76);
 
     const home = this.getZoneAnchor(sp.zone);
     const startX = home.x + (Math.random() - 0.5) * 4.5;
@@ -352,9 +204,7 @@ export class WildlifeAndFish {
     return {
       species: sp,
       root,
-      spineSegments: [headSeg, midSeg, tailBaseSeg, tailFinSeg],
-      leftFin,
-      rightFin,
+      rig,
       glowSprite,
       homePos: home,
       targetPos: target,
@@ -818,18 +668,11 @@ export class WildlifeAndFish {
     const nightGlowFactor =
       tod === 'starlight' ? 1.0 : tod === 'golden' ? 0.75 : tod === 'dawn' ? 0.42 : 0.14;
 
-    // 1. S-curve spine swimming for all 3D fish
+    // 1. Smooth 4-bone skinned S-curve swimming for all 3D fish
     for (const f of this.fishes) {
       f.swimPhase += dt * (f.state === 'hooked' ? 15.0 : f.state === 'approaching' ? 7.8 : 4.4);
-      const amp = f.state === 'hooked' ? 0.42 : 0.2;
-
-      f.spineSegments[0].rotation.y = Math.sin(f.swimPhase) * amp * 0.25;
-      f.spineSegments[1].rotation.y = Math.sin(f.swimPhase - 0.9) * amp * 0.65;
-      f.spineSegments[2].rotation.y = Math.sin(f.swimPhase - 1.8) * amp * 0.95;
-      f.spineSegments[3].rotation.y = Math.sin(f.swimPhase - 2.6) * amp * 1.35;
-
-      f.leftFin.rotation.z = Math.sin(f.swimPhase * 0.8) * 0.18;
-      f.rightFin.rotation.z = -Math.sin(f.swimPhase * 0.8) * 0.18;
+      const amp = f.state === 'hooked' ? 0.52 : 0.26;
+      animateDetailedFishRig(f.rig, f.swimPhase, amp);
 
       if (f.glowSprite) {
         (f.glowSprite.material as THREE.SpriteMaterial).opacity =
