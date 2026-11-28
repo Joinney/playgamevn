@@ -170,15 +170,14 @@ function createOtterHeadTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Seamless 5-Bone Skinned Sleek Mustelid River Otter Body + Long Buoyant Rudder Tail!
- * True lithe river-otter ~4:1 torso length-to-width ratio (NOT short or chubby!):
- * Neck collar = +0.52 Z, Hips = -0.52 Z, Long tapered tail tip = -1.36 Z (total length = 1.88!).
+ * Seamless 5-Bone Skinned Sleek Mustelid River Otter Body + Slender Tapered Tail!
+ * Neck collar = +0.48 Z, Hips = -0.22 Z, Tail root = -0.42 Z, Fine tail tip = -1.14 Z.
  */
 function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
   const rings = 40;
   const radialSegs = 22;
-  const zStart = 0.52;
-  const zEnd = -1.36;
+  const zStart = 0.48;
+  const zEnd = -1.14;
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -186,9 +185,9 @@ function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
   const skinWeights: number[] = [];
   const indices: number[] = [];
 
-  // 5 Spine Bones spaced along the elongated lithe spine: [+0.36, +0.02, -0.34, -0.72, -1.08]
+  // 5 Spine Bones: [+0.34, +0.02, -0.30, -0.62, -0.92]
   const computeSkin = (u: number): [number, number, number, number] => {
-    const pos = Math.max(0, Math.min(4, (u - 0.07) * 4.55));
+    const pos = Math.max(0, Math.min(4, (u - 0.07) * 4.6));
     const b0 = Math.min(3, Math.floor(pos));
     const b1 = b0 + 1;
     const f = pos - b0;
@@ -197,7 +196,7 @@ function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
   };
 
   for (let i = 0; i <= rings; i++) {
-    const u = i / rings; // 0 = neck (+0.52), 0.55 = tail root (-0.51), 1.0 = tail tip (-1.36)
+    const u = i / rings; // 0 = neck (+0.48), 0.55 = slender tail root (-0.41), 1.0 = fine tail tip (-1.14)
     const z = zStart + (zEnd - zStart) * u;
 
     let halfW: number;
@@ -206,27 +205,27 @@ function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
     let yCenterOffset = 0;
 
     if (u < 0.55) {
-      // Sleek, long, supple, sinuous river-otter neck & streamlined mustelid torso!
-      const t = u / 0.55; // 0 at neck -> 1 at tail base
-      const neckSlender = 0.112 + Math.sin(Math.pow(t, 0.85) * Math.PI) * 0.042;
-      const hipMuscle = Math.exp(-Math.pow((t - 0.72) * 4.2, 2.0)) * 0.014;
-      const torsoR = neckSlender + hipMuscle; // Max radius ~0.158 (width ~0.31 vs 1.04m torso = sleek 3.4:1!)
+      // Sleek torso tapering smoothly through the pelvis into a narrow, natural tail root!
+      const t = u / 0.55; // 0 at neck -> 1 at tail root
+      // Smooth bell curve peaking at ribcage/waist (~0.136) and tapering down to 0.048 at tail root (t=1)!
+      const bodyProfile =
+        0.048 +
+        0.052 * (1.0 - Math.pow(t, 1.5)) +
+        0.046 * Math.sin(Math.pow(t, 0.78) * Math.PI);
       const collarSmooth = u < 0.03 ? Math.pow(u / 0.03, 0.35) : 1.0;
 
-      halfW = torsoR * 0.96 * collarSmooth;
-      dorsalH = torsoR * 0.86 * collarSmooth;
-      ventralH = torsoR * 0.82 * collarSmooth;
-      // Gentle natural arch so the sleek dorsal back rides cleanly above the waterline!
-      yCenterOffset = Math.sin(t * Math.PI) * 0.028 + (1 - t) * 0.025;
+      halfW = bodyProfile * 0.96 * collarSmooth;
+      dorsalH = bodyProfile * 0.86 * collarSmooth;
+      ventralH = bodyProfile * 0.82 * collarSmooth;
+      yCenterOffset = Math.sin(t * Math.PI) * 0.024 + (1 - t) * 0.022;
     } else {
-      // Long, muscular, buoyant otter tail skimming right along the water surface!
+      // Slender, whip-smooth tapered river-otter tail (starts at 0.048 and tapers cleanly to 0.008 tip!)
       const t = (u - 0.55) / 0.45; // 0 at tail root -> 1 at tail tip
-      const taper = Math.cos(t * Math.PI * 0.48);
-      halfW = Math.max(0.014, 0.112 * Math.pow(taper, 0.88));
-      dorsalH = Math.max(0.011, 0.092 * Math.pow(taper, 0.96));
-      ventralH = dorsalH * 0.88;
-      // Keep tail buoyant at surface level instead of sinking underwater!
-      yCenterOffset = 0.012 * (1 - t * 0.6);
+      const tailR = 0.048 * Math.pow(1.0 - t * 0.84, 1.18);
+      halfW = tailR * 0.96;
+      dorsalH = tailR * 0.86;
+      ventralH = tailR * 0.84;
+      yCenterOffset = 0.006 * (1 - t);
     }
 
     const [idx0, idx1, w0, w1] = computeSkin(u);
@@ -345,24 +344,24 @@ export function createCuteOtterRig(): CuteOtterRig {
   const creamMuzzleMat = new THREE.MeshStandardMaterial({ color: 0xf9eee0, roughness: 0.62 });
   const noseMat = new THREE.MeshStandardMaterial({ color: 0x321c18, roughness: 0.24, metalness: 0.08 });
 
-  // 1. 5-Bone Elongated Lithe Spine & Buoyant Tail ([+0.36, +0.02, -0.34, -0.72, -1.08])
+  // 1. 5-Bone Elongated Lithe Spine & Slender Tail ([+0.34, +0.02, -0.30, -0.62, -0.92])
   const chestBone = new THREE.Bone();
-  chestBone.position.set(0, 0, 0.36);
+  chestBone.position.set(0, 0, 0.34);
 
   const midBone = new THREE.Bone();
-  midBone.position.set(0, 0, -0.34);
+  midBone.position.set(0, 0, -0.32);
   chestBone.add(midBone);
 
   const hipBone = new THREE.Bone();
-  hipBone.position.set(0, 0, -0.36);
+  hipBone.position.set(0, 0, -0.32);
   midBone.add(hipBone);
 
   const tailBaseBone = new THREE.Bone();
-  tailBaseBone.position.set(0, 0, -0.38);
+  tailBaseBone.position.set(0, 0, -0.32);
   hipBone.add(tailBaseBone);
 
   const tailTipBone = new THREE.Bone();
-  tailTipBone.position.set(0, 0, -0.36);
+  tailTipBone.position.set(0, 0, -0.30);
   tailBaseBone.add(tailTipBone);
 
   const bodyGeo = createSeamlessOtterBodyGeometry();
