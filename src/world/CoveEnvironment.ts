@@ -5,7 +5,6 @@ import {
   UnderwaterShaderUniforms,
   applyUnderwaterCaustics,
   createPainterlyRockTexture,
-  createWillowFrondTexture,
   createWoodPlankTexture,
   fbm3D
 } from './ProceduralArt';
@@ -13,6 +12,13 @@ import { WaterVFX } from './WaterVFX';
 import { WAVE_DOMAIN_SIZE, WaveSimulation } from './WaveSimulation';
 import { WaterFloraUniforms, buildDynamicLotusAndLilyEcosystem } from './LotusAndLilyArt3D';
 import { buildRealisticWaterfrontBoathouse } from './BoathouseArt3D';
+import {
+  buildEmergentLakeBoulders,
+  buildRealisticWeepingWillow,
+  createRealisticBirchTree,
+  createRealisticBroadleafTree,
+  createRealisticPineTree
+} from './TreesAndRocksArt3D';
 
 interface ObstacleCircle {
   x: number;
@@ -706,71 +712,11 @@ export class CoveEnvironment {
   }
 
   private createPineTree(height: number, seed: number): THREE.Group {
-    const g = new THREE.Group();
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x543e2e, roughness: 0.9, flatShading: true });
-    const needleDark = new THREE.MeshStandardMaterial({ color: 0x3b7548, roughness: 0.84, flatShading: true });
-    const needleMid = new THREE.MeshStandardMaterial({ color: 0x4b8a55, roughness: 0.84, flatShading: true });
-
-    const trunkH = height * 0.38;
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, trunkH, 7), trunkMat);
-    trunk.position.y = trunkH * 0.5;
-    trunk.castShadow = true;
-    g.add(trunk);
-
-    const tiers = 4;
-    for (let t = 0; t < tiers; t++) {
-      const ratio = t / (tiers - 1);
-      const coneR = height * (0.34 - ratio * 0.18);
-      const coneH = height * (0.34 - ratio * 0.06);
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(coneR, coneH, 8),
-        t % 2 === 0 ? needleDark : needleMid
-      );
-      cone.position.y = trunkH * 0.72 + t * (height * 0.19);
-      cone.rotation.y = seed + t * 0.65;
-      cone.castShadow = true;
-      cone.receiveShadow = true;
-      g.add(cone);
-    }
-    return g;
+    return createRealisticPineTree(height, seed);
   }
 
   private createBirchTree(height: number, seed: number): THREE.Group {
-    const g = new THREE.Group();
-    const birchBarkMat = new THREE.MeshStandardMaterial({ color: 0xe6e3d8, roughness: 0.78 });
-    const knotMat = new THREE.MeshStandardMaterial({ color: 0x3a3833, roughness: 0.9 });
-    const leafGoldGreen = new THREE.MeshStandardMaterial({
-      color: seed % 2 === 0 ? 0x82c25f : 0x99c958,
-      roughness: 0.8,
-      flatShading: true
-    });
-
-    const trunkH = height * 0.62;
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.17, trunkH, 7), birchBarkMat);
-    trunk.position.y = trunkH * 0.5;
-    trunk.rotation.z = Math.sin(seed) * 0.06;
-    trunk.castShadow = true;
-    g.add(trunk);
-
-    for (let k = 0; k < 4; k++) {
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.15, 0.08, 7), knotMat);
-      band.position.y = 0.45 + k * (trunkH * 0.2);
-      g.add(band);
-    }
-
-    const crowns: [number, number, number, number][] = [
-      [0, trunkH + 0.35, 0, height * 0.28],
-      [0.45, trunkH - 0.1, 0.3, height * 0.21],
-      [-0.42, trunkH + 0.05, -0.25, height * 0.22]
-    ];
-    crowns.forEach(([cx, cy, cz, cr]) => {
-      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(cr, 1), leafGoldGreen);
-      puff.position.set(cx, cy, cz);
-      puff.scale.y = 0.82;
-      puff.castShadow = true;
-      g.add(puff);
-    });
-    return g;
+    return createRealisticBirchTree(height, seed);
   }
 
   private buildShorelineFloraAndLogs(): void {
@@ -786,16 +732,6 @@ export class CoveEnvironment {
       map: rockTex,
       color: 0x869e9c,
       roughness: 0.78,
-      flatShading: true
-    });
-    const treeMat1 = new THREE.MeshStandardMaterial({
-      color: 0x65a357,
-      roughness: 0.82,
-      flatShading: true
-    });
-    const treeMat2 = new THREE.MeshStandardMaterial({
-      color: 0x76b465,
-      roughness: 0.82,
       flatShading: true
     });
     const flowerColors = [0xf6e06d, 0xf2a7c3, 0xb8a4f2, 0xffffff];
@@ -898,15 +834,10 @@ export class CoveEnvironment {
         birch.position.set(tx, ty - 0.08, tz);
         floraRoot.add(birch);
       } else {
-        const rad = 2.0 + (t % 3) * 0.55;
-        const puff = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(rad, 1),
-          t % 2 === 0 ? treeMat1 : treeMat2
-        );
-        puff.position.set(tx, ty + rad * 0.68, tz);
-        puff.scale.y = 0.78;
-        puff.castShadow = true;
-        floraRoot.add(puff);
+        const oak = createRealisticBroadleafTree(4.6 + (t % 3) * 0.85, t * 1.7);
+        oak.position.set(tx, ty - 0.1, tz);
+        oak.rotation.y = t * 1.15;
+        floraRoot.add(oak);
       }
     }
 
@@ -957,119 +888,10 @@ export class CoveEnvironment {
   }
 
   /**
-   * Lush Emerald-Sage Weeping Willow overhanging left of Boathouse with broad chartreuse ribbons!
-   * Matches final_step_137.png!
+   * Lush Gnarled Lakeside Weeping Willow with Detailed Leaf Crowns & Feathered Leaf-Spray Curtains!
    */
   private buildWeepingWillow(): void {
-    const rockTex = createPainterlyRockTexture();
-    const frondTex = createWillowFrondTexture();
-    const frondMat = new THREE.MeshBasicMaterial({
-      map: frondTex,
-      transparent: true,
-      opacity: 0.84,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    });
-
-    const canopyMat1 = new THREE.MeshStandardMaterial({
-      color: 0x67b558,
-      roughness: 0.82,
-      flatShading: true
-    });
-    const canopyMat2 = new THREE.MeshStandardMaterial({
-      color: 0x77c266,
-      roughness: 0.82,
-      flatShading: true
-    });
-    const trunkMat = new THREE.MeshStandardMaterial({
-      color: 0x4c3c2e,
-      roughness: 0.9,
-      flatShading: true
-    });
-    const foamMat = new THREE.MeshBasicMaterial({
-      color: 0xf6fbfb,
-      transparent: true,
-      opacity: 0.88,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-
-    const wg = new THREE.Group();
-    wg.position.set(-16.8, 0, -8.4);
-    this.group.add(wg);
-
-    const bankGeo = this.createSculptedRockGeo(3.2, 1.3, 3.0, 17, 'horizontal', 0.05, true, 3);
-    const bankMat = new THREE.MeshStandardMaterial({
-      map: rockTex,
-      color: 0x4b6e52,
-      roughness: 0.86,
-      flatShading: true
-    });
-    applyUnderwaterCaustics(bankMat, this.underwaterUniforms, 0.35);
-    const bank = new THREE.Mesh(bankGeo, bankMat);
-    bank.position.y = -0.15;
-    wg.add(bank);
-
-    const shoreRing = new THREE.Mesh(new THREE.RingGeometry(2.65, 2.98, 32), foamMat);
-    shoreRing.rotation.x = -Math.PI / 2;
-    shoreRing.position.y = 0.03;
-    wg.add(shoreRing);
-
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 1.02, 5.4, 8), trunkMat);
-    trunk.position.set(0, 2.7, 0);
-    trunk.rotation.z = -0.16;
-    trunk.castShadow = true;
-    wg.add(trunk);
-
-    // Big lush overlapping faceted canopy clusters overhanging toward the boathouse!
-    const puffs: [number, number, number, number][] = [
-      [0.6, 6.2, 0.6, 4.1],
-      [3.4, 5.8, 1.8, 3.5],
-      [-1.8, 5.9, 1.5, 3.3],
-      [2.2, 6.9, -1.6, 3.6]
-    ];
-    puffs.forEach(([px, py, pz, r], idx) => {
-      const puff = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(r, 2),
-        idx % 2 === 0 ? canopyMat1 : canopyMat2
-      );
-      puff.position.set(px, py, pz);
-      puff.scale.y = 0.78;
-      puff.castShadow = true;
-      wg.add(puff);
-    });
-
-    // Broad, graceful chartreuse-green hanging willow ribbon strips (batched into 2 swaying curtains = 2 draw calls instead of 68!)
-    const frondGeosA: THREE.BufferGeometry[] = [];
-    const frondGeosB: THREE.BufferGeometry[] = [];
-    const pivotCenter = new THREE.Vector3(1.2, 5.55, 0.55);
-    for (let i = 0; i < 68; i++) {
-      const angle = (i / 68) * Math.PI * 2;
-      const ringLayer = i % 3;
-      const dist = 2.2 + ringLayer * 1.05 + Math.sin(i * 1.7) * 0.28;
-      const fx = 1.2 + Math.cos(angle) * dist - pivotCenter.x;
-      const fy = 5.65 - ringLayer * 0.18 - pivotCenter.y;
-      const fz = 0.55 + Math.sin(angle) * dist - pivotCenter.z;
-      const len = 3.8 + (i % 5) * 0.52;
-
-      const frondGeo = new THREE.PlaneGeometry(0.28, len, 1, 3).toNonIndexed();
-      frondGeo.translate(0, -len / 2, 0);
-      frondGeo.rotateY(angle + 0.35);
-      frondGeo.translate(fx, fy, fz);
-      if (i % 2 === 0) frondGeosA.push(frondGeo);
-      else frondGeosB.push(frondGeo);
-    }
-
-    [frondGeosA, frondGeosB].forEach((list, idx) => {
-      const merged = mergeGeometries(list, false);
-      list.forEach((g) => g.dispose());
-      const curtain = new THREE.Mesh(merged, frondMat);
-      curtain.position.copy(pivotCenter);
-      curtain.userData.phase = idx * 1.8;
-      wg.add(curtain);
-      this.willowFronds.push(curtain);
-    });
-
+    buildRealisticWeepingWillow(this.group, this.underwaterUniforms, this.willowFronds);
     this.obstacles.push({ x: -17.2, z: -8.6, r: 4.5 });
   }
 
@@ -2061,6 +1883,9 @@ export class CoveEnvironment {
       mesh.receiveShadow = true;
       subStaticRoot.add(mesh);
     });
+
+    // Scenic Emergent Lake Boulders protruding naturally above the water surface with wet tide-lines & moss!
+    buildEmergentLakeBoulders(this.group, this.underwaterUniforms, this.obstacles);
 
     const reedMat = new THREE.MeshStandardMaterial({
       color: 0x266954,
