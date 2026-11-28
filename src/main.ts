@@ -287,7 +287,7 @@ function animate(): void {
 
   const bowLanternPos = skiff.getBowLanternWorldPos();
   env.update(dt, elapsed, bowLanternPos);
-  wildlife.update(dt, elapsed, controller.tod);
+  wildlife.update(dt, elapsed, controller.tod, skiff.boatGroup.position);
   vfx.update(dt, elapsed);
 
   const distWaterfall = Math.hypot(
