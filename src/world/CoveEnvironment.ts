@@ -13,11 +13,13 @@ import { WAVE_DOMAIN_SIZE, WaveSimulation } from './WaveSimulation';
 import { WaterFloraUniforms, buildDynamicLotusAndLilyEcosystem } from './LotusAndLilyArt3D';
 import { buildRealisticWaterfrontBoathouse } from './BoathouseArt3D';
 import {
+  type CoveFoliageVariant,
+  createFoliageMassAsset,
+  updateFoliageMassWind
+} from './FoliageMassDecor';
+import {
   buildEmergentLakeBoulders,
-  buildRealisticWeepingWillow,
-  createRealisticBirchTree,
-  createRealisticBroadleafTree,
-  createRealisticPineTree
+  buildRealisticWeepingWillow
 } from './TreesAndRocksArt3D';
 
 interface ObstacleCircle {
@@ -712,11 +714,11 @@ export class CoveEnvironment {
   }
 
   private createPineTree(height: number, seed: number): THREE.Group {
-    return createRealisticPineTree(height, seed);
+    return createFoliageMassAsset('conifer-dense', seed, height, false);
   }
 
   private createBirchTree(height: number, seed: number): THREE.Group {
-    return createRealisticBirchTree(height, seed);
+    return createFoliageMassAsset('meadow-birch', seed, height, false);
   }
 
   private buildShorelineFloraAndLogs(): void {
@@ -734,10 +736,6 @@ export class CoveEnvironment {
       roughness: 0.78,
       flatShading: true
     });
-    const flowerColors = [0xf6e06d, 0xf2a7c3, 0xb8a4f2, 0xffffff];
-    const flowerMats = flowerColors.map(
-      (col) => new THREE.MeshBasicMaterial({ color: col })
-    );
 
     // 1. Lush Cattail & Bullrush Stands along shallow bays & marsh margins
     const cattailAngles = [
@@ -817,51 +815,104 @@ export class CoveEnvironment {
       floraRoot.add(rock);
     }
 
-    // 4. Layered Conifer Pines, Silver Birches & Meadow Trees framing the expanded lake
-    for (let t = 0; t < 38; t++) {
-      const ang = (t / 38) * Math.PI * 2 + (t % 2) * 0.04;
-      if (Math.abs(ang + 0.66) < 0.22) continue;
-      const inland = 3.2 + (t % 5) * 2.6;
-      const [tx, tz] = this.getShoreWorldPoint(ang, inland);
-      const ty = Math.max(0.2, this.getBedHeight(tx, tz));
-
-      if (t % 3 === 0) {
-        const pine = this.createPineTree(4.6 + (t % 4) * 0.95, t * 1.3);
-        pine.position.set(tx, ty - 0.1, tz);
-        floraRoot.add(pine);
-      } else if (t % 3 === 1) {
-        const birch = this.createBirchTree(4.2 + (t % 3) * 0.75, t);
-        birch.position.set(tx, ty - 0.08, tz);
-        floraRoot.add(birch);
-      } else {
-        const oak = createRealisticBroadleafTree(4.6 + (t % 3) * 0.85, t * 1.7);
-        oak.position.set(tx, ty - 0.1, tz);
-        oak.rotation.y = t * 1.15;
-        floraRoot.add(oak);
-      }
-    }
-
-    // 5. Wildflower Meadow Patches along the sunny grassy banks
-    const petalGeo = new THREE.SphereGeometry(0.085, 5, 4);
-    petalGeo.scale(1, 0.55, 1);
-    for (let f = 0; f < 28; f++) {
-      const ang = (f / 28) * Math.PI * 2 + 0.21;
-      const [fx, fz] = this.getShoreWorldPoint(ang, 1.8 + (f % 4) * 1.4);
-      const fy = this.getBedHeight(fx, fz);
-      if (fy < 0.25) continue;
-      const mat = flowerMats[f % flowerMats.length];
-      for (let p = 0; p < 6; p++) {
-        const px = fx + Math.cos(p * 1.4 + f) * (0.35 + (p % 3) * 0.28);
-        const pz = fz + Math.sin(p * 1.7 + f) * (0.35 + (p % 3) * 0.28);
-        const py = this.getBedHeight(px, pz);
-        const blossom = new THREE.Mesh(petalGeo, mat);
-        blossom.position.set(px, py + 0.08, pz);
-        floraRoot.add(blossom);
-      }
-    }
-
-    // Collapse ~750 perimeter flora/tree/rock/flower meshes into ~14 static batched draw calls!
+    // Batch static cattails, driftwood logs & shoreline stones into minimal draw calls
     this.batchStaticMeshes(floraRoot);
+
+    // 4. Stylized Ghibli / SpeedTree Forest & Botanical Shoreline Ring powered by `koerye/foliage-mass-prototype`!
+    // Kept on `foliageMassRoot` (unbatched so custom SSS/bark/moss/wind shaders & vertex colors work 100% natively!)
+    const foliageMassRoot = new THREE.Group();
+    this.aboveWaterGroup.add(foliageMassRoot);
+
+    const treeCycle: CoveFoliageVariant[] = [
+      'conifer-dense',
+      'meadow-birch',
+      'ghibli-cloud-oak',
+      'painterly-oak',
+      'sakura-bonsai',
+      'conifer-tall',
+      'maple-autumn',
+      'meadow-birch',
+      'bamboo-grove',
+      'feathery-poplar'
+    ];
+
+    for (let t = 0; t < 40; t++) {
+      const ang = (t / 40) * Math.PI * 2 + (t % 2) * 0.035;
+      // Leave clear canyon opening around NE waterfall (`ang ~ -0.66`)
+      if (Math.abs(ang + 0.66) < 0.22) continue;
+      const variant = treeCycle[t % treeCycle.length];
+      const inland = variant === 'bamboo-grove' ? 1.8 + (t % 2) * 1.2 : 3.2 + (t % 5) * 2.5;
+      const [tx, tz] = this.getShoreWorldPoint(ang, inland);
+      const ty = Math.max(0.18, this.getBedHeight(tx, tz));
+
+      const targetH =
+        variant === 'feathery-poplar' || variant === 'conifer-tall'
+          ? 6.6 + (t % 3) * 0.9
+          : variant === 'bamboo-grove'
+            ? 5.4 + (t % 3) * 0.7
+            : 4.8 + (t % 4) * 0.75;
+
+      const tree = createFoliageMassAsset(variant, t, targetH, false);
+      tree.position.set(tx, ty - 0.12, tz);
+      tree.rotation.y = (t * 1.37) % (Math.PI * 2);
+      foliageMassRoot.add(tree);
+    }
+
+    // 5. Lush Botanical Shrubs, Wild-Rose Bushes, Hydrangeas, Cosmos, Ferns & Stemmed Flowerbeds along grassy banks!
+    const shrubCycle: CoveFoliageVariant[] = [
+      'shrub-wildrose',
+      'hydrangea-bush',
+      'cosmos-bush',
+      'fern-clump',
+      'flowerbed-gold',
+      'violet-groundcover'
+    ];
+    for (let f = 0; f < 34; f++) {
+      const ang = (f / 34) * Math.PI * 2 + 0.17;
+      if (Math.abs(ang + 0.66) < 0.24) continue;
+      const [fx, fz] = this.getShoreWorldPoint(ang, 1.35 + (f % 4) * 1.25);
+      const fy = this.getBedHeight(fx, fz);
+      if (fy < 0.15) continue;
+
+      const sVar = shrubCycle[f % shrubCycle.length];
+      const sHeight =
+        sVar === 'shrub-wildrose'
+          ? 1.15 + (f % 2) * 0.2
+          : sVar === 'fern-clump'
+            ? 0.9 + (f % 2) * 0.18
+            : sVar === 'violet-groundcover'
+              ? 0.34
+              : 0.68 + (f % 3) * 0.12;
+
+      const plant = createFoliageMassAsset(sVar, f, sHeight, false);
+      plant.position.set(fx, fy - 0.04, fz);
+      plant.rotation.y = f * 1.9;
+      foliageMassRoot.add(plant);
+    }
+
+    // 6. Scenic NW Headland & Willow-Island Accents (100% grounded on mossy island / shoreline bank!)
+    const [nwBx, nwBz] = this.getShoreWorldPoint(-2.32, 2.0);
+    const bhBamboo = createFoliageMassAsset('bamboo-grove', 0, 5.8, true);
+    bhBamboo.position.set(nwBx, Math.max(0.22, this.getBedHeight(nwBx, nwBz)) - 0.08, nwBz);
+    bhBamboo.rotation.y = 0.6;
+    foliageMassRoot.add(bhBamboo);
+
+    const [nwSx, nwSz] = this.getShoreWorldPoint(-2.06, 2.2);
+    const bhSakura = createFoliageMassAsset('sakura-bonsai', 0, 5.4, true);
+    bhSakura.position.set(nwSx, Math.max(0.24, this.getBedHeight(nwSx, nwSz)) - 0.08, nwSz);
+    bhSakura.rotation.y = -0.55;
+    foliageMassRoot.add(bhSakura);
+
+    // Companion Dwarf Sakura Bonsai perched right on the mossy Willow Island bank (`(-18.2, -9.4)`)!
+    const willowIslandSakura = createFoliageMassAsset('sakura-bonsai', 1, 3.8, true);
+    willowIslandSakura.position.set(-18.3, 0.28, -9.5);
+    willowIslandSakura.rotation.y = 0.95;
+    this.group.add(willowIslandSakura);
+
+    const [nwHx, nwHz] = this.getShoreWorldPoint(-2.19, 1.35);
+    const bhHydrangea = createFoliageMassAsset('hydrangea-bush', 1, 0.82, true);
+    bhHydrangea.position.set(nwHx, Math.max(0.18, this.getBedHeight(nwHx, nwHz)) - 0.04, nwHz);
+    foliageMassRoot.add(bhHydrangea);
   }
 
   /**
@@ -1454,13 +1505,29 @@ export class CoveEnvironment {
       });
     }
 
-    // Crown the upper waterfall canyon cliffs with windswept mountain pines
-    const leftCliffPine = this.createPineTree(4.8, 2.1);
-    leftCliffPine.position.set(-3.2, 4.65, -2.4);
-    wfGroup.add(leftCliffPine);
-    const rightCliffPine = this.createPineTree(5.2, 5.4);
-    rightCliffPine.position.set(3.1, 4.85, -2.2);
+    // Crown the upper waterfall canyon cliffs with Crimson Autumn Maple, Cloud-Pad Bonsai & Mountain Conifer!
+    const leftCliffMaple = createFoliageMassAsset('maple-autumn', 0, 5.2, true);
+    leftCliffMaple.position.set(-3.35, 4.65, -2.35);
+    leftCliffMaple.rotation.y = 0.65;
+    wfGroup.add(leftCliffMaple);
+
+    const rightCliffPine = createFoliageMassAsset('conifer-tall', 0, 6.2, true);
+    rightCliffPine.position.set(3.25, 4.82, -2.25);
     wfGroup.add(rightCliffPine);
+
+    const cliffBonsai = createFoliageMassAsset('bonsai-cloud-pine', 1, 3.2, true);
+    cliffBonsai.position.set(2.55, 2.15, 0.95);
+    cliffBonsai.rotation.y = -2.2;
+    wfGroup.add(cliffBonsai);
+
+    // Mist-loving ferns & hydrangeas on the lower waterfall rock shelves
+    const wfFernL = createFoliageMassAsset('fern-clump', 0, 0.95, true);
+    wfFernL.position.set(-2.35, 1.05, 1.68);
+    wfGroup.add(wfFernL);
+
+    const wfFernR = createFoliageMassAsset('fern-clump', 1, 0.9, true);
+    wfFernR.position.set(2.55, 0.98, 1.82);
+    wfGroup.add(wfFernR);
 
     this.obstacles.push({ x: 28.0, z: -21.5, r: 5.8 });
   }
@@ -1545,16 +1612,24 @@ export class CoveEnvironment {
       isletGroup.add(moss);
     });
 
-    // Windswept twin lakeside pines leaning slightly over the channel
-    const mainPine = this.createPineTree(5.4, 3.7);
-    mainPine.position.set(-0.35, 0.82, -0.25);
-    mainPine.rotation.z = 0.08;
-    isletGroup.add(mainPine);
+    // Iconic `koerye/foliage-mass-prototype` Horizontal Cloud-Pad Bonsai (`卧枝云片古树`) + Painterly Conifer + Ferns on East Islet!
+    const isletBonsai = createFoliageMassAsset('bonsai-cloud-pine', 0, 4.2, true);
+    isletBonsai.position.set(-0.25, 0.88, -0.22);
+    isletBonsai.rotation.y = 0.55;
+    isletGroup.add(isletBonsai);
 
-    const youngPine = this.createPineTree(3.5, 8.2);
-    youngPine.position.set(0.95, 0.62, 0.45);
-    youngPine.rotation.z = -0.11;
-    isletGroup.add(youngPine);
+    const isletPine = createFoliageMassAsset('conifer-dense', 1, 4.8, true);
+    isletPine.position.set(0.98, 0.68, 0.48);
+    isletPine.rotation.z = -0.06;
+    isletGroup.add(isletPine);
+
+    const isletRoseBush = createFoliageMassAsset('shrub-wildrose', 0, 1.05, true);
+    isletRoseBush.position.set(0.25, 0.65, 0.65);
+    isletGroup.add(isletRoseBush);
+
+    const isletFern = createFoliageMassAsset('fern-clump', 0, 0.85, true);
+    isletFern.position.set(-1.18, 0.36, 0.72);
+    isletGroup.add(isletFern);
 
     // Timber Channel Navigation Beacon Post standing in the shallow NW reef of the islet
     const postMat = new THREE.MeshStandardMaterial({ color: 0x59493a, roughness: 0.88 });
@@ -1717,6 +1792,20 @@ export class CoveEnvironment {
     this.pierHalo.position.set(0.95, deckY + 1.52, 6.95);
     pierGroup.add(this.pierHalo);
 
+    // Hero Twisted Ancient Sakura Bonsai (`盘曲古樱`) & Bamboo Grove framing the SW Fishing Pier shorehead!
+    const pierSakura = createFoliageMassAsset('sakura-bonsai', 1, 5.4, true);
+    pierSakura.position.set(-2.55, 0.32, -1.15);
+    pierSakura.rotation.y = 0.85;
+    pierGroup.add(pierSakura);
+
+    const pierBamboo = createFoliageMassAsset('bamboo-grove', 1, 5.5, true);
+    pierBamboo.position.set(2.45, 0.28, -0.95);
+    pierGroup.add(pierBamboo);
+
+    const pierCosmos = createFoliageMassAsset('cosmos-bush', 0, 0.78, true);
+    pierCosmos.position.set(-1.65, 0.28, -0.35);
+    pierGroup.add(pierCosmos);
+
     const tipX = shoreX + Math.sin(inwardYaw) * 6.95;
     const tipZ = shoreZ + Math.cos(inwardYaw) * 6.95;
     const midX = shoreX + Math.sin(inwardYaw) * 3.8;
@@ -1831,6 +1920,25 @@ export class CoveEnvironment {
     campGroup.updateMatrixWorld(true);
     worldFire.applyMatrix4(campGroup.matrixWorld);
     this.campfireLight.position.copy(worldFire);
+
+    // Cozy Campsite Canopy: Crimson Autumn Maple, Ghibli Cloud Oak & Flowering Wild-Rose Shrubs!
+    const campMaple = createFoliageMassAsset('maple-autumn', 1, 5.1, true);
+    campMaple.position.set(-2.85, -0.05, -2.15);
+    campMaple.rotation.y = 1.15;
+    campGroup.add(campMaple);
+
+    const campCloudOak = createFoliageMassAsset('ghibli-cloud-oak', 0, 4.9, true);
+    campCloudOak.position.set(2.55, -0.05, -1.95);
+    campCloudOak.rotation.y = -0.8;
+    campGroup.add(campCloudOak);
+
+    const campWildRose = createFoliageMassAsset('shrub-wildrose', 1, 1.1, true);
+    campWildRose.position.set(-2.35, -0.04, 0.65);
+    campGroup.add(campWildRose);
+
+    const campFlowers = createFoliageMassAsset('flowerbed-gold', 0, 0.55, false);
+    campFlowers.position.set(2.15, -0.02, 0.75);
+    campGroup.add(campFlowers);
   }
 
   /**
@@ -2266,6 +2374,7 @@ export class CoveEnvironment {
     this.waterUniforms.uTime.value = elapsed;
     this.waterfallUniforms.uTime.value = elapsed;
     this.underwaterUniforms.uTime.value = elapsed;
+    updateFoliageMassWind(elapsed, this.currentWeather === 'rain');
     (this.waterUniforms.uBoatLanternPos.value as THREE.Vector3).copy(boatLanternWorldPos);
     this.underwaterUniforms.uBoatLightPos.value.copy(boatLanternWorldPos);
     this.floraUniforms.uFloraBoatPos.value.copy(boatWorldPos ?? boatLanternWorldPos);

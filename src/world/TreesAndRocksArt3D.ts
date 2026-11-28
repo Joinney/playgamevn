@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createFoliageMassAsset } from './FoliageMassDecor';
 import { UnderwaterShaderUniforms, applyUnderwaterCaustics, createPainterlyRockTexture, fbm3D } from './ProceduralArt';
 
 export interface SharedTreeMaterials {
@@ -748,126 +749,30 @@ export function buildRealisticWeepingWillow(
   shoreRing.position.y = 0.032;
   wg.add(shoreRing);
 
-  // Gnarled leaning main willow trunk + 4 heavy overarching limbs + buttress roots!
-  const willowWoodGeos: THREE.BufferGeometry[] = [];
-  willowWoodGeos.push(
-    createTaperedBranchGeo(
-      [
-        new THREE.Vector3(-0.3, -0.1, -0.2),
-        new THREE.Vector3(0.25, 1.8, 0.15),
-        new THREE.Vector3(0.95, 3.8, 0.42),
-        new THREE.Vector3(1.35, 5.2, 0.55)
-      ],
-      0.62,
-      0.26,
-      10,
-      9
-    )
-  );
+  // Authentic `koerye/foliage-mass-prototype` Hero Weeping Willow (`垂柳 · 轻丝`)
+  // with sculpted mossy trunk, crawling surface roots, and live wind-swaying willow strand drapes!
+  const heroWillow = createFoliageMassAsset('willow-hero', 0, 7.2, true);
+  heroWillow.position.set(0.15, 0.34, 0.05);
+  heroWillow.rotation.y = 0.42;
+  wg.add(heroWillow);
 
-  // Spreading root buttresses gripping the mossy bank
-  for (let r = 0; r < 5; r++) {
-    const ra = (r / 5) * Math.PI * 2 + 0.3;
-    willowWoodGeos.push(
-      createTaperedBranchGeo(
-        [
-          new THREE.Vector3(0.0, 1.05, 0.0),
-          new THREE.Vector3(Math.cos(ra) * 0.95, 0.45, Math.sin(ra) * 0.95),
-          new THREE.Vector3(Math.cos(ra) * 1.95, 0.08, Math.sin(ra) * 1.85)
-        ],
-        0.24,
-        0.07,
-        6,
-        6
-      )
-    );
-  }
+  // Botanical ferns & pastel hydrangea clumps tucked around the mossy willow roots!
+  const rootFernA = createFoliageMassAsset('fern-clump', 0, 0.95, true);
+  rootFernA.position.set(-1.35, 0.28, 1.15);
+  rootFernA.rotation.y = 0.8;
+  wg.add(rootFernA);
 
-  const limbTargets: [number, number, number, number][] = [
-    [3.55, 5.75, 1.75, 2.55],  // Overarching limb reaching gracefully toward Boathouse!
-    [0.55, 6.25, 0.65, 2.75],  // Central high dome bough
-    [-1.75, 5.85, 1.45, 2.40], // West lakeside bough
-    [2.15, 6.45, -1.55, 2.50], // North bough
-    [-0.95, 6.05, -1.45, 2.25] // NW back bough
-  ];
+  const rootFernB = createFoliageMassAsset('fern-clump', 1, 0.85, true);
+  rootFernB.position.set(1.45, 0.26, -1.05);
+  rootFernB.rotation.y = 2.4;
+  wg.add(rootFernB);
 
-  const crownClusterGeos: THREE.BufferGeometry[] = [];
-  limbTargets.forEach(([lx, ly, lz, cr], idx) => {
-    willowWoodGeos.push(
-      createTaperedBranchGeo(
-        [
-          new THREE.Vector3(0.85, 3.55, 0.38),
-          new THREE.Vector3((0.85 + lx) * 0.52, (3.55 + ly) * 0.52 + 0.35, (0.38 + lz) * 0.52),
-          new THREE.Vector3(lx, ly - 0.35, lz)
-        ],
-        0.26,
-        0.09,
-        7,
-        7
-      )
-    );
+  const rootHydrangea = createFoliageMassAsset('hydrangea-bush', 0, 0.72, true);
+  rootHydrangea.position.set(1.55, 0.25, 1.05);
+  rootHydrangea.rotation.y = -0.6;
+  wg.add(rootHydrangea);
 
-    const cGeo = createLeafyCrownClusterGeo(cr, 15, 21 + idx * 4.7);
-    cGeo.translate(lx, ly, lz);
-    crownClusterGeos.push(cGeo);
-  });
-
-  const mergedWood = mergeGeometries(willowWoodGeos.map((g) => g.toNonIndexed()), false)!;
-  for (const g of willowWoodGeos) g.dispose();
-  const woodMesh = new THREE.Mesh(mergedWood, mats.oakBarkMat);
-  woodMesh.castShadow = true;
-  woodMesh.receiveShadow = true;
-  wg.add(woodMesh);
-
-  const mergedCrown = mergeGeometries(crownClusterGeos, false)!;
-  for (const g of crownClusterGeos) g.dispose();
-  const crownMesh = new THREE.Mesh(mergedCrown, mats.willowCrownLeafMat);
-  crownMesh.castShadow = true;
-  crownMesh.receiveShadow = true;
-  wg.add(crownMesh);
-
-  // 88 Feathered Multi-Leaf Weeping Willow Curtains cascading down toward the water (2 swaying draw calls!)
-  const frondGeosA: THREE.BufferGeometry[] = [];
-  const frondGeosB: THREE.BufferGeometry[] = [];
-  const pivotCenter = new THREE.Vector3(1.15, 5.75, 0.45);
-
-  for (let i = 0; i < 88; i++) {
-    const angle = (i / 88) * Math.PI * 2;
-    const ringLayer = i % 3;
-    const dist = 1.95 + ringLayer * 1.08 + Math.sin(i * 1.9) * 0.32;
-    const fx = 1.15 + Math.cos(angle) * dist - pivotCenter.x;
-    const fy = 5.85 - ringLayer * 0.16 - pivotCenter.y;
-    const fz = 0.45 + Math.sin(angle) * dist - pivotCenter.z;
-    const len = 3.75 + (i % 5) * 0.48;
-
-    const frondGeo = new THREE.PlaneGeometry(0.58, len, 1, 4).toNonIndexed();
-    const fp = frondGeo.attributes.position;
-    for (let k = 0; k < fp.count; k++) {
-      const py = fp.getY(k) - len * 0.5; // 0 at top -> -len at bottom
-      const droopFrac = THREE.MathUtils.clamp(-py / len, 0, 1);
-      // Gentle outward weeping curve!
-      fp.setXYZ(k, fp.getX(k), py, Math.pow(droopFrac, 1.8) * 0.32);
-    }
-    frondGeo.computeVertexNormals();
-    frondGeo.rotateY(angle + (i % 2) * 0.45);
-    frondGeo.translate(fx, fy, fz);
-
-    if (i % 2 === 0) frondGeosA.push(frondGeo);
-    else frondGeosB.push(frondGeo);
-  }
-
-  [frondGeosA, frondGeosB].forEach((list, bIdx) => {
-    const merged = mergeGeometries(list, false);
-    if (merged) {
-      const curtain = new THREE.Mesh(merged, mats.willowFrondMat);
-      curtain.position.copy(pivotCenter);
-      curtain.castShadow = true;
-      curtain.userData.phase = bIdx * 1.85;
-      wg.add(curtain);
-      willowFrondsOut.push(curtain);
-    }
-    for (const g of list) g.dispose();
-  });
+  void willowFrondsOut;
 }
 
 /**
