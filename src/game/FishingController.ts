@@ -1,0 +1,916 @@
+import * as THREE from 'three';
+import {
+  LURE_CATALOG,
+  SKIFF_COLORWAYS,
+  SPECIES_CATALOG,
+  loadSaveState,
+  persistSaveState
+} from '../data/catalog';
+import { Soundscape } from '../audio/Soundscape';
+import {
+  CatchResult,
+  FishingPhase,
+  GameMode,
+  LureId,
+  ReplayFrame,
+  SaveState,
+  SkiffColorwayId,
+  TimeOfDay,
+  WeatherMode
+} from '../types';
+import { CoveEnvironment } from '../world/CoveEnvironment';
+import { SkiffAndAngler } from '../world/SkiffAndAngler';
+import { WaterVFX } from '../world/WaterVFX';
+import { WaveSimulation } from '../world/WaveSimulation';
+import { LiveFish, WildlifeAndFish } from '../world/WildlifeAndFish';
+
+const SHOWCASE_WAYPOINTS: [number, number][] = [
+  [-2.6, 1.4],
+  [4.8, -4.6],
+  [2.2, 5.4],
+  [-5.8, -2.0]
+];
+
+export class FishingController {
+  public mode: GameMode = 'showcase';
+  public tod: TimeOfDay = 'midday';
+  public weather: WeatherMode = 'clear';
+  public saveState: SaveState;
+  public hasUsedCastInPlay = false;
+
+  public fishingState: FishingPhase = 'idle';
+  public bobberPos = new THREE.Vector3();
+  public reelProgress = 0;
+  public rodBend = 0;
+
+  public leapWorldPos = new THREE.Vector3();
+  public leapProgress = 0;
+  private leapStartPos = new THREE.Vector3();
+
+  private keys = new Set<string>();
+  private pointerDown = false;
+  private pointerNDC = new THREE.Vector2();
+  private pointerInside = false;
+  private raycaster = new THREE.Raycaster();
+  private waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private hoverPoint = new THREE.Vector3();
+
+  // Biomechanical Heavy Rowing & Stroke Follow-Through Physics
+  private forwardVelocity = 0;
+  private turnVelocity = 0;
+  private prevStrokeCos = 1;
+  private sternWakeTimer = 0;
+  private strokeFinishing = false; // Ensures started oar strokes complete smoothly without mid-air snap!
+  private lastThrottleDir = 1;
+
+  // Cast, Nibble, Bite & Heavy Fish-Fight Surge states
+  private castStartPos = new THREE.Vector3();
+  private castTargetPos = new THREE.Vector3();
+  private castFlightTimer = 0;
+  private castFlightDuration = 0.52;
+  private activeFish: LiveFish | null = null;
+  private stateTimer = 0;
+  private nibbleCountRemaining = 0;
+  private nibbleCooldown = 0;
+  private nibbleDipOffset = 0;
+  private reelVfxTimer = 0;
+  private bubbleTimer = 0;
+  private fishSurgeTimer = 0;
+  private fishLateralOffset = 0;
+  private fishLateralTarget = 0;
+
+  private showcaseWpIdx = 0;
+  private showcasePhaseTimer = 0;
+
+  private recordedFrames: ReplayFrame[] = [];
+  private recordSampleAccum = 0;
+  private replayCursor = 0;
+
+  public recentCatchColors: string[] = [];
+
+  public onCatchCallback?: (result: CatchResult) => void;
+  public onStateChanged?: () => void;
+
+  constructor(
+    private camera: THREE.PerspectiveCamera,
+    private env: CoveEnvironment,
+    private skiff: SkiffAndAngler,
+    private wildlife: WildlifeAndFish,
+    private vfx: WaterVFX,
+    private waveSim: WaveSimulation,
+    private sound: Soundscape
+  ) {
+    this.saveState = loadSaveState();
+    this.sound.setMuted(this.saveState.muted);
+    this.skiff.setLure(this.saveState.equippedLure);
+    this.skiff.setColorway(this.saveState.equippedColorway);
+  }
+
+  public getDiscoveredCount(): number {
+    return Object.values(this.saveState.records).filter((r) => r.count > 0).length;
+  }
+
+  public hasReplayAvailable(): boolean {
+    return this.recordedFrames.length > 25;
+  }
+
+  public setMode(newMode: GameMode): void {
+    if (this.mode === newMode) return;
+    this.cancelActiveCast();
+    this.mode = newMode;
+    this.pointerDown = false;
+
+    if (newMode === 'play') {
+      this.sound.unlock();
+      if (this.recordedFrames.length > 1800) {
+        this.recordedFrames = this.recordedFrames.slice(-900);
+      }
+    } else if (newMode === 'replay') {
+      this.replayCursor = 0;
+      this.env.setReticle(0, 0, false);
+    } else if (newMode === 'showcase') {
+      this.showcasePhaseTimer = 1.2;
+      this.env.setReticle(0, 0, false);
+    }
+    this.onStateChanged?.();
+  }
+
+  public cycleTimeOfDay(): TimeOfDay {
+    const order: TimeOfDay[] = ['midday', 'golden', 'starlight', 'dawn'];
+    const next = order[(order.indexOf(this.tod) + 1) % order.length];
+    this.tod = next;
+    this.env.setTimeOfDay(next);
+    this.onStateChanged?.();
+    return next;
+  }
+
+  public toggleWeather(): WeatherMode {
+    this.weather = this.weather === 'clear' ? 'rain' : 'clear';
+    this.env.setWeather(this.weather);
+    this.onStateChanged?.();
+    return this.weather;
+  }
+
+  public toggleMute(): boolean {
+    this.sound.unlock();
+    const next = !this.sound.isMuted();
+    this.sound.setMuted(next);
+    this.saveState.muted = next;
+    persistSaveState(this.saveState);
+    this.onStateChanged?.();
+    return next;
+  }
+
+  public equipLure(id: LureId): void {
+    const lure = LURE_CATALOG.find((l) => l.id === id);
+    if (!lure || this.saveState.totalCaught < lure.unlockCatches) return;
+    this.saveState.equippedLure = id;
+    this.skiff.setLure(id);
+    persistSaveState(this.saveState);
+    this.onStateChanged?.();
+  }
+
+  public equipColorway(id: SkiffColorwayId): void {
+    const cw = SKIFF_COLORWAYS.find((c) => c.id === id);
+    if (!cw || this.getDiscoveredCount() < cw.unlockSpecies) return;
+    this.saveState.equippedColorway = id;
+    this.skiff.setColorway(id);
+    persistSaveState(this.saveState);
+    this.onStateChanged?.();
+  }
+
+  public onKeyDown(code: string): void {
+    this.keys.add(code);
+  }
+
+  public onKeyUp(code: string): void {
+    this.keys.delete(code);
+  }
+
+  public onPointerMove(ndcX: number, ndcY: number): void {
+    this.pointerNDC.set(ndcX, ndcY);
+    this.pointerInside = true;
+  }
+
+  public onPointerDown(ndcX: number, ndcY: number, isUIClick: boolean): void {
+    if (isUIClick) return;
+    this.sound.unlock();
+    this.pointerNDC.set(ndcX, ndcY);
+
+    if (this.mode === 'replay') {
+      this.setMode('play');
+      return;
+    }
+    if (this.mode !== 'play') return;
+
+    this.pointerDown = true;
+
+    if (this.fishingState === 'idle') {
+      if (this.computeWaterHoverPoint()) {
+        const distFromBoat = Math.hypot(
+          this.hoverPoint.x - this.skiff.boatGroup.position.x,
+          this.hoverPoint.z - this.skiff.boatGroup.position.z
+        );
+        if (distFromBoat >= 2.1 && distFromBoat <= 15.0) {
+          this.startCast(this.hoverPoint.x, this.hoverPoint.z);
+          this.hasUsedCastInPlay = true;
+          this.onStateChanged?.();
+        }
+      }
+    } else if (this.fishingState === 'waiting') {
+      this.cancelActiveCast();
+    } else if (this.fishingState === 'bite') {
+      this.enterReeling();
+    }
+  }
+
+  public onPointerUp(): void {
+    this.pointerDown = false;
+  }
+
+  private computeWaterHoverPoint(): boolean {
+    this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.waterPlane, this.hoverPoint);
+    if (!hit) return false;
+    return this.env.isNavigableWater(this.hoverPoint.x, this.hoverPoint.z, 0.35);
+  }
+
+  private cancelActiveCast(): void {
+    if (this.activeFish) {
+      this.activeFish.state = 'cruise';
+      this.activeFish.root.visible = true;
+      this.activeFish = null;
+    }
+    this.skiff.configureCatchFishAppearance(null);
+    this.fishingState = 'idle';
+    this.reelProgress = 0;
+    this.rodBend = 0;
+    this.skiff.castWhipProgress = 1;
+    this.skiff.fishSurgeIntensity = 0;
+  }
+
+  private startCast(targetX: number, targetZ: number): void {
+    this.cancelActiveCast();
+    this.fishingState = 'casting';
+    this.castStartPos.copy(this.skiff.boatGroup.position).add(new THREE.Vector3(0, 1.45, 0));
+    this.castTargetPos.set(targetX, 0.02, targetZ);
+    this.bobberPos.copy(this.castStartPos);
+    this.castFlightTimer = 0;
+    this.skiff.castWhipProgress = 0;
+    this.rodBend = 0.25;
+    // Slight hull pitch reaction as the angler coils & whips the cast!
+    this.skiff.addHullImpulse(-0.08, 0.16, 0);
+    this.sound.playCast();
+  }
+
+  private enterReeling(): void {
+    this.fishingState = 'reeling';
+    this.reelProgress = 0.08;
+    this.skiff.reelPumpPhase = 0;
+    this.fishSurgeTimer = 0.45;
+    this.fishLateralOffset = 0;
+    this.fishLateralTarget = 0.55;
+    if (this.activeFish) {
+      this.activeFish.state = 'hooked';
+    }
+    // Sharp hook-set jolt on both rod & skiff hull!
+    this.rodBend = 0.95;
+    this.skiff.addHullImpulse(-0.18, -0.26, 0.12);
+    this.vfx.spawnSplashShards(this.bobberPos.x, this.bobberPos.z, 8, 1.5, 3.0, 0.95);
+    this.vfx.spawnDashedRing(this.bobberPos.x, this.bobberPos.z, 0.4, 2.3, 1.35, 0.95, 14);
+    this.waveSim.addWorldImpulse(this.bobberPos.x, this.bobberPos.z, 0.85, -0.42);
+  }
+
+  /**
+   * 100% Mighty Overhead Catch Heave + Hull Recoil + 18-Shard Water Crown!
+   */
+  private triggerFishLeap(): void {
+    const sp = this.activeFish ? this.activeFish.species : SPECIES_CATALOG[0];
+
+    this.vfx.spawnCatchCrownBurst(this.bobberPos.x, this.bobberPos.z);
+    this.waveSim.addWorldImpulse(this.bobberPos.x, this.bobberPos.z, 1.05, -0.65);
+
+    // Mighty backward yank rocks the skiff stern-down / bow-up!
+    this.skiff.addHullImpulse(-0.22, -0.45, 0);
+    this.skiff.fishSurgeIntensity = 0;
+
+    if (this.activeFish) {
+      this.activeFish.root.visible = false;
+    }
+
+    this.fishingState = 'leaping';
+    this.leapStartPos.copy(this.bobberPos);
+    this.leapWorldPos.copy(this.bobberPos);
+    this.leapProgress = 0;
+    this.rodBend = 0.12;
+    this.skiff.configureCatchFishAppearance(sp);
+    this.sound.playCatchFanfare();
+  }
+
+  private finalizeCatchAfterLeap(): void {
+    const caughtFish = this.activeFish;
+    const sp = caughtFish ? caughtFish.species : SPECIES_CATALOG[0];
+
+    if (caughtFish) {
+      caughtFish.root.visible = true;
+      caughtFish.state = 'cruise';
+      caughtFish.root.position.set(
+        caughtFish.homePos.x + (Math.random() - 0.5) * 6,
+        caughtFish.depthOffset,
+        caughtFish.homePos.z + (Math.random() - 0.5) * 6
+      );
+      this.activeFish = null;
+    }
+
+    // Heavy fish lands in angler's hands -> boat bobs down into the water & radiates a hull ring!
+    const weightScale = 0.7 + sp.fightStrength * 0.45;
+    this.skiff.catchImpactRecoil = 1.0;
+    this.skiff.addHullImpulse(-0.42 * weightScale, 0.25 * weightScale, (Math.random() - 0.5) * 0.18);
+    const bp = this.skiff.boatGroup.position;
+    this.vfx.spawnDashedRing(bp.x, bp.z, 0.65, 2.4, 1.5, 0.72, 16);
+    this.waveSim.addWorldImpulse(bp.x, bp.z, 1.1, -0.35 * weightScale);
+
+    this.fishingState = 'caught';
+    this.stateTimer = 2.5;
+    this.reelProgress = 1;
+    this.rodBend = 0;
+    this.skiff.configureCatchFishAppearance(sp);
+
+    if (this.mode === 'play') {
+      const lengthCm = Math.round(
+        sp.minCm + Math.pow(Math.random(), 0.78) * (sp.maxCm - sp.minCm)
+      );
+      const prev = this.saveState.records[sp.id];
+      const isNewEntry = !prev || prev.count === 0;
+      const isRecord = !prev || lengthCm > prev.bestCm;
+
+      this.saveState.totalCaught += 1;
+      this.saveState.records[sp.id] = {
+        count: (prev?.count ?? 0) + 1,
+        bestCm: Math.max(prev?.bestCm ?? 0, lengthCm)
+      };
+      persistSaveState(this.saveState);
+
+      const hexStr = '#' + sp.bodyColor.toString(16).padStart(6, '0');
+      this.recentCatchColors.push(hexStr);
+      if (this.recentCatchColors.length > 4) this.recentCatchColors.shift();
+
+      this.onCatchCallback?.({
+        species: sp,
+        lengthCm,
+        isNewEntry,
+        isRecord
+      });
+      this.onStateChanged?.();
+    }
+  }
+
+  public update(dt: number, elapsed: number, modalOpen: boolean): void {
+    if (this.mode === 'replay') {
+      this.updateReplayPlayback(dt);
+      return;
+    }
+
+    if (this.mode === 'showcase') {
+      this.updateShowcaseAI(dt);
+    } else if (!modalOpen) {
+      this.updatePlayerControls(dt);
+    } else {
+      this.env.setReticle(0, 0, false);
+      this.applyRowSurgePhysics(dt, 0, 0);
+    }
+
+    this.updateFishingStateMachine(dt, elapsed);
+
+    if (this.mode === 'play') {
+      this.recordFrame(dt);
+    }
+  }
+
+  private updatePlayerControls(dt: number): void {
+    let throttle = 0;
+    let turn = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 0.78;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) turn += 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) turn -= 1;
+
+    if (
+      (Math.abs(throttle) > 0.1 || Math.abs(turn) > 0.1) &&
+      this.fishingState !== 'idle' &&
+      this.fishingState !== 'leaping' &&
+      this.fishingState !== 'caught'
+    ) {
+      this.cancelActiveCast();
+    }
+
+    this.applyRowSurgePhysics(dt, throttle, turn);
+
+    if (this.fishingState === 'idle' && this.pointerInside && this.computeWaterHoverPoint()) {
+      const dist = Math.hypot(
+        this.hoverPoint.x - this.skiff.boatGroup.position.x,
+        this.hoverPoint.z - this.skiff.boatGroup.position.z
+      );
+      this.env.setReticle(this.hoverPoint.x, this.hoverPoint.z, dist >= 2.1 && dist <= 15.0);
+    } else {
+      this.env.setReticle(0, 0, false);
+    }
+  }
+
+  /**
+   * Asymmetric Biomechanical Heavy Rowing Physics:
+   * - Quick effortless forward reach (recovery) -> Heavy water bite resistance -> Powerful full-body heave!
+   * - Stroke-pulsed turning torque (`A`/`D`) with torso shoulder twist & gunwale roll!
+   * - Commits to completing started strokes smoothly when keys are released (zero mid-air snap!).
+   */
+  private applyRowSurgePhysics(dt: number, throttle: number, turn: number): void {
+    const hasInput = Math.abs(throttle) > 0.05 || Math.abs(turn) > 0.05;
+    if (Math.abs(throttle) > 0.05) {
+      this.lastThrottleDir = throttle >= 0 ? 1 : -1;
+    } else if (hasInput) {
+      this.lastThrottleDir = 1;
+    }
+
+    if (hasInput && this.fishingState === 'idle') {
+      this.strokeFinishing = true;
+    }
+
+    // Differential oar effort & torso twist when turning left (`A`: starboard right oar heaves hard!) or right (`D`)
+    const targetLeftEffort = turn > 0.1 ? 0.25 : turn < -0.1 ? 1.32 : 1.0;
+    const targetRightEffort = turn < -0.1 ? 0.25 : turn > 0.1 ? 1.32 : 1.0;
+    const targetTwist = turn > 0.1 ? 1.0 : turn < -0.1 ? -1.0 : 0.0;
+
+    this.skiff.leftOarEffort += (targetLeftEffort - this.skiff.leftOarEffort) * Math.min(1, dt * 9);
+    this.skiff.rightOarEffort += (targetRightEffort - this.skiff.rightOarEffort) * Math.min(1, dt * 9);
+    this.skiff.rowTorsoTwist += (targetTwist - this.skiff.rowTorsoTwist) * Math.min(1, dt * 8);
+
+    let forwardThrust = 0;
+    let turnImpulse = 0;
+
+    if ((hasInput || this.strokeFinishing) && this.fishingState === 'idle') {
+      this.skiff.oarActivity += (1.0 - this.skiff.oarActivity) * Math.min(1, dt * 10.0);
+
+      const curCos = Math.cos(this.skiff.oarPhase);
+      const curSin = Math.sin(this.skiff.oarPhase);
+
+      // ASYMMETRIC STROKE SPEED:
+      // Recovery in air (curCos > 0) is brisk (5.2 rad/s);
+      // Underwater heavy bite (curCos < 0) resists strongly at peak catch (-curCos ~ 1 -> 2.75 rad/s) so you SEE the heavy water load!
+      const inWaterLoad = curCos < 0 ? Math.pow(-curCos, 0.8) : 0;
+      const strokeRate = (curCos > 0 ? 5.15 : 4.2 - inWaterLoad * 1.55) * this.lastThrottleDir;
+      this.skiff.oarPhase += dt * strokeRate;
+
+      const newCos = Math.cos(this.skiff.oarPhase);
+
+      // Detect exact moment blades plunge into the water (Catch!)
+      if (
+        (this.lastThrottleDir > 0 && this.prevStrokeCos > 0 && newCos <= 0) ||
+        (this.lastThrottleDir < 0 && this.prevStrokeCos < 0 && newCos >= 0)
+      ) {
+        // Hull slightly squats & rocks as blades bite into heavy water!
+        this.skiff.addHullImpulse(-0.14, -0.34 * this.lastThrottleDir, -turn * 0.24);
+
+        if (this.skiff.leftOarEffort > 0.45) {
+          const lp = this.skiff.getOarBladeWorldPos('left');
+          this.vfx.spawnDashedRing(lp.x, lp.z, 0.24, 1.62, 1.6, 0.88, 16);
+          this.vfx.spawnSplashShards(lp.x, lp.z, 5, 0.85, 1.85, 0.68);
+          this.waveSim.addWorldImpulse(lp.x, lp.z, 0.72, -0.42);
+        }
+        if (this.skiff.rightOarEffort > 0.45) {
+          const rp = this.skiff.getOarBladeWorldPos('right');
+          this.vfx.spawnDashedRing(rp.x, rp.z, 0.24, 1.62, 1.6, 0.88, 16);
+          this.vfx.spawnSplashShards(rp.x, rp.z, 5, 0.85, 1.85, 0.68);
+          this.waveSim.addWorldImpulse(rp.x, rp.z, 0.72, -0.42);
+        }
+        if (this.mode === 'play') {
+          this.sound.playOarSplash();
+        }
+      }
+      this.prevStrokeCos = newCos;
+
+      // If player released keys, finish the stroke smoothly back to neutral feather (sin ~ 0, cos > 0)!
+      if (!hasInput && newCos > 0.75 && Math.abs(curSin) < 0.32) {
+        this.strokeFinishing = false;
+      }
+
+      // POWERFUL STROKE-PULSED PROPULSION & TURN TORQUE!
+      // Boat checks slightly on forward body reach, then surges dramatically during underwater heave!
+      const pullPower = this.lastThrottleDir > 0 ? Math.max(0, -newCos) : Math.max(0, newCos);
+      const bodyReachCheck = newCos > 0 ? -newCos * 0.85 : 0;
+
+      if (Math.abs(throttle) > 0.05 || this.strokeFinishing) {
+        const effThrottle = hasInput ? throttle : this.lastThrottleDir * 0.45;
+        forwardThrust = effThrottle * (Math.pow(pullPower, 1.25) * 14.8 + bodyReachCheck);
+      }
+
+      if (Math.abs(turn) > 0.05) {
+        // Stroke-pulsed turning heave (plus small baseline rudder authority so turning feels responsive AND physical!)
+        turnImpulse = turn * (0.95 + Math.pow(pullPower, 1.15) * 6.8);
+      }
+    } else {
+      this.skiff.oarActivity += (0 - this.skiff.oarActivity) * Math.min(1, dt * 6.0);
+    }
+
+    // Momentum glide & water resistance between strokes
+    this.forwardVelocity += forwardThrust * dt;
+    this.forwardVelocity *= Math.exp(-dt * 2.15);
+
+    this.turnVelocity += turnImpulse * dt;
+    this.turnVelocity *= Math.exp(-dt * 3.4);
+
+    const boat = this.skiff.boatGroup;
+    boat.rotation.y += this.turnVelocity * dt;
+
+    const dirX = Math.sin(boat.rotation.y);
+    const dirZ = Math.cos(boat.rotation.y);
+    const nextX = boat.position.x + dirX * this.forwardVelocity * dt;
+    const nextZ = boat.position.z + dirZ * this.forwardVelocity * dt;
+
+    if (this.env.isNavigableWater(nextX, nextZ, 1.25)) {
+      boat.position.x = nextX;
+      boat.position.z = nextZ;
+    } else {
+      this.forwardVelocity *= -0.3;
+      this.skiff.addHullImpulse(-0.12, 0.22, 0);
+    }
+
+    // Kelvin V-wake + frothy stern wake plumes synchronized with surge velocity!
+    const speedMag = Math.abs(this.forwardVelocity);
+    if (speedMag > 0.35) {
+      const bowX = boat.position.x + dirX * 1.45;
+      const bowZ = boat.position.z + dirZ * 1.45;
+      this.waveSim.addWorldImpulse(bowX, bowZ, 0.78, -0.075 * Math.min(2.5, speedMag));
+
+      this.sternWakeTimer -= dt;
+      if (this.sternWakeTimer <= 0) {
+        this.sternWakeTimer = 0.2;
+        const stern = this.skiff.getSternWorldPos();
+        this.vfx.spawnWakePlume(stern.x, stern.z, boat.rotation.y, Math.min(0.65, 0.25 + speedMag * 0.12));
+        this.waveSim.addWorldImpulse(stern.x, stern.z, 0.85, 0.085 * Math.min(2.2, speedMag));
+        if (speedMag > 1.8 && Math.random() < 0.55) {
+          this.vfx.spawnDashedRing(stern.x, stern.z, 0.32, 1.65, 1.45, 0.55, 14);
+        }
+      }
+    }
+  }
+
+  private updateShowcaseAI(dt: number): void {
+    if (this.fishingState === 'idle') {
+      const [wx, wz] = SHOWCASE_WAYPOINTS[this.showcaseWpIdx];
+      const boat = this.skiff.boatGroup;
+      const dx = wx - boat.position.x;
+      const dz = wz - boat.position.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist > 2.1) {
+        const targetAngle = Math.atan2(dx, dz);
+        let diff = targetAngle - boat.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const turnCmd = THREE.MathUtils.clamp(diff * 1.4, -1, 1);
+        const throttleCmd = Math.abs(diff) < 1.1 ? 0.78 : 0.2;
+        this.applyRowSurgePhysics(dt, throttleCmd, turnCmd);
+      } else {
+        this.applyRowSurgePhysics(dt, 0, 0);
+        this.showcasePhaseTimer -= dt;
+        if (this.showcasePhaseTimer <= 0) {
+          const castAng = boat.rotation.y + (Math.random() - 0.5) * 0.9;
+          const cx = boat.position.x + Math.sin(castAng) * 5.0;
+          const cz = boat.position.z + Math.cos(castAng) * 5.0;
+          if (this.env.isNavigableWater(cx, cz, 0.5)) {
+            this.startCast(cx, cz);
+          }
+          this.showcaseWpIdx = (this.showcaseWpIdx + 1) % SHOWCASE_WAYPOINTS.length;
+          this.showcasePhaseTimer = 1.6;
+        }
+      }
+    } else {
+      this.applyRowSurgePhysics(dt, 0, 0);
+      if (this.fishingState === 'bite') {
+        this.showcasePhaseTimer -= dt;
+        if (this.showcasePhaseTimer <= 0) {
+          this.enterReeling();
+        }
+      }
+    }
+  }
+
+  private updateFishingStateMachine(dt: number, elapsed: number): void {
+    const lure = LURE_CATALOG.find((l) => l.id === this.saveState.equippedLure) ?? LURE_CATALOG[0];
+
+    switch (this.fishingState) {
+      case 'casting': {
+        this.castFlightTimer += dt;
+        const rawT = Math.min(1, this.castFlightTimer / this.castFlightDuration);
+        this.skiff.castWhipProgress = rawT;
+
+        // First 30% is full-body back-swing coil; remaining 70% whips bobber along high ballistic arc!
+        const launchT = THREE.MathUtils.clamp((rawT - 0.3) / 0.7, 0, 1);
+        this.bobberPos.lerpVectors(this.castStartPos, this.castTargetPos, launchT);
+        this.bobberPos.y += Math.sin(launchT * Math.PI) * 2.05;
+        this.rodBend = launchT > 0 ? 0.32 * (1 - launchT) : 0.18;
+
+        if (rawT >= 1) {
+          this.bobberPos.copy(this.castTargetPos);
+          this.fishingState = 'waiting';
+
+          this.vfx.spawnSplashShards(this.bobberPos.x, this.bobberPos.z, 8, 1.35, 3.1, 0.85);
+          this.vfx.spawnDashedRing(this.bobberPos.x, this.bobberPos.z, 0.25, 2.05, 1.65, 0.92, 16);
+          this.waveSim.addWorldImpulse(this.bobberPos.x, this.bobberPos.z, 0.75, -0.45);
+
+          this.activeFish = this.wildlife.pickFishForCast(
+            this.bobberPos.x,
+            this.bobberPos.z,
+            this.tod,
+            this.weather,
+            this.saveState.equippedLure
+          );
+          this.activeFish.state = 'approaching';
+          this.nibbleCountRemaining = 1 + Math.floor(Math.random() * 2);
+          this.nibbleCooldown = 0.9;
+          this.nibbleDipOffset = 0;
+          this.stateTimer = (2.5 + Math.random() * 1.8) / lure.biteSpeedMultiplier;
+        }
+        break;
+      }
+
+      case 'waiting': {
+        this.nibbleDipOffset *= Math.exp(-dt * 9.0);
+        this.bobberPos.y = 0.02 + Math.sin(elapsed * 3.1) * 0.02 + this.nibbleDipOffset;
+        this.rodBend += (0.06 - this.rodBend) * Math.min(1, dt * 4);
+        this.stateTimer -= dt;
+
+        if (this.activeFish) {
+          const f = this.activeFish;
+          const toBobber = new THREE.Vector3(
+            this.bobberPos.x - f.root.position.x,
+            0,
+            this.bobberPos.z - f.root.position.z
+          );
+          const d = toBobber.length();
+          if (d > 0.36) {
+            toBobber.normalize();
+            f.root.position.x += toBobber.x * dt * 2.5;
+            f.root.position.z += toBobber.z * dt * 2.5;
+            f.root.rotation.y = Math.atan2(toBobber.x, toBobber.z);
+          } else if (this.nibbleCountRemaining > 0 && this.stateTimer > 0.55) {
+            this.nibbleCooldown -= dt;
+            if (this.nibbleCooldown <= 0) {
+              this.nibbleCountRemaining--;
+              this.nibbleCooldown = 0.85;
+              this.nibbleDipOffset = -0.06;
+              this.rodBend = 0.18;
+              this.vfx.spawnDashedRing(this.bobberPos.x, this.bobberPos.z, 0.18, 0.95, 1.05, 0.65, 12);
+              this.vfx.spawnSplashShards(this.bobberPos.x, this.bobberPos.z, 3, 0.6, 1.5, 0.5);
+              this.waveSim.addWorldImpulse(this.bobberPos.x, this.bobberPos.z, 0.45, -0.2);
+            }
+          }
+          f.root.position.y += (-0.24 - f.root.position.y) * Math.min(1, dt * 2.8);
+        }
+
+        if (this.stateTimer <= 0) {
+          this.fishingState = 'bite';
+          this.stateTimer = 3.8;
+          this.showcasePhaseTimer = 0.48;
+          this.rodBend = 0.45; // Sharp rod tip yank when fish strikes!
+          this.vfx.spawnSplashShards(this.bobberPos.x, this.bobberPos.z, 7, 1.3, 2.7, 0.82);
+          this.vfx.spawnDashedRing(this.bobberPos.x, this.bobberPos.z, 0.35, 2.5, 1.6, 1.0, 14);
+          this.waveSim.addWorldImpulse(this.bobberPos.x, this.bobberPos.z, 0.72, -0.38);
+          if (this.mode === 'play') {
+            this.sound.playBite();
+          }
+          if (this.pointerDown && this.mode === 'play') {
+            this.enterReeling();
+          }
+        }
+        break;
+      }
+
+      case 'bite': {
+        this.bobberPos.y = -0.08 + Math.sin(elapsed * 15.0) * 0.055;
+        this.rodBend += (0.38 - this.rodBend) * Math.min(1, dt * 6);
+        this.stateTimer -= dt;
+
+        this.bubbleTimer -= dt;
+        if (this.bubbleTimer <= 0) {
+          this.bubbleTimer = 0.22;
+          this.vfx.spawnBubble(this.bobberPos.x, this.bobberPos.z);
+        }
+
+        if (this.pointerDown && this.mode === 'play') {
+          this.enterReeling();
+          break;
+        }
+
+        if (this.stateTimer <= 0) {
+          this.fishingState = 'waiting';
+          this.stateTimer = 2.4;
+          if (this.activeFish) {
+            this.activeFish.state = 'cruise';
+            this.activeFish = this.wildlife.pickFishForCast(
+              this.bobberPos.x,
+              this.bobberPos.z,
+              this.tod,
+              this.weather,
+              this.saveState.equippedLure
+            );
+            this.activeFish.state = 'approaching';
+            this.nibbleCountRemaining = 1;
+          }
+        }
+        break;
+      }
+
+      case 'reeling': {
+        const holdingReel = this.mode === 'showcase' ? true : this.pointerDown;
+        const fight = this.activeFish ? this.activeFish.species.fightStrength : 1.0;
+
+        this.skiff.fishSurgeIntensity *= Math.exp(-dt * 4.5);
+
+        if (holdingReel) {
+          // Advance Pump-and-Crank body exertion cycles!
+          this.skiff.reelPumpPhase += dt * 6.2;
+          this.skiff.reelCrankAngle += dt * 24.0;
+
+          // Periodic heavy fish counter-surges / head-shakes that yank the rod & tilt the skiff!
+          this.fishSurgeTimer -= dt;
+          if (this.fishSurgeTimer <= 0) {
+            this.fishSurgeTimer = 0.68 + Math.random() * 0.45;
+            this.skiff.fishSurgeIntensity = 0.65 + 0.35 * Math.min(1.5, fight);
+            this.fishLateralTarget = (Math.random() > 0.5 ? 1 : -1) * (0.45 + Math.random() * 0.45);
+
+            // Yank the skiff gunwale & bow toward the thrashing fish!
+            const localBob = this.skiff.boatGroup.worldToLocal(this.bobberPos.clone());
+            const sideSign = Math.sign(localBob.x) || 1;
+            this.skiff.addHullImpulse(
+              -0.1 * fight,
+              0.18 * fight,
+              -sideSign * 0.24 * fight
+            );
+            this.vfx.spawnSplashShards(this.bobberPos.x, this.bobberPos.z, 7, 1.45, 2.9, 0.85);
+            this.waveSim.addWorldImpulse(this.bobberPos.x, this.bobberPos.z, 0.8, -0.38);
+          }
+
+          // Progress advances faster during the upward heave of each rod pump!
+          const pumpBoost = 0.72 + 0.56 * (Math.sin(this.skiff.reelPumpPhase) * 0.5 + 0.5);
+          this.reelProgress += ((dt * 0.54) / fight) * pumpBoost;
+          this.rodBend +=
+            (0.86 + Math.sin(this.skiff.reelPumpPhase) * 0.14 - this.rodBend) *
+            Math.min(1, dt * 9);
+
+          const boatPos = this.skiff.boatGroup.position;
+          const toCastX = this.castTargetPos.x - boatPos.x;
+          const toCastZ = this.castTargetPos.z - boatPos.z;
+          const initialDist = Math.max(2.6, Math.hypot(toCastX, toCastZ));
+          const curDist = THREE.MathUtils.lerp(initialDist, 2.35, this.reelProgress);
+
+          this.fishLateralOffset +=
+            (this.fishLateralTarget - this.fishLateralOffset) * Math.min(1, dt * 4.5);
+          const perpX = -toCastZ / initialDist;
+          const perpZ = toCastX / initialDist;
+          const dart = this.fishLateralOffset * (1 - this.reelProgress * 0.35);
+
+          const pullTargetX = boatPos.x + (toCastX / initialDist) * curDist + perpX * dart;
+          const pullTargetZ = boatPos.z + (toCastZ / initialDist) * curDist + perpZ * dart;
+          this.bobberPos.set(pullTargetX, -0.03, pullTargetZ);
+
+          // Heavy fish visibly tugs & slides the skiff slightly across the water toward it!
+          const pullDirX = (pullTargetX - boatPos.x) / Math.max(1, curDist);
+          const pullDirZ = (pullTargetZ - boatPos.z) / Math.max(1, curDist);
+          const tugStep = dt * 0.42 * fight;
+          if (this.env.isNavigableWater(boatPos.x + pullDirX * tugStep, boatPos.z + pullDirZ * tugStep, 1.25)) {
+            boatPos.x += pullDirX * tugStep;
+            boatPos.z += pullDirZ * tugStep;
+          }
+
+          const pullAngle = Math.atan2(pullTargetX - boatPos.x, pullTargetZ - boatPos.z);
+          let boatDiff = pullAngle - this.skiff.boatGroup.rotation.y;
+          while (boatDiff > Math.PI) boatDiff -= Math.PI * 2;
+          while (boatDiff < -Math.PI) boatDiff += Math.PI * 2;
+          this.skiff.boatGroup.rotation.y += boatDiff * dt * 0.42;
+
+          this.reelVfxTimer -= dt;
+          if (this.reelVfxTimer <= 0) {
+            this.reelVfxTimer = 0.16;
+            this.vfx.spawnSplashShards(this.bobberPos.x, this.bobberPos.z, 4, 1.1, 2.4, 0.72);
+            this.vfx.spawnBubble(this.bobberPos.x, this.bobberPos.z);
+            this.vfx.spawnDashedRing(this.bobberPos.x, this.bobberPos.z, 0.55, 2.6, 1.35, 0.68, 14);
+            this.waveSim.addWorldImpulse(this.bobberPos.x, this.bobberPos.z, 0.72, -0.28);
+          }
+        } else {
+          // Fish pulls line back out if player stops holding!
+          this.reelProgress -= dt * 0.24;
+          this.rodBend += (0.32 - this.rodBend) * Math.min(1, dt * 5);
+        }
+
+        if (this.activeFish) {
+          this.activeFish.root.position.set(this.bobberPos.x, -0.18, this.bobberPos.z);
+          this.activeFish.root.rotation.y =
+            Math.atan2(this.fishLateralTarget, -1) + Math.sin(elapsed * 22.0) * 0.38;
+        }
+
+        if (this.mode === 'play') {
+          this.sound.updateReelSound(dt, holdingReel, this.reelProgress);
+        }
+
+        if (this.reelProgress >= 1.0) {
+          this.triggerFishLeap();
+        } else if (this.reelProgress <= 0) {
+          this.cancelActiveCast();
+        }
+        break;
+      }
+
+      case 'leaping': {
+        this.leapProgress += dt / 0.58;
+        const t = Math.min(1, this.leapProgress);
+        const dest = this.skiff.getChestHoldWorldPos();
+        this.leapWorldPos.lerpVectors(this.leapStartPos, dest, t);
+        // High dramatic arc launched by the overhead rod yank!
+        this.leapWorldPos.y += Math.sin(t * Math.PI) * 2.45;
+
+        if (t >= 1) {
+          this.finalizeCatchAfterLeap();
+        }
+        break;
+      }
+
+      case 'caught': {
+        this.stateTimer -= dt;
+        if (this.stateTimer <= 0) {
+          this.skiff.configureCatchFishAppearance(null);
+          this.fishingState = 'idle';
+        }
+        break;
+      }
+
+      case 'idle':
+        this.rodBend *= 0.85;
+        break;
+    }
+  }
+
+  private recordFrame(dt: number): void {
+    this.recordSampleAccum += dt;
+    if (this.recordSampleAccum < 0.05) return;
+    this.recordSampleAccum = 0;
+
+    const boat = this.skiff.boatGroup;
+    this.recordedFrames.push({
+      t: this.recordedFrames.length * 0.05,
+      boatX: boat.position.x,
+      boatZ: boat.position.z,
+      boatRot: boat.rotation.y,
+      oarPhase: this.skiff.oarPhase,
+      oarActive: this.skiff.oarActivity,
+      fishingState: this.fishingState,
+      bobberX: this.bobberPos.x,
+      bobberY: this.bobberPos.y,
+      bobberZ: this.bobberPos.z,
+      reelProgress: this.reelProgress,
+      rodBend: this.rodBend
+    });
+
+    if (this.recordedFrames.length === 26) {
+      this.onStateChanged?.();
+    }
+    if (this.recordedFrames.length > 2400) {
+      this.recordedFrames.shift();
+    }
+  }
+
+  private updateReplayPlayback(dt: number): void {
+    if (this.recordedFrames.length < 2) {
+      this.setMode('play');
+      return;
+    }
+    this.replayCursor += dt * 20;
+    if (this.replayCursor >= this.recordedFrames.length - 1) {
+      this.replayCursor = 0;
+    }
+    const idx = Math.floor(this.replayCursor);
+    const frac = this.replayCursor - idx;
+    const a = this.recordedFrames[idx];
+    const b = this.recordedFrames[Math.min(idx + 1, this.recordedFrames.length - 1)];
+
+    const boat = this.skiff.boatGroup;
+    boat.position.x = THREE.MathUtils.lerp(a.boatX, b.boatX, frac);
+    boat.position.z = THREE.MathUtils.lerp(a.boatZ, b.boatZ, frac);
+
+    let rotDiff = b.boatRot - a.boatRot;
+    while (rotDiff > Math.PI) rotDiff -= Math.PI * 2;
+    while (rotDiff < -Math.PI) rotDiff += Math.PI * 2;
+    boat.rotation.y = a.boatRot + rotDiff * frac;
+
+    this.skiff.oarPhase = THREE.MathUtils.lerp(a.oarPhase, b.oarPhase, frac);
+    this.skiff.oarActivity = THREE.MathUtils.lerp(a.oarActive, b.oarActive, frac);
+    this.fishingState = a.fishingState;
+    this.bobberPos.set(
+      THREE.MathUtils.lerp(a.bobberX, b.bobberX, frac),
+      THREE.MathUtils.lerp(a.bobberY, b.bobberY, frac),
+      THREE.MathUtils.lerp(a.bobberZ, b.bobberZ, frac)
+    );
+    this.reelProgress = THREE.MathUtils.lerp(a.reelProgress, b.reelProgress, frac);
+    this.rodBend = THREE.MathUtils.lerp(a.rodBend, b.rodBend, frac);
+  }
+}

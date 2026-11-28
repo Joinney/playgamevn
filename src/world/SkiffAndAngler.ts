@@ -1,0 +1,1253 @@
+import * as THREE from 'three';
+import { SKIFF_COLORWAYS } from '../data/catalog';
+import { FishingPhase, LureId, SkiffColorwayId, SpeciesDef } from '../types';
+import { createWoodPlankTexture, createWovenStrawTexture } from './ProceduralArt';
+
+export class SkiffAndAngler {
+  public readonly boatGroup = new THREE.Group();
+  public readonly worldGroup = new THREE.Group();
+  public readonly bowLanternLight: THREE.PointLight;
+
+  private hullMats: THREE.MeshStandardMaterial[] = [];
+  private trimMats: THREE.MeshStandardMaterial[] = [];
+  private interiorMats: THREE.MeshStandardMaterial[] = [];
+  private ribbonMat: THREE.MeshStandardMaterial;
+  private oarTipMat: THREE.MeshStandardMaterial;
+  private bowHaloSprite!: THREE.Sprite;
+
+  private leftOarPivot = new THREE.Group();
+  private rightOarPivot = new THREE.Group();
+  private leftGripNode = new THREE.Object3D();
+  private rightGripNode = new THREE.Object3D();
+  private restingRodMesh = new THREE.Group();
+
+  private anglerPivot = new THREE.Group();
+  private headGroup = new THREE.Group();
+  private leftShoulder = new THREE.Group();
+  private rightShoulder = new THREE.Group();
+  private leftForearm = new THREE.Group();
+  private rightForearm = new THREE.Group();
+
+  private rodGroup = new THREE.Group();
+  private rodSegments: THREE.Mesh[] = [];
+  private rodTipWorld = new THREE.Vector3();
+
+  private fishingLineMesh: THREE.Line;
+  private bobberGroup = new THREE.Group();
+  private corkMesh = new THREE.Group();
+  private spinnerMesh = new THREE.Group();
+  private lanternFlyMesh = new THREE.Group();
+  private flyLight: THREE.PointLight;
+
+  private gaugeGroup = new THREE.Group();
+  private biteOuterRing: THREE.Mesh;
+  private biteChevrons: THREE.Group;
+  private progressArcMesh: THREE.Mesh;
+  private progressArcMat: THREE.MeshBasicMaterial;
+  private lastArcAngle = -1;
+  private churnFoamMesh: THREE.Mesh;
+  private churnUniforms = { uTime: { value: 0 }, uIntensity: { value: 0 } };
+
+  // 3D Fish Model with articulated tail so it visibly wriggles mid-air & in hands!
+  private catchFishWorld = new THREE.Group();
+  private catchFishTailPivot = new THREE.Group();
+  private heldFishBodyMat: THREE.MeshStandardMaterial;
+  private heldFishFinMat: THREE.MeshStandardMaterial;
+
+  // Biomechanical & Hull Spring Physics States
+  public oarPhase = 0;
+  public oarActivity = 0;
+  public leftOarEffort = 1.0;
+  public rightOarEffort = 1.0;
+  public rowTorsoTwist = 0;
+
+  // Spring-damper hull heave, pitch & roll (reacts to oar heave, fish surges & catch landing!)
+  public hullHeaveY = 0;
+  public hullHeaveVel = 0;
+  public surgePitch = 0;
+  public surgePitchVel = 0;
+  public turnRoll = 0;
+  public turnRollVel = 0;
+
+  // Fishing exertion states
+  public castWhipProgress = 1.0;
+  public reelPumpPhase = 0;
+  public reelCrankAngle = 0;
+  public fishSurgeIntensity = 0;
+  public catchImpactRecoil = 0; // Triggers body cushion + hoist on landing catch!
+
+  private tuckBlend = 0;
+  private rodTipOscillation = 0;
+  private rodTipOscVel = 0;
+  private prevRodBend = 0;
+  private bowLanternWorldPos = new THREE.Vector3();
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.worldGroup);
+    this.worldGroup.add(this.boatGroup);
+    this.boatGroup.position.set(-1.4, 0.04, 0.8);
+    this.boatGroup.rotation.y = 0.68;
+
+    const defaultCw = SKIFF_COLORWAYS[0];
+    this.ribbonMat = new THREE.MeshStandardMaterial({ color: defaultCw.ribbonColor, roughness: 0.7 });
+    this.oarTipMat = new THREE.MeshStandardMaterial({ color: defaultCw.oarTipColor, roughness: 0.58 });
+    this.bowLanternLight = new THREE.PointLight(0xffc270, 0, 15, 1.4);
+
+    this.heldFishBodyMat = new THREE.MeshStandardMaterial({ color: 0x4f7d4c, roughness: 0.38 });
+    this.heldFishFinMat = new THREE.MeshStandardMaterial({
+      color: 0xd4764c,
+      roughness: 0.45,
+      side: THREE.DoubleSide
+    });
+
+    this.buildSkiffHull(defaultCw.hullColor, defaultCw.trimColor, defaultCw.interiorColor);
+    this.buildOars();
+    this.buildAngler();
+    this.buildSegmentedRod();
+    this.anglerPivot.add(this.rodGroup);
+    this.rodGroup.visible = false;
+
+    this.buildCatchFishModel();
+    this.worldGroup.add(this.catchFishWorld);
+
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(32 * 3), 3));
+    this.fishingLineMesh = new THREE.Line(
+      lineGeo,
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 })
+    );
+    this.fishingLineMesh.frustumCulled = false;
+    this.fishingLineMesh.visible = false;
+    this.fishingLineMesh.renderOrder = 8;
+    this.worldGroup.add(this.fishingLineMesh);
+
+    this.flyLight = new THREE.PointLight(0xffda75, 0, 7.5, 1.5);
+    this.buildLures();
+    this.bobberGroup.visible = false;
+    this.worldGroup.add(this.bobberGroup);
+
+    this.progressArcMat = new THREE.MeshBasicMaterial({
+      color: 0xe6fcff,
+      transparent: true,
+      opacity: 0.96,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const { biteRing, chevrons, arcMesh, churnFoam } = this.buildWorldGauge();
+    this.biteOuterRing = biteRing;
+    this.biteChevrons = chevrons;
+    this.progressArcMesh = arcMesh;
+    this.churnFoamMesh = churnFoam;
+    this.gaugeGroup.visible = false;
+    this.worldGroup.add(this.gaugeGroup);
+  }
+
+  public addHullImpulse(heaveVelDelta: number, pitchVelDelta: number, rollVelDelta: number): void {
+    this.hullHeaveVel += heaveVelDelta;
+    this.surgePitchVel += pitchVelDelta;
+    this.turnRollVel += rollVelDelta;
+  }
+
+  private createHaloTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255, 236, 175, 0.95)');
+    g.addColorStop(0.4, 'rgba(255, 200, 110, 0.45)');
+    g.addColorStop(1, 'rgba(255, 180, 80, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+
+  private buildSegmentedRod(): void {
+    const rodWoodMat = new THREE.MeshStandardMaterial({ color: 0x996a3c, roughness: 0.65 });
+    const corkGripMat = new THREE.MeshStandardMaterial({ color: 0xd4aa78, roughness: 0.85 });
+    const reelMetalMat = new THREE.MeshStandardMaterial({
+      color: 0xc8b078,
+      metalness: 0.65,
+      roughness: 0.35
+    });
+    const segCount = 10;
+    for (let i = 0; i < segCount; i++) {
+      const r1 = i === 0 ? 0.042 : 0.032 * (1 - i / (segCount + 2.5));
+      const r2 = 0.032 * (1 - (i + 1) / (segCount + 2.5));
+      const seg = new THREE.Mesh(
+        new THREE.CylinderGeometry(r2, r1, 0.32, 8),
+        i === 0 ? corkGripMat : rodWoodMat
+      );
+      seg.castShadow = true;
+      if (i === 1) {
+        // Spinning reel drum mounted under foregrip!
+        const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.065, 10), reelMetalMat);
+        reel.rotation.z = Math.PI / 2;
+        reel.position.set(0.03, -0.05, -0.05);
+        seg.add(reel);
+      }
+      this.rodGroup.add(seg);
+      this.rodSegments.push(seg);
+    }
+  }
+
+  private buildCatchFishModel(): void {
+    this.catchFishWorld.visible = false;
+    const fBody = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), this.heldFishBodyMat);
+    fBody.scale.set(1.58, 0.86, 0.56);
+    this.catchFishWorld.add(fBody);
+
+    this.catchFishTailPivot.position.set(-0.36, 0, 0);
+    const fTail = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.36, 4), this.heldFishFinMat);
+    fTail.rotation.z = Math.PI / 2;
+    fTail.scale.set(1, 1, 0.22);
+    fTail.position.set(-0.16, 0, 0);
+    this.catchFishTailPivot.add(fTail);
+    this.catchFishWorld.add(this.catchFishTailPivot);
+
+    const fDorsal = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.24, 4), this.heldFishFinMat);
+    fDorsal.scale.set(1.45, 1, 0.2);
+    fDorsal.position.set(0.02, 0.24, 0);
+    this.catchFishWorld.add(fDorsal);
+
+    [-1, 1].forEach((s) => {
+      const eyeWhite = new THREE.Mesh(
+        new THREE.SphereGeometry(0.044, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      eyeWhite.position.set(0.28, 0.05, s * 0.12);
+      this.catchFishWorld.add(eyeWhite);
+      const eyePupil = new THREE.Mesh(
+        new THREE.SphereGeometry(0.024, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0x1a1e1c })
+      );
+      eyePupil.position.set(0.3, 0.05, s * 0.145);
+      this.catchFishWorld.add(eyePupil);
+    });
+  }
+
+  private buildSkiffHull(hullHex: number, trimHex: number, interiorHex: number): void {
+    const plankTex = createWoodPlankTexture();
+    plankTex.repeat.set(1.2, 2.2);
+
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: hullHex,
+      roughness: 0.58,
+      side: THREE.DoubleSide
+    });
+    const trimMat = new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.52 });
+    const interiorMat = new THREE.MeshStandardMaterial({
+      map: plankTex,
+      color: interiorHex,
+      roughness: 0.78
+    });
+    this.hullMats.push(hullMat);
+    this.trimMats.push(trimMat);
+    this.interiorMats.push(interiorMat);
+
+    const zSteps = 24;
+    const length = 3.6;
+    const halfBeam = 0.9;
+    const hullHeight = 0.56;
+
+    const vertices: number[] = [];
+    const indices: number[] = [];
+
+    const profileWidth = (t: number): number => {
+      if (t < 0.35) {
+        return halfBeam * (0.76 + (t / 0.35) * 0.24);
+      }
+      return halfBeam * Math.pow(Math.cos(((t - 0.35) / 0.65) * (Math.PI * 0.5)), 0.76);
+    };
+
+    const sheerLift = (t: number): number => {
+      return Math.pow(Math.abs(t - 0.45) * 1.4, 2.0) * 0.14 + (t > 0.7 ? (t - 0.7) * 0.24 : 0);
+    };
+
+    for (let i = 0; i <= zSteps; i++) {
+      const t = i / zSteps;
+      const z = (t - 0.48) * length;
+      const w = Math.max(0.025, profileWidth(t));
+      const lift = sheerLift(t);
+      const bottomY = 0.04 + (t > 0.75 ? (t - 0.75) * 0.28 : 0);
+      const topY = hullHeight + lift;
+      const midY = (topY + bottomY) * 0.48;
+
+      vertices.push(
+        -w, topY, z,
+        -w * 0.94, midY, z,
+        -w * 0.72, bottomY + 0.05, z,
+        0, bottomY, z,
+        w * 0.72, bottomY + 0.05, z,
+        w * 0.94, midY, z,
+        w, topY, z
+      );
+    }
+
+    for (let i = 0; i < zSteps; i++) {
+      const rowA = i * 7;
+      const rowB = (i + 1) * 7;
+      for (let j = 0; j < 6; j++) {
+        indices.push(rowA + j, rowB + j, rowA + j + 1);
+        indices.push(rowA + j + 1, rowB + j, rowB + j + 1);
+      }
+    }
+
+    const hullGeo = new THREE.BufferGeometry();
+    hullGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    hullGeo.setIndex(indices);
+    hullGeo.computeVertexNormals();
+
+    const hullMesh = new THREE.Mesh(hullGeo, hullMat);
+    hullMesh.castShadow = true;
+    hullMesh.receiveShadow = true;
+    this.boatGroup.add(hullMesh);
+
+    const sternW = profileWidth(0) * 1.92;
+    const transom = new THREE.Mesh(new THREE.BoxGeometry(sternW, 0.54, 0.09), hullMat);
+    transom.position.set(0, 0.34, -0.48 * length);
+    transom.castShadow = true;
+    this.boatGroup.add(transom);
+
+    const floorShape = new THREE.Shape();
+    for (let i = 0; i <= zSteps; i++) {
+      const t = i / zSteps;
+      const z = (t - 0.48) * (length - 0.22);
+      const w = Math.max(0.02, profileWidth(t) * 0.76);
+      if (i === 0) floorShape.moveTo(-w, z);
+      else floorShape.lineTo(-w, z);
+    }
+    for (let i = zSteps; i >= 0; i--) {
+      const t = i / zSteps;
+      const z = (t - 0.48) * (length - 0.22);
+      const w = Math.max(0.02, profileWidth(t) * 0.76);
+      floorShape.lineTo(w, z);
+    }
+    const floorGeo = new THREE.ShapeGeometry(floorShape);
+    floorGeo.rotateX(Math.PI / 2);
+    const floorMesh = new THREE.Mesh(floorGeo, interiorMat);
+    floorMesh.position.y = 0.16;
+    floorMesh.receiveShadow = true;
+    this.boatGroup.add(floorMesh);
+
+    const ribMat = new THREE.MeshStandardMaterial({ color: 0x8f5b34, roughness: 0.85 });
+    [-1.1, -0.6, 0.45, 0.92].forEach((rz) => {
+      const t = rz / length + 0.48;
+      const w = profileWidth(t) * 1.52;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(w, 0.045, 0.055), ribMat);
+      rib.position.set(0, 0.185, rz);
+      this.boatGroup.add(rib);
+    });
+
+    const leftRailPts: THREE.Vector3[] = [];
+    const rightRailPts: THREE.Vector3[] = [];
+    const leftWaterlinePts: THREE.Vector3[] = [];
+    const rightWaterlinePts: THREE.Vector3[] = [];
+    for (let i = 0; i <= zSteps; i++) {
+      const t = i / zSteps;
+      const z = (t - 0.48) * length;
+      const w = Math.max(0.025, profileWidth(t));
+      const y = hullHeight + sheerLift(t);
+      leftRailPts.push(new THREE.Vector3(-w, y, z));
+      rightRailPts.push(new THREE.Vector3(w, y, z));
+      leftWaterlinePts.push(new THREE.Vector3(-w * 0.84, 0.12 + (t > 0.75 ? (t - 0.75) * 0.2 : 0), z));
+      rightWaterlinePts.push(new THREE.Vector3(w * 0.84, 0.12 + (t > 0.75 ? (t - 0.75) * 0.2 : 0), z));
+    }
+    this.boatGroup.add(
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftRailPts), 28, 0.056, 8, false), trimMat),
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightRailPts), 28, 0.056, 8, false), trimMat),
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftWaterlinePts), 24, 0.026, 6, false), trimMat),
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightWaterlinePts), 24, 0.026, 6, false), trimMat)
+    );
+
+    const sternTrim = new THREE.Mesh(new THREE.BoxGeometry(sternW + 0.08, 0.09, 0.11), trimMat);
+    sternTrim.position.set(0, hullHeight + sheerLift(0), -0.48 * length);
+    this.boatGroup.add(sternTrim);
+
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xc8a258, metalness: 0.6, roughness: 0.4 });
+    [-0.84, 0.84].forEach((ox) => {
+      const lock = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.016, 6, 12, Math.PI), brassMat);
+      lock.rotation.z = Math.PI;
+      lock.position.set(ox, 0.63, 0.08);
+      this.boatGroup.add(lock);
+    });
+
+    const centerSeat = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.075, 0.4), interiorMat);
+    centerSeat.position.set(0, 0.42, -0.08);
+    centerSeat.castShadow = true;
+    this.boatGroup.add(centerSeat);
+
+    const bowDeck = new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.76, 3), interiorMat);
+    bowDeck.rotation.x = Math.PI / 2;
+    bowDeck.scale.set(1.0, 1.0, 0.14);
+    bowDeck.position.set(0, 0.57, 1.3);
+    this.boatGroup.add(bowDeck);
+
+    const sternSeat = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.075, 0.44), interiorMat);
+    sternSeat.position.set(0, 0.42, -1.25);
+    this.boatGroup.add(sternSeat);
+
+    const creelGroup = new THREE.Group();
+    creelGroup.position.set(-0.25, 0.34, -0.85);
+    const creelMat = new THREE.MeshStandardMaterial({ color: 0xc29258, roughness: 0.86 });
+    const creelBody = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.18, 0.32, 12), creelMat);
+    creelBody.castShadow = true;
+    const creelRim = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.018, 6, 14), ribMat);
+    creelRim.rotation.x = Math.PI / 2;
+    creelRim.position.y = 0.14;
+    creelGroup.add(creelBody, creelRim);
+    this.boatGroup.add(creelGroup);
+
+    const stowedShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.028, 2.35, 6),
+      new THREE.MeshStandardMaterial({ color: 0x996a3c, roughness: 0.7 })
+    );
+    stowedShaft.rotation.x = Math.PI / 2 - 0.12;
+    stowedShaft.rotation.z = -0.14;
+    stowedShaft.position.set(0.38, 0.55, 0.15);
+    this.restingRodMesh.add(stowedShaft);
+    this.boatGroup.add(this.restingRodMesh);
+
+    const duckGroup = new THREE.Group();
+    duckGroup.position.set(0.18, 0.64, 1.18);
+    duckGroup.rotation.y = 0.25;
+    const duckYellow = new THREE.MeshStandardMaterial({ color: 0xf7d348, roughness: 0.38 });
+    const duckBeakMat = new THREE.MeshStandardMaterial({ color: 0xe87b2e, roughness: 0.45 });
+    const duckBody = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), duckYellow);
+    duckBody.scale.set(0.95, 0.78, 1.2);
+    duckGroup.add(duckBody);
+    const duckHead = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 12), duckYellow);
+    duckHead.position.set(0, 0.075, 0.055);
+    duckGroup.add(duckHead);
+    const duckBeak = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.055, 8), duckBeakMat);
+    duckBeak.rotation.x = Math.PI / 2;
+    duckBeak.position.set(0, 0.07, 0.12);
+    duckGroup.add(duckBeak);
+    this.boatGroup.add(duckGroup);
+
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x3b3530, roughness: 0.6, metalness: 0.4 });
+    const lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.46, 8), postMat);
+    lanternPost.position.set(-0.08, 0.83, 1.48);
+    lanternPost.rotation.x = 0.22;
+    this.boatGroup.add(lanternPost);
+
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.08, 8), postMat);
+    lanternCap.position.set(-0.08, 1.05, 1.62);
+    this.boatGroup.add(lanternCap);
+
+    const lanternBulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.1, 12, 12),
+      new THREE.MeshBasicMaterial({ color: 0xffeead })
+    );
+    lanternBulb.position.set(-0.08, 0.96, 1.62);
+    this.boatGroup.add(lanternBulb);
+
+    this.bowHaloSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.createHaloTexture(),
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    this.bowHaloSprite.scale.set(1.65, 1.65, 1);
+    this.bowHaloSprite.position.set(-0.08, 0.96, 1.62);
+    this.boatGroup.add(this.bowHaloSprite);
+
+    this.bowLanternLight.position.set(-0.08, 1.05, 1.66);
+    this.boatGroup.add(this.bowLanternLight);
+  }
+
+  private buildOars(): void {
+    const shaftMat = new THREE.MeshStandardMaterial({ color: 0xc2834b, roughness: 0.72 });
+    const gripMat = new THREE.MeshStandardMaterial({ color: 0x8f5b34, roughness: 0.8 });
+
+    const buildSingleOar = (side: -1 | 1, pivot: THREE.Group, gripNode: THREE.Object3D) => {
+      pivot.position.set(side * 0.84, 0.62, 0.08);
+      this.boatGroup.add(pivot);
+
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 2.85, 10), shaftMat);
+      shaft.rotation.z = side * (Math.PI / 2);
+      shaft.position.x = side * 0.82;
+      shaft.castShadow = true;
+      pivot.add(shaft);
+
+      const handleGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.24, 8), gripMat);
+      handleGrip.rotation.z = side * (Math.PI / 2);
+      handleGrip.position.x = -side * 0.56;
+      pivot.add(handleGrip);
+
+      gripNode.position.set(-side * 0.56, 0, 0);
+      pivot.add(gripNode);
+
+      const bladeWood = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.032, 0.17), shaftMat);
+      bladeWood.position.x = side * 2.15;
+      bladeWood.castShadow = true;
+      pivot.add(bladeWood);
+
+      const whiteBand = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.035, 0.175),
+        new THREE.MeshStandardMaterial({ color: 0xf6f2e6, roughness: 0.55 })
+      );
+      whiteBand.position.x = side * 2.27;
+      pivot.add(whiteBand);
+
+      const redTip = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.037, 0.18), this.oarTipMat);
+      redTip.position.x = side * 2.42;
+      pivot.add(redTip);
+    };
+
+    buildSingleOar(-1, this.leftOarPivot, this.leftGripNode);
+    buildSingleOar(1, this.rightOarPivot, this.rightGripNode);
+  }
+
+  private buildAngler(): void {
+    const overallsMat = new THREE.MeshStandardMaterial({ color: 0x264b7a, roughness: 0.78 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf6f2e8, roughness: 0.78 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2ccb2, roughness: 0.72 });
+    const strawTex = createWovenStrawTexture();
+    const strawMat = new THREE.MeshStandardMaterial({ map: strawTex, roughness: 0.82 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x3d2e24, roughness: 0.88 });
+
+    const legsGroup = new THREE.Group();
+    legsGroup.position.set(0, 0.46, -0.08);
+    this.boatGroup.add(legsGroup);
+
+    [-0.14, 0.14].forEach((lx) => {
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.092, 0.26, 6, 10), overallsMat);
+      thigh.rotation.x = Math.PI / 2;
+      thigh.position.set(lx, 0.04, 0.18);
+      legsGroup.add(thigh);
+
+      const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.24, 6, 10), overallsMat);
+      shin.position.set(lx, -0.12, 0.34);
+      legsGroup.add(shin);
+
+      const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.12, 4, 8), bootMat);
+      boot.rotation.x = Math.PI / 2;
+      boot.position.set(lx, -0.24, 0.39);
+      legsGroup.add(boot);
+    });
+
+    this.anglerPivot.position.set(0, 0.5, -0.1);
+    this.boatGroup.add(this.anglerPivot);
+
+    const shirtTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.28, 8, 12), shirtMat);
+    shirtTorso.position.y = 0.31;
+    shirtTorso.castShadow = true;
+    this.anglerPivot.add(shirtTorso);
+
+    const bibLower = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.228, 0.3, 12), overallsMat);
+    bibLower.position.y = 0.18;
+    this.anglerPivot.add(bibLower);
+
+    [-0.1, 0.1].forEach((sx) => {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.43), overallsMat);
+      strap.position.set(sx, 0.36, 0);
+      this.anglerPivot.add(strap);
+    });
+
+    const buildArmRig = (side: -1 | 1, shoulder: THREE.Group, forearm: THREE.Group) => {
+      shoulder.position.set(side * 0.24, 0.45, 0.02);
+      this.anglerPivot.add(shoulder);
+
+      const upperMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.19, 6, 10), shirtMat);
+      upperMesh.rotation.x = Math.PI / 2;
+      upperMesh.position.z = 0.12;
+      shoulder.add(upperMesh);
+
+      forearm.position.set(0, 0, 0.25);
+      shoulder.add(forearm);
+
+      const lowerMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.19, 6, 10), skinMat);
+      lowerMesh.rotation.x = Math.PI / 2;
+      lowerMesh.position.z = 0.12;
+      forearm.add(lowerMesh);
+
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), skinMat);
+      hand.position.set(0, 0, 0.25);
+      forearm.add(hand);
+    };
+    buildArmRig(-1, this.leftShoulder, this.leftForearm);
+    buildArmRig(1, this.rightShoulder, this.rightForearm);
+
+    this.headGroup.position.set(0, 0.65, 0);
+    this.anglerPivot.add(this.headGroup);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 14), skinMat);
+    this.headGroup.add(head);
+
+    const hatGroup = new THREE.Group();
+    hatGroup.position.set(0, 0.11, -0.01);
+    hatGroup.rotation.x = -0.08;
+
+    const brimGeo = new THREE.CylinderGeometry(0.58, 0.6, 0.032, 28, 1);
+    const bp = brimGeo.attributes.position;
+    for (let i = 0; i < bp.count; i++) {
+      const r = Math.hypot(bp.getX(i), bp.getZ(i));
+      bp.setY(i, bp.getY(i) - Math.pow(r / 0.6, 2.2) * 0.045);
+    }
+    brimGeo.computeVertexNormals();
+    const brim = new THREE.Mesh(brimGeo, strawMat);
+    brim.castShadow = true;
+    hatGroup.add(brim);
+
+    const crown = new THREE.Mesh(
+      new THREE.SphereGeometry(0.265, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      strawMat
+    );
+    crown.scale.set(1, 0.78, 1.06);
+    crown.position.y = 0.01;
+    crown.castShadow = true;
+    hatGroup.add(crown);
+
+    const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.268, 0.276, 0.048, 20), this.ribbonMat);
+    ribbon.position.y = 0.032;
+    hatGroup.add(ribbon);
+
+    this.headGroup.add(hatGroup);
+  }
+
+  private solveArmIK(
+    shoulder: THREE.Group,
+    forearm: THREE.Group,
+    targetInAnglerSpace: THREE.Vector3,
+    elbowOutSide: number
+  ): void {
+    const L1 = 0.25;
+    const L2 = 0.25;
+    const delta = targetInAnglerSpace.clone().sub(shoulder.position);
+    const dist = THREE.MathUtils.clamp(delta.length(), 0.12, L1 + L2 - 0.005);
+
+    const m = new THREE.Matrix4().lookAt(
+      targetInAnglerSpace,
+      shoulder.position,
+      new THREE.Vector3(elbowOutSide * 0.42, 1, 0).normalize()
+    );
+    shoulder.quaternion.setFromRotationMatrix(m);
+
+    const cosShoulder = THREE.MathUtils.clamp(
+      (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist),
+      -1,
+      1
+    );
+    const cosElbow = THREE.MathUtils.clamp(
+      (L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2),
+      -1,
+      1
+    );
+    const shoulderBend = Math.acos(cosShoulder);
+    const elbowBend = Math.PI - Math.acos(cosElbow);
+
+    shoulder.rotateX(shoulderBend);
+    forearm.rotation.set(-elbowBend, 0, 0);
+  }
+
+  private buildLures(): void {
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xe35836, roughness: 0.36 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: 0xf7f0de, roughness: 0.42 });
+    const topHalf = new THREE.Mesh(
+      new THREE.SphereGeometry(0.145, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      redMat
+    );
+    const botHalf = new THREE.Mesh(
+      new THREE.SphereGeometry(0.145, 14, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+      creamMat
+    );
+    const stem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.02, 0.02, 0.34, 8),
+      new THREE.MeshStandardMaterial({ color: 0x5c3c24 })
+    );
+    stem.position.y = 0.09;
+    this.corkMesh.add(topHalf, botHalf, stem);
+    this.bobberGroup.add(this.corkMesh);
+
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xf2c868,
+      roughness: 0.2,
+      metalness: 0.8
+    });
+    const spoon = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), brassMat);
+    spoon.scale.set(0.65, 1.15, 0.3);
+    const bead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0xd9483b, roughness: 0.3 })
+    );
+    bead.position.y = 0.17;
+    this.spinnerMesh.add(spoon, bead);
+    this.spinnerMesh.visible = false;
+    this.bobberGroup.add(this.spinnerMesh);
+
+    const glowFlyMat = new THREE.MeshBasicMaterial({ color: 0xffec9e });
+    const wingMat = new THREE.MeshBasicMaterial({
+      color: 0xfff8dc,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide
+    });
+    const flyCore = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), glowFlyMat);
+    const w1 = new THREE.Mesh(new THREE.CircleGeometry(0.13, 10), wingMat);
+    w1.position.set(-0.08, 0.11, 0);
+    w1.rotation.y = 0.5;
+    const w2 = new THREE.Mesh(new THREE.CircleGeometry(0.13, 10), wingMat);
+    w2.position.set(0.08, 0.11, 0);
+    w2.rotation.y = -0.5;
+    this.lanternFlyMesh.add(flyCore, w1, w2);
+    this.lanternFlyMesh.visible = false;
+    this.bobberGroup.add(this.lanternFlyMesh);
+
+    this.flyLight.position.set(0, 0.35, 0);
+    this.bobberGroup.add(this.flyLight);
+  }
+
+  private buildWorldGauge(): {
+    biteRing: THREE.Mesh;
+    chevrons: THREE.Group;
+    arcMesh: THREE.Mesh;
+    churnFoam: THREE.Mesh;
+  } {
+    const churnGeo = new THREE.CircleGeometry(2.5, 48);
+    churnGeo.rotateX(-Math.PI / 2);
+    const churnMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: this.churnUniforms,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform float uTime;
+        uniform float uIntensity;
+        void main() {
+          vec2 c = (vUv - 0.5) * 2.0;
+          float r = length(c);
+          float a = atan(c.y, c.x);
+          float w = 0.05 * sin(a * 3.0 + uTime * 4.0) + 0.03 * cos(a * 7.0 - uTime * 5.0);
+          float mist = smoothstep(0.92, 0.12, r + w) * (0.45 + 0.35 * sin(r * 10.0 - uTime * 5.0));
+          float outerArc = exp(-pow((r - 0.82 - w) * 8.0, 2.0)) * (0.5 + 0.5 * sin(a * 4.0 - uTime * 3.5));
+          float alpha = (mist * 0.48 + outerArc * 0.65) * uIntensity * smoothstep(1.0, 0.82, r);
+          gl_FragColor = vec4(0.96, 0.99, 1.0, clamp(alpha, 0.0, 0.78));
+        }
+      `
+    });
+    const churnFoam = new THREE.Mesh(churnGeo, churnMat);
+    churnFoam.position.y = 0.018;
+    churnFoam.renderOrder = 8;
+    this.gaugeGroup.add(churnFoam);
+
+    const biteRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.02, 1.12, 56),
+      new THREE.MeshBasicMaterial({
+        color: 0xd8f8ff,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    biteRing.rotation.x = -Math.PI / 2;
+    biteRing.position.y = 0.025;
+    biteRing.renderOrder = 9;
+    this.gaugeGroup.add(biteRing);
+
+    const chevrons = new THREE.Group();
+    const chevMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 });
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const pts = [
+        new THREE.Vector3(-0.1, 0.03, -0.06),
+        new THREE.Vector3(0.0, 0.03, 0.06),
+        new THREE.Vector3(0.1, 0.03, -0.06)
+      ];
+      const cg = new THREE.BufferGeometry().setFromPoints(pts);
+      const cl = new THREE.Line(cg, chevMat);
+      cl.position.set(Math.sin(a) * 1.34, 0, Math.cos(a) * 1.34);
+      cl.rotation.y = a;
+      chevrons.add(cl);
+    }
+    this.gaugeGroup.add(chevrons);
+
+    const trackRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.04, 1.11, 56),
+      new THREE.MeshBasicMaterial({
+        color: 0xdcf6ff,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    trackRing.rotation.x = -Math.PI / 2;
+    trackRing.position.y = 0.024;
+    trackRing.renderOrder = 9;
+    this.gaugeGroup.add(trackRing);
+
+    const arcMesh = new THREE.Mesh(
+      new THREE.RingGeometry(1.02, 1.14, 64, 1, 0, 0.01),
+      this.progressArcMat
+    );
+    arcMesh.rotation.x = -Math.PI / 2;
+    arcMesh.position.y = 0.035;
+    arcMesh.renderOrder = 10;
+    this.gaugeGroup.add(arcMesh);
+
+    return { biteRing, chevrons, arcMesh, churnFoam };
+  }
+
+  public setColorway(id: SkiffColorwayId): void {
+    const cw = SKIFF_COLORWAYS.find((c) => c.id === id) ?? SKIFF_COLORWAYS[0];
+    this.hullMats.forEach((m) => m.color.setHex(cw.hullColor));
+    this.trimMats.forEach((m) => m.color.setHex(cw.trimColor));
+    this.interiorMats.forEach((m) => m.color.setHex(cw.interiorColor));
+    this.ribbonMat.color.setHex(cw.ribbonColor);
+    this.oarTipMat.color.setHex(cw.oarTipColor);
+  }
+
+  public setLure(id: LureId): void {
+    this.corkMesh.visible = id === 'cork-bobber';
+    this.spinnerMesh.visible = id === 'willow-spinner';
+    this.lanternFlyMesh.visible = id === 'lantern-fly';
+    this.flyLight.intensity = id === 'lantern-fly' ? 1.65 : 0;
+  }
+
+  public configureCatchFishAppearance(species: SpeciesDef | null): void {
+    if (!species) {
+      this.catchFishWorld.visible = false;
+      return;
+    }
+    this.heldFishBodyMat.color.setHex(species.bodyColor);
+    this.heldFishFinMat.color.setHex(species.finColor);
+    const s = 0.88 + ((species.minCm + species.maxCm) * 0.5) / 92;
+    this.catchFishWorld.scale.setScalar(s);
+    this.catchFishWorld.visible = true;
+  }
+
+  public getChestHoldWorldPos(): THREE.Vector3 {
+    return this.anglerPivot.localToWorld(new THREE.Vector3(0, 0.48, 0.44));
+  }
+
+  public getBowLanternWorldPos(): THREE.Vector3 {
+    this.bowLanternLight.getWorldPosition(this.bowLanternWorldPos);
+    return this.bowLanternWorldPos;
+  }
+
+  public getSternWorldPos(): THREE.Vector3 {
+    return this.boatGroup.localToWorld(new THREE.Vector3(0, 0.04, -1.75));
+  }
+
+  public getOarBladeWorldPos(side: 'left' | 'right'): THREE.Vector3 {
+    const pivot = side === 'left' ? this.leftOarPivot : this.rightOarPivot;
+    const localTip = new THREE.Vector3(side === 'left' ? -2.38 : 2.38, 0, 0);
+    return pivot.localToWorld(localTip);
+  }
+
+  public updateVisuals(
+    dt: number,
+    elapsed: number,
+    lanternStrength: number,
+    fishingState: FishingPhase,
+    bobberWorldPos: THREE.Vector3,
+    reelProgress: number,
+    rodBend: number,
+    leapWorldPos?: THREE.Vector3,
+    leapProgress = 0
+  ): void {
+    this.churnUniforms.uTime.value = elapsed;
+
+    // 1. Physical Spring-Damper Hull Buoyancy, Heave, Pitch & Roll!
+    // Every oar heave, fish yank, and catch landing rocks the wooden skiff with real mass!
+    const kHeave = 28.0;
+    const dHeave = 5.4;
+    this.hullHeaveVel += (-kHeave * this.hullHeaveY - dHeave * this.hullHeaveVel) * dt;
+    this.hullHeaveY += this.hullHeaveVel * dt;
+
+    const kRot = 24.0;
+    const dRot = 4.8;
+    this.surgePitchVel += (-kRot * this.surgePitch - dRot * this.surgePitchVel) * dt;
+    this.surgePitch += this.surgePitchVel * dt;
+
+    this.turnRollVel += (-kRot * this.turnRoll - dRot * this.turnRollVel) * dt;
+    this.turnRoll += this.turnRollVel * dt;
+
+    this.boatGroup.position.y = 0.03 + Math.sin(elapsed * 1.9) * 0.02 + this.hullHeaveY;
+    this.boatGroup.rotation.z = Math.sin(elapsed * 1.35) * 0.018 + this.turnRoll;
+    this.boatGroup.rotation.x = Math.cos(elapsed * 1.55) * 0.014 + this.surgePitch;
+
+    this.bowLanternLight.intensity = lanternStrength * 1.18;
+    if (this.bowHaloSprite) {
+      (this.bowHaloSprite.material as THREE.SpriteMaterial).opacity = Math.min(0.75, lanternStrength * 0.34);
+    }
+
+    // Rod tip spring oscillation (whips & recoils realistically after casting & biting!)
+    const bendVel = (rodBend - this.prevRodBend) / Math.max(dt, 0.001);
+    this.prevRodBend = rodBend;
+    this.rodTipOscVel += (-55.0 * this.rodTipOscillation - 5.8 * this.rodTipOscVel - bendVel * 0.35) * dt;
+    this.rodTipOscillation += this.rodTipOscVel * dt;
+
+    // 2. Oar Kinematics & Gunwale Tuck
+    const shouldTuck = fishingState !== 'idle';
+    const targetTuck = shouldTuck ? 1.0 : 0.0;
+    this.tuckBlend += (targetTuck - this.tuckBlend) * Math.min(1, dt * 8.5);
+    this.restingRodMesh.visible = fishingState === 'idle';
+
+    // Asymmetric Biomechanical Oar Stroke:
+    // strokeSin > 0 = forward reach (blades high out of water), strokeSin < 0 = aft pull finish
+    // strokeCos < 0 = underwater power heave!
+    const strokeSin = Math.sin(this.oarPhase);
+    const strokeCos = Math.cos(this.oarPhase);
+    // Sharpen catch bite & finish release so oars visibly dig deep into water during pull!
+    const bladeDig = strokeCos < 0 ? -Math.pow(-strokeCos, 0.72) : Math.pow(strokeCos, 0.85);
+
+    const rowSweepL = strokeSin * 0.68 * this.oarActivity * this.leftOarEffort;
+    const rowSweepR = -strokeSin * 0.68 * this.oarActivity * this.rightOarEffort;
+    const rowDipL = 0.14 + bladeDig * 0.24 * this.oarActivity * this.leftOarEffort;
+    const rowDipR = -0.14 - bladeDig * 0.24 * this.oarActivity * this.rightOarEffort;
+
+    const tuckSweepL = -1.32;
+    const tuckSweepR = 1.32;
+    const tuckDipL = 0.05;
+    const tuckDipR = -0.05;
+
+    this.leftOarPivot.rotation.y = THREE.MathUtils.lerp(rowSweepL, tuckSweepL, this.tuckBlend);
+    this.leftOarPivot.rotation.z = THREE.MathUtils.lerp(rowDipL, tuckDipL, this.tuckBlend);
+    this.rightOarPivot.rotation.y = THREE.MathUtils.lerp(rowSweepR, tuckSweepR, this.tuckBlend);
+    this.rightOarPivot.rotation.z = THREE.MathUtils.lerp(rowDipR, tuckDipR, this.tuckBlend);
+
+    // 3. Mighty Overhead Catch Yank & Mid-Air Wriggling Fish (`leaping`)!
+    if (fishingState === 'leaping' && leapWorldPos) {
+      this.fishingLineMesh.visible = leapProgress < 0.45;
+      this.bobberGroup.visible = false;
+      this.gaugeGroup.visible = false;
+
+      // First half of leap (0..0.45): angler is thrown WAY BACK (-0.46 rad) yanking the rod HIGH OVERHEAD!
+      // Second half (0.45..1.0): drops rod & reaches both arms forward/up to catch the incoming fish!
+      if (leapProgress < 0.45) {
+        this.rodGroup.visible = true;
+        const yankT = leapProgress / 0.45;
+        const yankLean = -0.46 * Math.sin(yankT * Math.PI * 0.85);
+        this.anglerPivot.rotation.x += (yankLean - this.anglerPivot.rotation.x) * Math.min(1, dt * 18);
+        this.headGroup.rotation.x = -0.22;
+
+        const highGripL = new THREE.Vector3(-0.08, 0.56, 0.18);
+        const highGripR = new THREE.Vector3(0.08, 0.64, 0.24);
+        this.solveArmIK(this.leftShoulder, this.leftForearm, highGripL, -1);
+        this.solveArmIK(this.rightShoulder, this.rightForearm, highGripR, 1);
+
+        // Sweep bent rod skyward during the overhead heave!
+        this.updateRodMeshSegments(0.55 * (1 - yankT), 0.72 * Math.sin(yankT * Math.PI * 0.8), 0);
+        if (this.fishingLineMesh.visible) {
+          this.updateFishingLinePoints(leapWorldPos, 0.02, 0);
+        }
+      } else {
+        this.rodGroup.visible = false;
+        this.anglerPivot.rotation.y += (0 - this.anglerPivot.rotation.y) * Math.min(1, dt * 12);
+        this.anglerPivot.rotation.x += (0.12 - this.anglerPivot.rotation.x) * Math.min(1, dt * 12);
+        this.headGroup.rotation.x = -0.12;
+
+        this.solveArmIK(this.leftShoulder, this.leftForearm, new THREE.Vector3(-0.2, 0.52, 0.44), -1);
+        this.solveArmIK(this.rightShoulder, this.rightForearm, new THREE.Vector3(0.2, 0.52, 0.44), 1);
+      }
+
+      // Wriggle the fish's tail vigorously in mid-air as it arcs into the boat!
+      this.catchFishWorld.visible = true;
+      this.catchFishWorld.position.copy(leapWorldPos);
+      this.catchFishTailPivot.rotation.y = Math.sin(elapsed * 34.0) * 0.52;
+      this.catchFishWorld.rotation.set(
+        Math.sin(leapProgress * Math.PI) * 0.45,
+        this.boatGroup.rotation.y + (1 - leapProgress) * 1.8,
+        (1 - leapProgress) * 1.1
+      );
+      return;
+    }
+
+    // 4. Heavy Catch Impact Cushion -> Proud Two-Handed Hoist (`caught`)!
+    if (fishingState === 'caught') {
+      this.rodGroup.visible = false;
+      this.fishingLineMesh.visible = false;
+      this.bobberGroup.visible = false;
+      this.gaugeGroup.visible = false;
+
+      this.catchImpactRecoil *= Math.exp(-dt * 5.5);
+      // Dip knees/torso forward (+0.24 rad) absorbing the heavy fish's landing weight, then lean back (-0.14 rad) hoisting it!
+      const targetPitch = this.catchImpactRecoil * 0.36 - 0.14 * (1 - this.catchImpactRecoil);
+      this.anglerPivot.rotation.y += (0 - this.anglerPivot.rotation.y) * Math.min(1, dt * 10);
+      this.anglerPivot.rotation.x += (targetPitch - this.anglerPivot.rotation.x) * Math.min(1, dt * 12);
+      this.headGroup.rotation.x = -0.08;
+
+      const hoistLift = (1 - this.catchImpactRecoil) * 0.14 - this.catchImpactRecoil * 0.1;
+      const bob = Math.sin(elapsed * 5.0) * 0.025;
+      const handY = 0.36 + hoistLift + bob;
+
+      this.solveArmIK(this.leftShoulder, this.leftForearm, new THREE.Vector3(-0.22, handY, 0.42), -1);
+      this.solveArmIK(this.rightShoulder, this.rightForearm, new THREE.Vector3(0.22, handY, 0.42), 1);
+
+      const holdPos = this.anglerPivot.localToWorld(new THREE.Vector3(0, handY + 0.04, 0.46));
+      this.catchFishWorld.visible = true;
+      this.catchFishWorld.position.copy(holdPos);
+      this.catchFishTailPivot.rotation.y = Math.sin(elapsed * 18.0) * 0.32;
+      this.catchFishWorld.rotation.set(
+        0,
+        this.boatGroup.rotation.y + Math.sin(elapsed * 3.2) * 0.12,
+        Math.sin(elapsed * 5.0) * 0.06
+      );
+      return;
+    }
+
+    this.catchFishWorld.visible = false;
+
+    // 5. Biomechanical Heavy Rowing (`idle`): Full 42° Body Swing + Shoulder Twist + Locked Hand IK!
+    if (fishingState === 'idle') {
+      this.rodGroup.visible = false;
+      this.fishingLineMesh.visible = false;
+      this.bobberGroup.visible = false;
+      this.gaugeGroup.visible = false;
+
+      // Full-body rowing exertion:
+      // Reach (+strokeSin > 0): stretch chest & shoulders far forward (+0.38 rad)!
+      // Heave (-strokeSin / power pull): throw torso & back weight far aft (-0.36 rad)!
+      const powerDriveLean =
+        strokeSin > 0
+          ? Math.pow(strokeSin, 0.85) * 0.38
+          : -Math.pow(-strokeSin, 0.78) * 0.36;
+      const targetTorsoPitch = powerDriveLean * this.oarActivity;
+      const targetTorsoYaw = this.rowTorsoTwist * strokeSin * 0.26 * this.oarActivity;
+
+      this.anglerPivot.rotation.y += (targetTorsoYaw - this.anglerPivot.rotation.y) * Math.min(1, dt * 10);
+      this.anglerPivot.rotation.x += (targetTorsoPitch - this.anglerPivot.rotation.x) * Math.min(1, dt * 11);
+      // Subtle vertical leg-drive rise on power pull!
+      this.anglerPivot.position.y = 0.5 + Math.max(0, -strokeCos) * 0.038 * this.oarActivity;
+      this.headGroup.rotation.x = -this.anglerPivot.rotation.x * 0.38;
+
+      this.boatGroup.updateMatrixWorld(true);
+      const leftGripWorld = this.leftGripNode.getWorldPosition(new THREE.Vector3());
+      const rightGripWorld = this.rightGripNode.getWorldPosition(new THREE.Vector3());
+      const leftGripLocal = this.anglerPivot.worldToLocal(leftGripWorld);
+      const rightGripLocal = this.anglerPivot.worldToLocal(rightGripWorld);
+
+      this.solveArmIK(this.leftShoulder, this.leftForearm, leftGripLocal, -1);
+      this.solveArmIK(this.rightShoulder, this.rightForearm, rightGripLocal, 1);
+      return;
+    }
+
+    this.anglerPivot.position.y = 0.5;
+
+    // 6. Active Fishing (`casting`, `waiting`, `bite`, `reeling`):
+    // Full-Body Whip Cast + Visceral "Pump-and-Crank" Reeling Fight!
+    const localTarget = this.boatGroup.worldToLocal(bobberWorldPos.clone());
+    const targetYaw = Math.atan2(localTarget.x, localTarget.z);
+    let castTwist = 0;
+    let castSweepPitch = 0;
+    let castBodyPitch = 0;
+
+    if (fishingState === 'casting') {
+      // 0..0.30: Coil torso & rod far back! 0.30..1.0: Explosive forward body whip!
+      if (this.castWhipProgress < 0.3) {
+        const w = this.castWhipProgress / 0.3;
+        const ease = Math.sin(w * Math.PI * 0.5);
+        castSweepPitch = -ease * 0.85;
+        castBodyPitch = -ease * 0.28;
+        castTwist = -ease * 0.28;
+      } else {
+        const f = (this.castWhipProgress - 0.3) / 0.7;
+        castSweepPitch = -0.85 * Math.pow(1 - f, 2.2) + Math.sin(f * Math.PI) * 0.36;
+        castBodyPitch = -0.28 * (1 - f) + Math.sin(f * Math.PI) * 0.26;
+        castTwist = -0.28 * (1 - f) + Math.sin(f * Math.PI * 0.5) * 0.12;
+      }
+    }
+
+    // Pump-and-Crank Reeling Biomechanics!
+    let pumpHeave = 0;
+    if (fishingState === 'reeling') {
+      // Rhythmic pumping: pull back hard lifting rod, then dip slightly while cranking reel!
+      pumpHeave = Math.sin(this.reelPumpPhase) * 0.5 + 0.5; // 0..1
+    }
+
+    const desiredYaw = targetYaw + castTwist;
+    let diff = desiredYaw - this.anglerPivot.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.anglerPivot.rotation.y += diff * Math.min(1, dt * 11);
+
+    // During reeling: angler throws weight back (-0.18 .. -0.42 rad) pumping against the fish,
+    // while sudden fish surges yank him slightly forward (+0.16 * fishSurgeIntensity)!
+    let targetBodyPitch = 0.04;
+    if (fishingState === 'casting') {
+      targetBodyPitch = castBodyPitch;
+    } else if (fishingState === 'bite') {
+      targetBodyPitch = 0.14; // Alert forward lean on bite!
+    } else if (fishingState === 'reeling') {
+      targetBodyPitch = -(0.16 + pumpHeave * 0.26) * Math.max(0.5, rodBend) + this.fishSurgeIntensity * 0.18;
+    }
+    this.anglerPivot.rotation.x += (targetBodyPitch - this.anglerPivot.rotation.x) * Math.min(1, dt * 10);
+    this.headGroup.rotation.x = -this.anglerPivot.rotation.x * 0.35 + 0.06;
+
+    // Hands: Left hand braces foregrip & pumps upward; Right hand cranks the reel handle in rapid circles during reeling!
+    const pumpLiftY = fishingState === 'reeling' ? pumpHeave * 0.14 - this.fishSurgeIntensity * 0.08 : 0;
+    const pumpPullZ = fishingState === 'reeling' ? -pumpHeave * 0.08 + this.fishSurgeIntensity * 0.07 : 0;
+
+    const leftForeGrip = new THREE.Vector3(
+      -0.02,
+      0.40 + pumpLiftY - castSweepPitch * 0.14,
+      0.38 + pumpPullZ
+    );
+
+    let rightHandTarget: THREE.Vector3;
+    if (fishingState === 'reeling') {
+      // Rapid circular reel cranking right next to the spinning reel!
+      const crankR = 0.068;
+      rightHandTarget = new THREE.Vector3(
+        0.10,
+        0.35 + pumpLiftY * 0.8 + Math.sin(this.reelCrankAngle) * crankR,
+        0.31 + pumpPullZ + Math.cos(this.reelCrankAngle) * crankR
+      );
+    } else {
+      rightHandTarget = new THREE.Vector3(
+        0.05,
+        0.34 - castSweepPitch * 0.08,
+        0.27
+      );
+    }
+
+    this.solveArmIK(this.leftShoulder, this.leftForearm, leftForeGrip, -1);
+    this.solveArmIK(this.rightShoulder, this.rightForearm, rightHandTarget, 1);
+
+    // Render dynamically flexed, pumping & vibrating wooden rod
+    this.rodGroup.visible = true;
+    const quiver =
+      fishingState === 'reeling'
+        ? (Math.sin(elapsed * 42.0) * 0.028 + Math.cos(elapsed * 27.0) * 0.02) * rodBend
+        : 0;
+    const effectiveBend = rodBend + this.fishSurgeIntensity * 0.24 + this.rodTipOscillation;
+    const rodLiftPitch = -castSweepPitch + pumpLiftY * 2.1;
+
+    this.updateRodMeshSegments(effectiveBend, rodLiftPitch, quiver);
+
+    // Bobber
+    this.bobberGroup.visible = true;
+    this.bobberGroup.position.copy(bobberWorldPos);
+    if (this.spinnerMesh.visible) {
+      this.spinnerMesh.rotation.y = elapsed * 5.0;
+    }
+
+    // Fishing line
+    const isTaut = fishingState === 'bite' || fishingState === 'reeling';
+    const sag = isTaut ? 0.012 : fishingState === 'casting' ? 0.2 : 0.44;
+    const castWhipWave = fishingState === 'casting' ? (1 - this.castWhipProgress) * 0.42 : 0;
+    this.fishingLineMesh.visible = true;
+    this.updateFishingLinePoints(bobberWorldPos, sag, castWhipWave);
+
+    // World-space Bite Ring & Color-Shifting Radial Progress Gauge
+    if (fishingState === 'bite' || fishingState === 'reeling') {
+      this.gaugeGroup.visible = true;
+      this.gaugeGroup.position.set(bobberWorldPos.x, 0.02, bobberWorldPos.z);
+      this.biteChevrons.rotation.y = elapsed * 0.45;
+
+      if (fishingState === 'bite') {
+        this.churnFoamMesh.visible = false;
+        this.biteOuterRing.visible = true;
+        this.biteChevrons.visible = true;
+        const pulse = 0.96 + Math.sin(elapsed * 8.0) * 0.06;
+        this.biteOuterRing.scale.setScalar(pulse);
+        (this.biteOuterRing.material as THREE.MeshBasicMaterial).opacity = 0.88;
+        this.progressArcMesh.visible = false;
+      } else {
+        this.churnFoamMesh.visible = true;
+        this.churnUniforms.uIntensity.value = 0.85;
+        this.biteOuterRing.visible = false;
+        this.biteChevrons.visible = true;
+        this.progressArcMesh.visible = true;
+
+        const clamped = Math.max(0.02, Math.min(1.0, reelProgress));
+        const colCool = new THREE.Color(0xd8fbff);
+        const colGold = new THREE.Color(0xffd76e);
+        this.progressArcMat.color.copy(colCool).lerp(colGold, Math.min(1, clamped * 1.25));
+
+        const targetAngle = (Math.round(clamped * 80) / 80) * Math.PI * 2;
+        if (Math.abs(targetAngle - this.lastArcAngle) > 0.008) {
+          this.lastArcAngle = targetAngle;
+          this.progressArcMesh.geometry.dispose();
+          this.progressArcMesh.geometry = new THREE.RingGeometry(
+            1.02,
+            1.15,
+            64,
+            1,
+            Math.PI / 2,
+            targetAngle
+          );
+        }
+      }
+    } else {
+      this.gaugeGroup.visible = false;
+    }
+  }
+
+  private updateRodMeshSegments(bend: number, liftPitch: number, quiver: number): void {
+    const p0 = new THREE.Vector3(0.02, 0.35 + Math.max(0, liftPitch) * 0.08, 0.28);
+    const p1 = new THREE.Vector3(
+      0.02,
+      1.36 - bend * 0.22 + liftPitch * 0.45,
+      1.08 - liftPitch * 0.35
+    );
+    const p2 = new THREE.Vector3(
+      0.02 + quiver,
+      2.12 - bend * 1.18 + quiver + liftPitch * 0.92,
+      2.38 + bend * 0.38 - liftPitch * 0.65
+    );
+
+    const upVec = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < this.rodSegments.length; i++) {
+      const tA = i / this.rodSegments.length;
+      const tB = (i + 1) / this.rodSegments.length;
+      const sampleBezier = (t: number) => {
+        const omt = 1 - t;
+        return new THREE.Vector3(
+          omt * omt * p0.x + 2 * omt * t * p1.x + t * t * p2.x,
+          omt * omt * p0.y + 2 * omt * t * p1.y + t * t * p2.y,
+          omt * omt * p0.z + 2 * omt * t * p1.z + t * t * p2.z
+        );
+      };
+      const a = sampleBezier(tA);
+      const b = sampleBezier(tB);
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      const dir = b.clone().sub(a);
+      const len = dir.length();
+      const seg = this.rodSegments[i];
+      seg.position.copy(mid);
+      seg.scale.set(1, len / 0.32, 1);
+      seg.quaternion.setFromUnitVectors(upVec, dir.normalize());
+    }
+
+    this.anglerPivot.updateMatrixWorld(true);
+    this.rodTipWorld.copy(p2);
+    this.anglerPivot.localToWorld(this.rodTipWorld);
+  }
+
+  private updateFishingLinePoints(targetWorld: THREE.Vector3, sag: number, whipWave: number): void {
+    const lineAttr = this.fishingLineMesh.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < 32; i++) {
+      const t = i / 31;
+      let lx = THREE.MathUtils.lerp(this.rodTipWorld.x, targetWorld.x, t);
+      let lz = THREE.MathUtils.lerp(this.rodTipWorld.z, targetWorld.z, t);
+      let ly =
+        THREE.MathUtils.lerp(this.rodTipWorld.y, targetWorld.y + 0.14, t) -
+        Math.sin(t * Math.PI) * sag;
+
+      if (whipWave > 0.001) {
+        const sWave =
+          Math.sin(t * Math.PI * 2.0 - this.castWhipProgress * 8.0) *
+          whipWave *
+          Math.sin(t * Math.PI);
+        ly += sWave;
+        lx += sWave * 0.35;
+      }
+      lineAttr.setXYZ(i, lx, ly, lz);
+    }
+    lineAttr.needsUpdate = true;
+  }
+}
