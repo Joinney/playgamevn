@@ -537,17 +537,21 @@ export class FishingController {
 
     // Kelvin V-wake + frothy stern wake plumes synchronized with surge velocity!
     const speedMag = Math.abs(this.forwardVelocity);
-    if (speedMag > 0.35) {
+    const turnMag = Math.abs(this.turnVelocity);
+    if (speedMag > 0.14 || turnMag > 0.25) {
       const bowX = boat.position.x + dirX * 1.45;
       const bowZ = boat.position.z + dirZ * 1.45;
-      this.waveSim.addWorldImpulse(bowX, bowZ, 0.78, -0.075 * Math.min(2.5, speedMag));
+      const wakeDrive = Math.max(speedMag, turnMag * 0.65);
+      this.waveSim.addWorldImpulse(bowX, bowZ, 0.82, -0.085 * Math.min(2.5, wakeDrive));
 
       this.sternWakeTimer -= dt;
       if (this.sternWakeTimer <= 0) {
         this.sternWakeTimer = 0.2;
         const stern = this.skiff.getSternWorldPos();
-        this.vfx.spawnWakePlume(stern.x, stern.z, boat.rotation.y, Math.min(0.65, 0.25 + speedMag * 0.12));
-        this.waveSim.addWorldImpulse(stern.x, stern.z, 0.85, 0.085 * Math.min(2.2, speedMag));
+        if (speedMag > 0.35) {
+          this.vfx.spawnWakePlume(stern.x, stern.z, boat.rotation.y, Math.min(0.65, 0.25 + speedMag * 0.12));
+        }
+        this.waveSim.addWorldImpulse(stern.x, stern.z, 0.88, 0.09 * Math.min(2.2, wakeDrive));
         if (speedMag > 1.8 && Math.random() < 0.55) {
           this.vfx.spawnDashedRing(stern.x, stern.z, 0.32, 1.65, 1.45, 0.55, 14);
         }

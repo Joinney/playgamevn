@@ -6,13 +6,13 @@ import {
   applyUnderwaterCaustics,
   createPainterlyRockTexture,
   createRoofShingleTexture,
-  createWatercolorLilyPadTexture,
   createWillowFrondTexture,
   createWoodPlankTexture,
   fbm3D
 } from './ProceduralArt';
 import { WaterVFX } from './WaterVFX';
 import { WAVE_DOMAIN_SIZE, WaveSimulation } from './WaveSimulation';
+import { WaterFloraUniforms, buildDynamicLotusAndLilyEcosystem } from './LotusAndLilyArt3D';
 
 interface ObstacleCircle {
   x: number;
@@ -144,6 +144,7 @@ export class CoveEnvironment {
   });
   private sunOffset = new THREE.Vector3();
   private waterUniforms: Record<string, THREE.IUniform>;
+  private floraUniforms: WaterFloraUniforms;
   private waterfallUniforms: Record<string, THREE.IUniform>;
   private waterfallSurfaceFXGroup = new THREE.Group();
   private wfSprayDrops: {
@@ -253,17 +254,6 @@ export class CoveEnvironment {
       uLightScale: { value: 1.0 }
     };
 
-    this.buildSeabedAndGreenShore();
-    this.buildShorelineFloraAndLogs();
-    this.buildBoathouseAndDock();
-    this.buildWeepingWillow();
-    this.buildNorthWaterfall();
-    this.buildEastPineIslet();
-    this.buildSouthwestFishingPier();
-    this.buildSoutheastCampsite();
-    this.buildSubmergedBouldersAndProps();
-    this.buildLilyPads();
-
     this.waterUniforms = {
       uTime: { value: 0 },
       uRefractionMap: { value: this.refractionRT.texture },
@@ -284,6 +274,25 @@ export class CoveEnvironment {
       uPierLanternPos: { value: new THREE.Vector3(-20.4, 1.9, 11.8) },
       uLanternStrength: { value: initP.lanternStrength }
     };
+
+    this.floraUniforms = {
+      uTime: this.waterUniforms.uTime as THREE.IUniform<number>,
+      uWaveSimMap: this.waterUniforms.uWaveSimMap as THREE.IUniform<THREE.Texture | null>,
+      uWaveDomainSize: this.waterUniforms.uWaveDomainSize as THREE.IUniform<number>,
+      uFloraBoatPos: { value: new THREE.Vector3(0, 0, 0) }
+    };
+
+    this.buildSeabedAndGreenShore();
+    this.buildShorelineFloraAndLogs();
+    this.buildBoathouseAndDock();
+    this.buildWeepingWillow();
+    this.buildNorthWaterfall();
+    this.buildEastPineIslet();
+    this.buildSouthwestFishingPier();
+    this.buildSoutheastCampsite();
+    this.buildSubmergedBouldersAndProps();
+    this.buildLilyPads();
+
     this.waterMesh = this.createWaterMesh();
     this.group.add(this.waterMesh);
 
@@ -2298,105 +2307,11 @@ export class CoveEnvironment {
   }
 
   private buildLilyPads(): void {
-    const padMats = [-5, 0, 6].map((shift) => {
-      const tex = createWatercolorLilyPadTexture(shift);
-      return new THREE.MeshStandardMaterial({
-        map: tex,
-        transparent: true,
-        alphaTest: 0.15,
-        roughness: 0.72,
-        side: THREE.DoubleSide
-      });
-    });
-
-    const petalOuterMat = new THREE.MeshStandardMaterial({ color: 0xf4b6c9, roughness: 0.55 });
-    const petalInnerMat = new THREE.MeshStandardMaterial({ color: 0xfbe1ea, roughness: 0.5 });
-    const stamenMat = new THREE.MeshStandardMaterial({ color: 0xf7d86a, roughness: 0.65 });
-
-    const basePadGeo = new THREE.PlaneGeometry(2, 2, 8, 8);
-    basePadGeo.rotateX(-Math.PI / 2);
-    const pPos = basePadGeo.attributes.position;
-    for (let i = 0; i < pPos.count; i++) {
-      const r = Math.hypot(pPos.getX(i), pPos.getZ(i));
-      pPos.setY(i, Math.pow(Math.min(1, r), 2.4) * 0.038);
-    }
-    basePadGeo.computeVertexNormals();
-
-    const clusters: { cx: number; cz: number; count: number; spread: number }[] = [
-      { cx: -6.8, cz: -2.2, count: 14, spread: 3.9 },
-      { cx: -10.5, cz: 6.8, count: 13, spread: 4.0 },
-      { cx: 6.4, cz: -6.8, count: 15, spread: 4.3 },
-      { cx: 13.8, cz: -8.6, count: 14, spread: 4.0 },
-      { cx: -17.8, cz: 10.4, count: 18, spread: 4.8 },
-      { cx: -21.5, cz: 1.5, count: 12, spread: 3.8 },
-      { cx: 18.2, cz: 8.6, count: 13, spread: 4.0 },
-      { cx: -3.5, cz: -14.8, count: 12, spread: 3.8 },
-      { cx: 2.8, cz: 19.5, count: 11, spread: 3.6 }
-    ];
-
-    // Pre-collect valid lily pad & lotus matrices -> 422 draw calls collapsed into 4 InstancedMeshes!
-    const padTransforms: THREE.Matrix4[][] = [[], [], []];
-    const lotusRoot = new THREE.Group();
-    this.aboveWaterGroup.add(lotusRoot);
-    const dummy = new THREE.Object3D();
-
-    let idx = 0;
-    clusters.forEach((cl) => {
-      for (let i = 0; i < cl.count; i++) {
-        idx++;
-        const ang = i * 2.39996;
-        const dist = Math.sqrt((i + 0.45) / cl.count) * cl.spread;
-        const px = cl.cx + Math.cos(ang) * dist;
-        const pz = cl.cz + Math.sin(ang) * dist;
-        if (this.getBedHeight(px, pz) > -0.35) continue;
-
-        const py = 0.032 + (idx % 4) * 0.003;
-        const radius = 0.54 + (idx % 5) * 0.11;
-        dummy.position.set(px, py, pz);
-        dummy.rotation.set(0, (idx * 1.93) % (Math.PI * 2), 0);
-        dummy.scale.set(radius, 1, radius);
-        dummy.updateMatrix();
-        padTransforms[idx % 3].push(dummy.matrix.clone());
-
-        if (idx % 6 === 0) {
-          const lotus = new THREE.Group();
-          lotus.position.set(px, py + 0.03, pz);
-          for (let p = 0; p < 8; p++) {
-            const pa = (p / 8) * Math.PI * 2;
-            const petal = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), petalOuterMat);
-            petal.scale.set(0.55, 0.28, 1.25);
-            petal.position.set(Math.sin(pa) * 0.13, 0.05, Math.cos(pa) * 0.13);
-            petal.rotation.y = pa;
-            petal.rotation.x = -0.38;
-            lotus.add(petal);
-          }
-          for (let p = 0; p < 6; p++) {
-            const pa = (p / 6) * Math.PI * 2 + 0.25;
-            const petal = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 6), petalInnerMat);
-            petal.scale.set(0.52, 0.35, 1.1);
-            petal.position.set(Math.sin(pa) * 0.075, 0.09, Math.cos(pa) * 0.075);
-            petal.rotation.y = pa;
-            petal.rotation.x = -0.68;
-            lotus.add(petal);
-          }
-          const bud = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), stamenMat);
-          bud.position.y = 0.1;
-          lotus.add(bud);
-          lotusRoot.add(lotus);
-        }
-      }
-    });
-
-    this.batchStaticMeshes(lotusRoot);
-
-    padTransforms.forEach((mats, mIdx) => {
-      if (mats.length === 0) return;
-      const inst = new THREE.InstancedMesh(basePadGeo, padMats[mIdx], mats.length);
-      inst.receiveShadow = true;
-      mats.forEach((m, i) => inst.setMatrixAt(i, m));
-      inst.instanceMatrix.needsUpdate = true;
-      this.aboveWaterGroup.add(inst);
-    });
+    buildDynamicLotusAndLilyEcosystem(
+      this.aboveWaterGroup,
+      (x, z) => this.getBedHeight(x, z),
+      this.floraUniforms
+    );
   }
 
   /**
@@ -2680,12 +2595,18 @@ export class CoveEnvironment {
     return g;
   }
 
-  public update(dt: number, elapsed: number, boatLanternWorldPos: THREE.Vector3): void {
+  public update(
+    dt: number,
+    elapsed: number,
+    boatLanternWorldPos: THREE.Vector3,
+    boatWorldPos?: THREE.Vector3
+  ): void {
     this.waterUniforms.uTime.value = elapsed;
     this.waterfallUniforms.uTime.value = elapsed;
     this.underwaterUniforms.uTime.value = elapsed;
     (this.waterUniforms.uBoatLanternPos.value as THREE.Vector3).copy(boatLanternWorldPos);
     this.underwaterUniforms.uBoatLightPos.value.copy(boatLanternWorldPos);
+    this.floraUniforms.uFloraBoatPos.value.copy(boatWorldPos ?? boatLanternWorldPos);
 
     this.waterfallWaveTimer -= dt;
     if (this.waterfallWaveTimer <= 0) {
