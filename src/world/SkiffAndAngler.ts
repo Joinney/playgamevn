@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { SKIFF_COLORWAYS } from '../data/catalog';
 import { FishingPhase, LureId, SkiffColorwayId, SpeciesDef } from '../types';
 import { DetailedFishRig, animateDetailedFishRig, createDetailedFishRig } from './FishArt3D';
-import { createWoodPlankTexture, createWovenStrawTexture } from './ProceduralArt';
+import { DetailedAnglerRig, createDetailedAnglerRig } from './AnglerArt3D';
+import { createWoodPlankTexture } from './ProceduralArt';
 
 export class SkiffAndAngler {
   public readonly boatGroup = new THREE.Group();
@@ -24,12 +25,10 @@ export class SkiffAndAngler {
   private rightGripNode = new THREE.Object3D();
   private restingRodMesh = new THREE.Group();
 
+  private anglerRig!: DetailedAnglerRig;
   private anglerPivot = new THREE.Group();
-  private headGroup = new THREE.Group();
-  private leftShoulder = new THREE.Group();
-  private rightShoulder = new THREE.Group();
-  private leftForearm = new THREE.Group();
-  private rightForearm = new THREE.Group();
+  private blinkTimer = 3.1;
+  private blinkProgress = 0;
 
   private rodGroup = new THREE.Group();
   private rodSegments: THREE.Mesh[] = [];
@@ -464,12 +463,12 @@ export class SkiffAndAngler {
       shaft.castShadow = true;
       pivot.add(shaft);
 
-      const handleGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.24, 8), gripMat);
+      const handleGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.030, 0.24, 8), gripMat);
       handleGrip.rotation.z = side * (Math.PI / 2);
-      handleGrip.position.x = -side * 0.56;
+      handleGrip.position.x = -side * 0.52;
       pivot.add(handleGrip);
 
-      gripNode.position.set(-side * 0.56, 0, 0);
+      gripNode.position.set(-side * 0.52, 0, 0);
       pivot.add(gripNode);
 
       const bladeWood = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.032, 0.17), shaftMat);
@@ -494,127 +493,26 @@ export class SkiffAndAngler {
   }
 
   private buildAngler(): void {
-    const overallsMat = new THREE.MeshStandardMaterial({ color: 0x264b7a, roughness: 0.78 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf6f2e8, roughness: 0.78 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2ccb2, roughness: 0.72 });
-    const strawTex = createWovenStrawTexture();
-    const strawMat = new THREE.MeshStandardMaterial({ map: strawTex, roughness: 0.82 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x3d2e24, roughness: 0.88 });
-
-    const legsGroup = new THREE.Group();
-    legsGroup.position.set(0, 0.46, -0.08);
-    this.boatGroup.add(legsGroup);
-
-    [-0.14, 0.14].forEach((lx) => {
-      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.092, 0.26, 6, 10), overallsMat);
-      thigh.rotation.x = Math.PI / 2;
-      thigh.position.set(lx, 0.04, 0.18);
-      legsGroup.add(thigh);
-
-      const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.24, 6, 10), overallsMat);
-      shin.position.set(lx, -0.12, 0.34);
-      legsGroup.add(shin);
-
-      const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.12, 4, 8), bootMat);
-      boot.rotation.x = Math.PI / 2;
-      boot.position.set(lx, -0.24, 0.39);
-      legsGroup.add(boot);
-    });
-
-    this.anglerPivot.position.set(0, 0.5, -0.1);
-    this.boatGroup.add(this.anglerPivot);
-
-    const shirtTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.28, 8, 12), shirtMat);
-    shirtTorso.position.y = 0.31;
-    shirtTorso.castShadow = true;
-    this.anglerPivot.add(shirtTorso);
-
-    const bibLower = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.228, 0.3, 12), overallsMat);
-    bibLower.position.y = 0.18;
-    this.anglerPivot.add(bibLower);
-
-    [-0.1, 0.1].forEach((sx) => {
-      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.43), overallsMat);
-      strap.position.set(sx, 0.36, 0);
-      this.anglerPivot.add(strap);
-    });
-
-    const buildArmRig = (side: -1 | 1, shoulder: THREE.Group, forearm: THREE.Group) => {
-      shoulder.position.set(side * 0.24, 0.45, 0.02);
-      this.anglerPivot.add(shoulder);
-
-      const upperMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.19, 6, 10), shirtMat);
-      upperMesh.rotation.x = Math.PI / 2;
-      upperMesh.position.z = 0.12;
-      shoulder.add(upperMesh);
-
-      forearm.position.set(0, 0, 0.25);
-      shoulder.add(forearm);
-
-      const lowerMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.19, 6, 10), skinMat);
-      lowerMesh.rotation.x = Math.PI / 2;
-      lowerMesh.position.z = 0.12;
-      forearm.add(lowerMesh);
-
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), skinMat);
-      hand.position.set(0, 0, 0.25);
-      forearm.add(hand);
-    };
-    buildArmRig(-1, this.leftShoulder, this.leftForearm);
-    buildArmRig(1, this.rightShoulder, this.rightForearm);
-
-    this.headGroup.position.set(0, 0.65, 0);
-    this.anglerPivot.add(this.headGroup);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 14), skinMat);
-    this.headGroup.add(head);
-
-    const hatGroup = new THREE.Group();
-    hatGroup.position.set(0, 0.11, -0.01);
-    hatGroup.rotation.x = -0.08;
-
-    const brimGeo = new THREE.CylinderGeometry(0.58, 0.6, 0.032, 28, 1);
-    const bp = brimGeo.attributes.position;
-    for (let i = 0; i < bp.count; i++) {
-      const r = Math.hypot(bp.getX(i), bp.getZ(i));
-      bp.setY(i, bp.getY(i) - Math.pow(r / 0.6, 2.2) * 0.045);
-    }
-    brimGeo.computeVertexNormals();
-    const brim = new THREE.Mesh(brimGeo, strawMat);
-    brim.castShadow = true;
-    hatGroup.add(brim);
-
-    const crown = new THREE.Mesh(
-      new THREE.SphereGeometry(0.265, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      strawMat
-    );
-    crown.scale.set(1, 0.78, 1.06);
-    crown.position.y = 0.01;
-    crown.castShadow = true;
-    hatGroup.add(crown);
-
-    const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.268, 0.276, 0.048, 20), this.ribbonMat);
-    ribbon.position.y = 0.032;
-    hatGroup.add(ribbon);
-
-    this.headGroup.add(hatGroup);
+    this.anglerRig = createDetailedAnglerRig(this.ribbonMat);
+    this.anglerPivot = this.anglerRig.chestGroup;
+    this.boatGroup.add(this.anglerRig.root);
   }
 
   private solveArmIK(
     shoulder: THREE.Group,
     forearm: THREE.Group,
-    targetInAnglerSpace: THREE.Vector3,
+    targetInChestSpace: THREE.Vector3,
     elbowOutSide: number
   ): void {
-    const L1 = 0.25;
-    const L2 = 0.25;
-    const delta = targetInAnglerSpace.clone().sub(shoulder.position);
-    const dist = THREE.MathUtils.clamp(delta.length(), 0.12, L1 + L2 - 0.005);
+    const L1 = this.anglerRig.upperArmLen;
+    const L2 = this.anglerRig.forearmLen + 0.014; // Palm/finger grip center offset
+    const delta = targetInChestSpace.clone().sub(shoulder.position);
+    const dist = THREE.MathUtils.clamp(delta.length(), 0.12, L1 + L2 - 0.004);
 
     const m = new THREE.Matrix4().lookAt(
-      targetInAnglerSpace,
+      targetInChestSpace,
       shoulder.position,
-      new THREE.Vector3(elbowOutSide * 0.42, 1, 0).normalize()
+      new THREE.Vector3(elbowOutSide * 0.52, 1, -0.15).normalize()
     );
     shoulder.quaternion.setFromRotationMatrix(m);
 
@@ -835,7 +733,7 @@ export class SkiffAndAngler {
   }
 
   public getChestHoldWorldPos(): THREE.Vector3 {
-    return this.anglerPivot.localToWorld(new THREE.Vector3(0, 0.48, 0.44));
+    return this.anglerPivot.localToWorld(new THREE.Vector3(0, 0.28, 0.44));
   }
 
   public getBowLanternWorldPos(): THREE.Vector3 {
@@ -921,8 +819,8 @@ export class SkiffAndAngler {
     // Sharpen catch bite & finish release so oars visibly dig deep into water during pull!
     const bladeDig = strokeCos < 0 ? -Math.pow(-strokeCos, 0.72) : Math.pow(strokeCos, 0.85);
 
-    const rowSweepL = strokeSin * 0.68 * this.oarActivity * this.leftOarEffort;
-    const rowSweepR = -strokeSin * 0.68 * this.oarActivity * this.rightOarEffort;
+    const rowSweepL = strokeSin * 0.58 * this.oarActivity * this.leftOarEffort;
+    const rowSweepR = -strokeSin * 0.58 * this.oarActivity * this.rightOarEffort;
     const rowDipL = 0.14 + bladeDig * 0.24 * this.oarActivity * this.leftOarEffort;
     const rowDipR = -0.14 - bladeDig * 0.24 * this.oarActivity * this.rightOarEffort;
 
@@ -936,42 +834,83 @@ export class SkiffAndAngler {
     this.rightOarPivot.rotation.y = THREE.MathUtils.lerp(rowSweepR, tuckSweepR, this.tuckBlend);
     this.rightOarPivot.rotation.z = THREE.MathUtils.lerp(rowDipR, tuckDipR, this.tuckBlend);
 
+    // Natural Human Eye Blinks & Facial Expressions!
+    const rig = this.anglerRig;
+    this.blinkTimer -= dt;
+    if (this.blinkTimer <= 0) {
+      this.blinkProgress += dt * 11.0;
+      if (this.blinkProgress >= Math.PI) {
+        this.blinkProgress = 0;
+        this.blinkTimer = 2.6 + Math.random() * 2.8;
+      }
+    }
+    const isCelebrating = fishingState === 'caught';
+    const isAlertBite = fishingState === 'bite';
+    const blinkAmt = this.blinkProgress > 0 ? Math.sin(this.blinkProgress) : 0;
+    const happySquint = isCelebrating ? 0.35 : 0;
+    const lidRot = THREE.MathUtils.lerp(-0.92, 0.06, Math.max(blinkAmt, happySquint));
+    rig.leftEyelid.rotation.x = lidRot;
+    rig.rightEyelid.rotation.x = lidRot;
+
+    rig.leftBrow.position.y = isAlertBite ? 0.042 : isCelebrating ? 0.040 : 0.036;
+    rig.rightBrow.position.y = rig.leftBrow.position.y;
+    rig.leftBrow.rotation.z = fishingState === 'reeling' ? -0.12 : 0;
+    rig.rightBrow.rotation.z = fishingState === 'reeling' ? 0.12 : 0;
+    rig.smileOpenMesh.visible = isCelebrating;
+    rig.mouthGroup.scale.set(isCelebrating ? 1.18 : 1.0, isCelebrating ? 1.25 : 1.0, 1.0);
+
+    const setMultiSpinePose = (totalYaw: number, totalPitch: number, lerpSpeed: number) => {
+      const rate = Math.min(1, dt * lerpSpeed);
+      const pelvisYaw = THREE.MathUtils.clamp(totalYaw * 0.28, -0.52, 0.52);
+      const remYaw = totalYaw - pelvisYaw;
+      rig.pelvisGroup.rotation.y += (pelvisYaw - rig.pelvisGroup.rotation.y) * rate;
+      rig.lumbarSpine.rotation.y += (remYaw * 0.52 - rig.lumbarSpine.rotation.y) * rate;
+      rig.chestGroup.rotation.y += (remYaw * 0.48 - rig.chestGroup.rotation.y) * rate;
+
+      const breath = Math.sin(elapsed * 2.15) * 0.014;
+      rig.lumbarSpine.rotation.x += (totalPitch * 0.56 - rig.lumbarSpine.rotation.x) * rate;
+      rig.chestGroup.rotation.x += (totalPitch * 0.44 + breath - rig.chestGroup.rotation.x) * rate;
+    };
+
     // 3. Mighty Overhead Catch Yank & Mid-Air Wriggling Fish (`leaping`)!
     if (fishingState === 'leaping' && leapWorldPos) {
       this.fishingLineMesh.visible = leapProgress < 0.45;
       this.bobberGroup.visible = false;
       this.gaugeGroup.visible = false;
 
-      // First half of leap (0..0.45): angler is thrown WAY BACK (-0.46 rad) yanking the rod HIGH OVERHEAD!
-      // Second half (0.45..1.0): drops rod & reaches both arms forward/up to catch the incoming fish!
       if (leapProgress < 0.45) {
         this.rodGroup.visible = true;
         const yankT = leapProgress / 0.45;
-        const yankLean = -0.46 * Math.sin(yankT * Math.PI * 0.85);
-        this.anglerPivot.rotation.x += (yankLean - this.anglerPivot.rotation.x) * Math.min(1, dt * 18);
-        this.headGroup.rotation.x = -0.22;
+        const yankLean = -0.44 * Math.sin(yankT * Math.PI * 0.85);
+        setMultiSpinePose(rig.pelvisGroup.rotation.y, yankLean, 18);
+        rig.neckGroup.rotation.x = -0.10;
+        rig.headGroup.rotation.x = -0.14;
+        rig.headGroup.rotation.y = 0;
 
-        const highGripL = new THREE.Vector3(-0.08, 0.56, 0.18);
-        const highGripR = new THREE.Vector3(0.08, 0.64, 0.24);
-        this.solveArmIK(this.leftShoulder, this.leftForearm, highGripL, -1);
-        this.solveArmIK(this.rightShoulder, this.rightForearm, highGripR, 1);
+        const highGripL = new THREE.Vector3(-0.08, 0.36, 0.18);
+        const highGripR = new THREE.Vector3(0.08, 0.42, 0.24);
+        this.solveArmIK(rig.leftShoulder, rig.leftForearm, highGripL, -1);
+        this.solveArmIK(rig.rightShoulder, rig.rightForearm, highGripR, 1);
+        rig.leftWrist.rotation.set(0, 0, -1.0);
+        rig.rightWrist.rotation.set(0, 0, 1.0);
 
-        // Sweep bent rod skyward during the overhead heave!
         this.updateRodMeshSegments(0.55 * (1 - yankT), 0.72 * Math.sin(yankT * Math.PI * 0.8), 0);
         if (this.fishingLineMesh.visible) {
           this.updateFishingLinePoints(leapWorldPos, 0.02, 0);
         }
       } else {
         this.rodGroup.visible = false;
-        this.anglerPivot.rotation.y += (0 - this.anglerPivot.rotation.y) * Math.min(1, dt * 12);
-        this.anglerPivot.rotation.x += (0.12 - this.anglerPivot.rotation.x) * Math.min(1, dt * 12);
-        this.headGroup.rotation.x = -0.12;
+        setMultiSpinePose(0, 0.12, 12);
+        rig.neckGroup.rotation.x = -0.05;
+        rig.headGroup.rotation.x = -0.08;
+        rig.headGroup.rotation.y = 0;
 
-        this.solveArmIK(this.leftShoulder, this.leftForearm, new THREE.Vector3(-0.2, 0.52, 0.44), -1);
-        this.solveArmIK(this.rightShoulder, this.rightForearm, new THREE.Vector3(0.2, 0.52, 0.44), 1);
+        this.solveArmIK(rig.leftShoulder, rig.leftForearm, new THREE.Vector3(-0.19, 0.31, 0.42), -1);
+        this.solveArmIK(rig.rightShoulder, rig.rightForearm, new THREE.Vector3(0.19, 0.31, 0.42), 1);
+        rig.leftWrist.rotation.set(-0.2, 0, -1.2);
+        rig.rightWrist.rotation.set(-0.2, 0, 1.2);
       }
 
-      // Wriggle the sculpted 4-bone fish realistically in mid-air as it arcs into the boat!
       this.catchFishWorld.visible = true;
       this.catchFishWorld.position.copy(leapWorldPos);
       if (this.activeCatchRig) {
@@ -993,20 +932,23 @@ export class SkiffAndAngler {
       this.gaugeGroup.visible = false;
 
       this.catchImpactRecoil *= Math.exp(-dt * 5.5);
-      // Dip knees/torso forward (+0.24 rad) absorbing the heavy fish's landing weight, then lean back (-0.14 rad) hoisting it!
-      const targetPitch = this.catchImpactRecoil * 0.36 - 0.14 * (1 - this.catchImpactRecoil);
-      this.anglerPivot.rotation.y += (0 - this.anglerPivot.rotation.y) * Math.min(1, dt * 10);
-      this.anglerPivot.rotation.x += (targetPitch - this.anglerPivot.rotation.x) * Math.min(1, dt * 12);
-      this.headGroup.rotation.x = -0.08;
+      const targetPitch = this.catchImpactRecoil * 0.34 - 0.14 * (1 - this.catchImpactRecoil);
+      setMultiSpinePose(0, targetPitch, 12);
+      rig.neckGroup.rotation.set(-0.04, 0, 0);
+      rig.headGroup.rotation.set(-0.06, Math.sin(elapsed * 2.4) * 0.06, 0);
+      rig.leftKnee.rotation.x = 1.24 + this.catchImpactRecoil * 0.12;
+      rig.rightKnee.rotation.x = 1.24 + this.catchImpactRecoil * 0.12;
 
-      const hoistLift = (1 - this.catchImpactRecoil) * 0.14 - this.catchImpactRecoil * 0.1;
-      const bob = Math.sin(elapsed * 5.0) * 0.025;
-      const handY = 0.36 + hoistLift + bob;
+      const hoistLift = (1 - this.catchImpactRecoil) * 0.12 - this.catchImpactRecoil * 0.09;
+      const bob = Math.sin(elapsed * 5.0) * 0.022;
+      const handY = 0.17 + hoistLift + bob;
 
-      this.solveArmIK(this.leftShoulder, this.leftForearm, new THREE.Vector3(-0.23, handY - 0.03, 0.40), -1);
-      this.solveArmIK(this.rightShoulder, this.rightForearm, new THREE.Vector3(0.23, handY - 0.03, 0.40), 1);
+      this.solveArmIK(rig.leftShoulder, rig.leftForearm, new THREE.Vector3(-0.21, handY - 0.02, 0.39), -1);
+      this.solveArmIK(rig.rightShoulder, rig.rightForearm, new THREE.Vector3(0.21, handY - 0.02, 0.39), 1);
+      rig.leftWrist.rotation.set(-0.25, 0, -1.25);
+      rig.rightWrist.rotation.set(-0.25, 0, 1.25);
 
-      const holdPos = this.anglerPivot.localToWorld(new THREE.Vector3(0, handY + 0.05, 0.49));
+      const holdPos = this.anglerPivot.localToWorld(new THREE.Vector3(0, handY + 0.05, 0.46));
       this.catchFishWorld.visible = true;
       this.catchFishWorld.position.copy(holdPos);
       if (this.activeCatchRig) {
@@ -1022,44 +964,58 @@ export class SkiffAndAngler {
 
     this.catchFishWorld.visible = false;
 
-    // 5. Biomechanical Heavy Rowing (`idle`): Full 42° Body Swing + Shoulder Twist + Locked Hand IK!
+    // 5. Biomechanical Forward-Facing Fisherman Rowing (`idle`):
+    // Synchronized Multi-Joint Spine + Leg-Drive Knee Flexion + 5-Finger Hand IK Locked to Oars!
     if (fishingState === 'idle') {
       this.rodGroup.visible = false;
       this.fishingLineMesh.visible = false;
       this.bobberGroup.visible = false;
       this.gaugeGroup.visible = false;
 
-      // Full-body rowing exertion:
-      // Reach (+strokeSin > 0): stretch chest & shoulders far forward (+0.38 rad)!
-      // Heave (-strokeSin / power pull): throw torso & back weight far aft (-0.36 rad)!
-      const powerDriveLean =
-        strokeSin > 0
-          ? Math.pow(strokeSin, 0.85) * 0.38
-          : -Math.pow(-strokeSin, 0.78) * 0.36;
-      const targetTorsoPitch = powerDriveLean * this.oarActivity;
-      const targetTorsoYaw = this.rowTorsoTwist * strokeSin * 0.26 * this.oarActivity;
+      // Match torso push/pull phase directly with inboard oar handle travel (-strokeSin):
+      // strokeSin > 0 (handles drawn in near waist) -> lean slightly aft (-0.22 rad)
+      // strokeSin < 0 (handles pushed forward toward bow) -> lean athletically forward (+0.32 rad)
+      const handleForwardFactor = -strokeSin;
+      const rowLean =
+        handleForwardFactor > 0
+          ? Math.pow(handleForwardFactor, 0.85) * 0.32
+          : -Math.pow(-handleForwardFactor, 0.82) * 0.22;
+      const targetTorsoPitch = 0.05 + rowLean * this.oarActivity;
+      const targetTorsoYaw = -this.rowTorsoTwist * strokeSin * 0.22 * this.oarActivity;
 
-      this.anglerPivot.rotation.y += (targetTorsoYaw - this.anglerPivot.rotation.y) * Math.min(1, dt * 10);
-      this.anglerPivot.rotation.x += (targetTorsoPitch - this.anglerPivot.rotation.x) * Math.min(1, dt * 11);
-      // Subtle vertical leg-drive rise on power pull!
-      this.anglerPivot.position.y = 0.5 + Math.max(0, -strokeCos) * 0.038 * this.oarActivity;
-      this.headGroup.rotation.x = -this.anglerPivot.rotation.x * 0.38;
+      setMultiSpinePose(targetTorsoYaw, targetTorsoPitch, 11);
+
+      // Subtle seated leg-drive knee & hip flexion synced with rowing effort!
+      const legDrive = handleForwardFactor * 0.11 * this.oarActivity;
+      rig.leftHip.rotation.x = -0.10 - legDrive * 0.45;
+      rig.rightHip.rotation.x = -0.10 - legDrive * 0.45;
+      rig.leftKnee.rotation.x = 1.24 - legDrive;
+      rig.rightKnee.rotation.x = 1.24 - legDrive;
+      rig.root.position.y = 0.44 + Math.max(0, -strokeCos) * 0.022 * this.oarActivity;
+
+      // Stabilize neck & gaze naturally ahead (plus subtle scenic look-around when resting!)
+      const activeTotalPitch = rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
+      const idleLookYaw = (1 - this.oarActivity) * Math.sin(elapsed * 0.65) * 0.14 - this.rowTorsoTwist * 0.16 * this.oarActivity;
+      rig.neckGroup.rotation.set(-activeTotalPitch * 0.22, idleLookYaw * 0.4, 0);
+      rig.headGroup.rotation.set(-activeTotalPitch * 0.26, idleLookYaw * 0.6, Math.sin(elapsed * 0.9) * 0.025 * (1 - this.oarActivity));
 
       this.boatGroup.updateMatrixWorld(true);
       const leftGripWorld = this.leftGripNode.getWorldPosition(new THREE.Vector3());
       const rightGripWorld = this.rightGripNode.getWorldPosition(new THREE.Vector3());
-      const leftGripLocal = this.anglerPivot.worldToLocal(leftGripWorld);
-      const rightGripLocal = this.anglerPivot.worldToLocal(rightGripWorld);
+      const leftGripLocal = rig.chestGroup.worldToLocal(leftGripWorld);
+      const rightGripLocal = rig.chestGroup.worldToLocal(rightGripWorld);
 
-      this.solveArmIK(this.leftShoulder, this.leftForearm, leftGripLocal, -1);
-      this.solveArmIK(this.rightShoulder, this.rightForearm, rightGripLocal, 1);
+      this.solveArmIK(rig.leftShoulder, rig.leftForearm, leftGripLocal, -1);
+      this.solveArmIK(rig.rightShoulder, rig.rightForearm, rightGripLocal, 1);
+      rig.leftWrist.rotation.set(0.22, 0, -0.18);
+      rig.rightWrist.rotation.set(0.22, 0, 0.18);
       return;
     }
 
-    this.anglerPivot.position.y = 0.5;
+    rig.root.position.y = 0.44;
 
     // 6. Active Fishing (`casting`, `waiting`, `bite`, `reeling`):
-    // Full-Body Whip Cast + Visceral "Pump-and-Crank" Reeling Fight!
+    // Full-Body Kinetic-Chain Twist (Pelvis + Lumbar + Chest + Neck) + Pump-and-Crank Fight!
     const localTarget = this.boatGroup.worldToLocal(bobberWorldPos.clone());
     const targetYaw = Math.atan2(localTarget.x, localTarget.z);
     let castTwist = 0;
@@ -1067,7 +1023,6 @@ export class SkiffAndAngler {
     let castBodyPitch = 0;
 
     if (fishingState === 'casting') {
-      // 0..0.30: Coil torso & rod far back! 0.30..1.0: Explosive forward body whip!
       if (this.castWhipProgress < 0.3) {
         const w = this.castWhipProgress / 0.3;
         const ease = Math.sin(w * Math.PI * 0.5);
@@ -1082,61 +1037,71 @@ export class SkiffAndAngler {
       }
     }
 
-    // Pump-and-Crank Reeling Biomechanics!
     let pumpHeave = 0;
     if (fishingState === 'reeling') {
-      // Rhythmic pumping: pull back hard lifting rod, then dip slightly while cranking reel!
-      pumpHeave = Math.sin(this.reelPumpPhase) * 0.5 + 0.5; // 0..1
+      pumpHeave = Math.sin(this.reelPumpPhase) * 0.5 + 0.5;
     }
 
     const desiredYaw = targetYaw + castTwist;
-    let diff = desiredYaw - this.anglerPivot.rotation.y;
+    let curTotalYaw = rig.pelvisGroup.rotation.y + rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
+    let diff = desiredYaw - curTotalYaw;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    this.anglerPivot.rotation.y += diff * Math.min(1, dt * 11);
+    curTotalYaw += diff * Math.min(1, dt * 11);
 
-    // During reeling: angler throws weight back (-0.18 .. -0.42 rad) pumping against the fish,
-    // while sudden fish surges yank him slightly forward (+0.16 * fishSurgeIntensity)!
-    let targetBodyPitch = 0.04;
+    let targetBodyPitch = 0.05;
     if (fishingState === 'casting') {
       targetBodyPitch = castBodyPitch;
     } else if (fishingState === 'bite') {
-      targetBodyPitch = 0.14; // Alert forward lean on bite!
+      targetBodyPitch = 0.15;
     } else if (fishingState === 'reeling') {
       targetBodyPitch = -(0.16 + pumpHeave * 0.26) * Math.max(0.5, rodBend) + this.fishSurgeIntensity * 0.18;
     }
-    this.anglerPivot.rotation.x += (targetBodyPitch - this.anglerPivot.rotation.x) * Math.min(1, dt * 10);
-    this.headGroup.rotation.x = -this.anglerPivot.rotation.x * 0.35 + 0.06;
 
-    // Hands: Left hand braces foregrip & pumps upward; Right hand cranks the reel handle in rapid circles during reeling!
-    const pumpLiftY = fishingState === 'reeling' ? pumpHeave * 0.14 - this.fishSurgeIntensity * 0.08 : 0;
-    const pumpPullZ = fishingState === 'reeling' ? -pumpHeave * 0.08 + this.fishSurgeIntensity * 0.07 : 0;
+    setMultiSpinePose(curTotalYaw, targetBodyPitch, 14);
+
+    // Brace legs dynamically against the boat floorboards when fighting a hooked fish!
+    const reelBrace = fishingState === 'reeling' ? pumpHeave * 0.10 : 0;
+    rig.leftHip.rotation.x = -0.10 + reelBrace * 0.4;
+    rig.rightHip.rotation.x = -0.10 + reelBrace * 0.4;
+    rig.leftKnee.rotation.x = 1.24 - reelBrace;
+    rig.rightKnee.rotation.x = 1.24 - reelBrace;
+
+    const activeSpinPitch = rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
+    const residualHeadYaw = THREE.MathUtils.clamp(diff * 0.35, -0.38, 0.38);
+    rig.neckGroup.rotation.set(-activeSpinPitch * 0.20 + 0.03, residualHeadYaw * 0.45, 0);
+    rig.headGroup.rotation.set(-activeSpinPitch * 0.22 + 0.04, residualHeadYaw * 0.55, 0);
+
+    // Hands in `chestGroup` space: Left hand braces foregrip; Right hand cranks spinning reel!
+    const pumpLiftY = fishingState === 'reeling' ? pumpHeave * 0.13 - this.fishSurgeIntensity * 0.07 : 0;
+    const pumpPullZ = fishingState === 'reeling' ? -pumpHeave * 0.07 + this.fishSurgeIntensity * 0.06 : 0;
 
     const leftForeGrip = new THREE.Vector3(
       -0.02,
-      0.40 + pumpLiftY - castSweepPitch * 0.14,
-      0.38 + pumpPullZ
+      0.20 + pumpLiftY - castSweepPitch * 0.13,
+      0.37 + pumpPullZ
     );
 
     let rightHandTarget: THREE.Vector3;
     if (fishingState === 'reeling') {
-      // Rapid circular reel cranking right next to the spinning reel!
-      const crankR = 0.068;
+      const crankR = 0.062;
       rightHandTarget = new THREE.Vector3(
-        0.10,
-        0.35 + pumpLiftY * 0.8 + Math.sin(this.reelCrankAngle) * crankR,
-        0.31 + pumpPullZ + Math.cos(this.reelCrankAngle) * crankR
+        0.09,
+        0.15 + pumpLiftY * 0.8 + Math.sin(this.reelCrankAngle) * crankR,
+        0.30 + pumpPullZ + Math.cos(this.reelCrankAngle) * crankR
       );
     } else {
       rightHandTarget = new THREE.Vector3(
-        0.05,
-        0.34 - castSweepPitch * 0.08,
+        0.04,
+        0.14 - castSweepPitch * 0.08,
         0.27
       );
     }
 
-    this.solveArmIK(this.leftShoulder, this.leftForearm, leftForeGrip, -1);
-    this.solveArmIK(this.rightShoulder, this.rightForearm, rightHandTarget, 1);
+    this.solveArmIK(rig.leftShoulder, rig.leftForearm, leftForeGrip, -1);
+    this.solveArmIK(rig.rightShoulder, rig.rightForearm, rightHandTarget, 1);
+    rig.leftWrist.rotation.set(0, 0, -1.05);
+    rig.rightWrist.rotation.set(0, 0, 1.05);
 
     // Render dynamically flexed, pumping & vibrating wooden rod
     this.rodGroup.visible = true;
@@ -1209,15 +1174,15 @@ export class SkiffAndAngler {
   }
 
   private updateRodMeshSegments(bend: number, liftPitch: number, quiver: number): void {
-    const p0 = new THREE.Vector3(0.02, 0.35 + Math.max(0, liftPitch) * 0.08, 0.28);
+    const p0 = new THREE.Vector3(0.02, 0.15 + Math.max(0, liftPitch) * 0.08, 0.27);
     const p1 = new THREE.Vector3(
       0.02,
-      1.36 - bend * 0.22 + liftPitch * 0.45,
+      1.16 - bend * 0.22 + liftPitch * 0.45,
       1.08 - liftPitch * 0.35
     );
     const p2 = new THREE.Vector3(
       0.02 + quiver,
-      2.12 - bend * 1.18 + quiver + liftPitch * 0.92,
+      1.92 - bend * 1.18 + quiver + liftPitch * 0.92,
       2.38 + bend * 0.38 - liftPitch * 0.65
     );
 

@@ -110,7 +110,7 @@ window.addEventListener('keyup', (e) => {
 // Smooth User Scroll/Pinch Zoom + Optional Right-Drag Camera Orbit + Dynamic Action Zoom!
 let targetUserZoom = 1.0;
 let currentUserZoom = 1.0;
-const MIN_ZOOM = 0.42; // Close-up macro view
+const MIN_ZOOM = 0.24; // Close-up portrait & macro wildlife inspection view
 const MAX_ZOOM = 2.55; // Grand panoramic view across the expanded multi-bay lake
 
 let targetOrbitYaw = 0.0;
@@ -163,7 +163,7 @@ window.addEventListener('pointermove', (e) => {
     lastOrbitX = e.clientX;
     lastOrbitY = e.clientY;
     targetOrbitYaw -= dx * 0.0065;
-    targetOrbitPitch = THREE.MathUtils.clamp(targetOrbitPitch + dy * 0.005, 0.42, 1.22);
+    targetOrbitPitch = THREE.MathUtils.clamp(targetOrbitPitch + dy * 0.005, 0.24, 1.22);
   }
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
