@@ -22,7 +22,11 @@ type FishArchetype =
   | 'tilapia'
   | 'snakehead'
   | 'knifefish'
-  | 'eelcat';
+  | 'eelcat'
+  | 'gourami'
+  | 'pomfret'
+  | 'sheatfish'
+  | 'spiny-eel';
 
 function getArchetype(id: string): FishArchetype {
   switch (id) {
@@ -34,6 +38,15 @@ function getArchetype(id: string): FishArchetype {
     case 'ca-dieu-hong':
     case 'ca-ro-dong':
       return 'tilapia';
+    case 'ca-tai-tuong':
+    case 'ca-sac-ran':
+      return 'gourami';
+    case 'ca-chim-trang':
+      return 'pomfret';
+    case 'ca-nheo-song':
+      return 'sheatfish';
+    case 'ca-chach-lau':
+      return 'spiny-eel';
     case 'ca-loc-dong':
       return 'snakehead';
     case 'ca-thac-lac':
@@ -43,6 +56,7 @@ function getArchetype(id: string): FishArchetype {
       return 'eelcat';
     case 'pebble-darter':
     case 'stone-ledge-loach':
+    case 'ca-bong-tuong':
       return 'darter';
     case 'spring-brook-trout':
     case 'plunge-copper-char':
@@ -52,10 +66,16 @@ function getArchetype(id: string): FishArchetype {
     case 'willow-tench':
     case 'ca-chep-song':
     case 'ca-tram-den':
+    case 'ca-tram-co':
+    case 'ca-troi-viet':
+    case 'ca-diec-dong':
+    case 'ca-linh-non':
     case 'ca-me-hoa':
       return 'koi';
     case 'velvet-catfish':
     case 'ca-basa':
+    case 'ca-hu-mekong':
+    case 'ca-chot-soc':
     case 'ca-lang-duoi-do':
       return 'catfish';
     case 'spun-glass-veilfin':
@@ -74,8 +94,12 @@ function hasBarbels(id: string): boolean {
     id === 'amber-koi' ||
     id === 'amber-lantern-koi' ||
     id === 'ca-chep-song' ||
+    id === 'ca-troi-viet' ||
     id === 'velvet-catfish' ||
     id === 'ca-basa' ||
+    id === 'ca-hu-mekong' ||
+    id === 'ca-chot-soc' ||
+    id === 'ca-nheo-song' ||
     id === 'ca-lang-duoi-do' ||
     id === 'ca-tre-vang' ||
     id === 'ca-ngat-song' ||
@@ -320,29 +344,146 @@ export function getDetailedFishBodyTexture(sp: SpeciesDef): THREE.CanvasTexture 
       ctx.ellipse(65 + ((m * 31) % 170), 30 + ((m * 23) % 88), 9, 6, m * 0.5, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (sp.id === 'ca-tai-tuong') {
+    // Giant Gourami (`Cá Tai Tượng`) warm rosy-cream throat/jaw flush + dusky bronze-charcoal flank shading
+    const jawGlow = ctx.createRadialGradient(36, H * 0.78, 6, 48, H * 0.76, 68);
+    jawGlow.addColorStop(0, 'rgba(244, 194, 174, 0.85)');
+    jawGlow.addColorStop(1, 'rgba(244, 194, 174, 0)');
+    ctx.fillStyle = jawGlow;
+    ctx.fillRect(0, H * 0.45, 120, H * 0.55);
+  } else if (sp.id === 'ca-chim-trang') {
+    // Red-Bellied Pacu / Pomfret (`Cá Chim Trắng Nước Ngọt`) gleaming silver flank + fiery crimson-orange chest & belly blaze!
+    const blaze = ctx.createRadialGradient(88, H * 0.92, 10, 102, H * 0.84, 96);
+    blaze.addColorStop(0.0, 'rgba(236, 52, 28, 0.95)');
+    blaze.addColorStop(0.55, 'rgba(242, 96, 42, 0.72)');
+    blaze.addColorStop(1.0, 'rgba(242, 96, 42, 0)');
+    ctx.fillStyle = blaze;
+    ctx.fillRect(18, H * 0.46, 190, H * 0.54);
+  } else if (sp.id === 'ca-sac-ran') {
+    // Snakeskin Gourami (`Cá Sặc Rằn`) turquoise-amber mosaic speckles + signature black caudal-peduncle ocellus!
+    for (let s = 0; s < 26; s++) {
+      const sx = 64 + ((s * 23) % 172);
+      const sy = 38 + ((s * 31) % 146);
+      ctx.fillStyle = s % 2 === 0 ? 'rgba(132, 214, 186, 0.34)' : 'rgba(228, 174, 88, 0.32)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(18, 26, 20, 0.92)';
+    ctx.beginPath();
+    ctx.arc(236, 126, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (sp.id === 'ca-troi-viet') {
+    // Vietnamese Mrigal Carp (`Cá Trôi Việt`) signature dark blue-black crescent mark right behind gill cover!
+    ctx.fillStyle = 'rgba(20, 34, 46, 0.88)';
+    ctx.beginPath();
+    ctx.ellipse(66, H * 0.48, 6.5, 22, 0.14, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (sp.id === 'ca-nheo-song') {
+    // Vietnamese River Sheatfish (`Cá Nheo Sông`) cloud-marbled olive-slate & cream camouflage blotches!
+    for (let m = 0; m < 22; m++) {
+      const mx = 52 + ((m * 29) % 192);
+      const my = 26 + ((m * 37) % 156);
+      ctx.fillStyle = m % 3 === 0 ? 'rgba(228, 226, 204, 0.34)' : 'rgba(32, 40, 28, 0.52)';
+      ctx.beginPath();
+      ctx.ellipse(mx, my, 15, 9, m * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (sp.id === 'ca-bong-tuong') {
+    // Marble Sleeper Goby (`Cá Bống Tượng`) bold dark chocolate-brown & warm sandy-ochre saddle blocks!
+    const blocks: [number, number, number, number][] = [
+      [74, 58, 20, 42],
+      [118, 64, 24, 48],
+      [166, 68, 22, 44],
+      [210, 82, 18, 36],
+      [96, 142, 18, 24],
+      [144, 146, 20, 26],
+      [190, 140, 16, 22]
+    ];
+    ctx.fillStyle = 'rgba(48, 32, 16, 0.76)';
+    blocks.forEach(([bx, by, rx, ry], idx) => {
+      ctx.beginPath();
+      ctx.ellipse(bx, by, rx, ry, (idx % 2 === 0 ? 1 : -1) * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (sp.id === 'ca-chach-lau') {
+    // Fire-Spotted Spiny Eel (`Cá Chạch Lấu`) glowing golden-ringed star spots & reticulated lace along dark olive-indigo back!
+    for (let s = 0; s < 24; s++) {
+      const sx = 58 + ((s * 19) % 188);
+      const sy = 28 + ((s * 29) % 116);
+      ctx.fillStyle = 'rgba(218, 156, 44, 0.55)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 5.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 226, 118, 0.94)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (sp.id === 'ca-linh-non') {
+    // Mekong Flood-Season Mud Carp (`Cá Linh Mùa Nước Nổi`) mirror-silver gleam + tiny dusky shoulder dot!
+    const chrome = ctx.createLinearGradient(0, H * 0.18, 0, H * 0.86);
+    chrome.addColorStop(0, 'rgba(92, 128, 148, 0.35)');
+    chrome.addColorStop(0.45, 'rgba(255, 255, 255, 0.52)');
+    chrome.addColorStop(1, 'rgba(245, 250, 255, 0.35)');
+    ctx.fillStyle = chrome;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(34, 52, 64, 0.72)';
+    ctx.beginPath();
+    ctx.arc(66, H * 0.45, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (sp.id === 'ca-chot-soc') {
+    // Striped Mystus Catfish (`Cá Chốt Sọc`) 3 crisp horizontal dark-bronze & pearlescent-gold longitudinal bands!
+    const bandYs = [H * 0.32, H * 0.50, H * 0.68];
+    bandYs.forEach((by, bi) => {
+      ctx.fillStyle = bi === 1 ? 'rgba(58, 46, 24, 0.82)' : 'rgba(72, 58, 32, 0.68)';
+      ctx.fillRect(54, by - 7, W - 60, 14);
+      ctx.fillStyle = 'rgba(255, 246, 214, 0.42)';
+      ctx.fillRect(54, by + 7, W - 60, 6);
+    });
+  } else if (sp.id === 'ca-hu-mekong') {
+    // Mekong Pangasius (`Cá Hú`) crisp contrast between deep indigo-violet dorsal sheen and snow-white belly!
+    const huBack = ctx.createLinearGradient(0, 0, 0, H * 0.58);
+    huBack.addColorStop(0, 'rgba(28, 38, 58, 0.78)');
+    huBack.addColorStop(0.75, 'rgba(58, 76, 102, 0.45)');
+    huBack.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = huBack;
+    ctx.fillRect(0, 0, W, H * 0.6);
   }
 
-  // 3. Overlapping Crescent Fish Scales across trunk (u > 0.22, skipped for scaleless catfish/loach)
-  if (arch !== 'catfish' && arch !== 'eelcat' && sp.id !== 'stone-ledge-loach') {
-    const isLargeScales = arch === 'koi' || arch === 'sovereign' || sp.id === 'ca-ro-dong';
+  // 3. Overlapping Crescent Fish Scales across trunk (u > 0.22, skipped for scaleless catfish/sheatfish/spiny-eel/loach)
+  if (
+    arch !== 'catfish' &&
+    arch !== 'eelcat' &&
+    arch !== 'sheatfish' &&
+    arch !== 'spiny-eel' &&
+    sp.id !== 'stone-ledge-loach'
+  ) {
+    const isLargeScales =
+      arch === 'koi' ||
+      arch === 'sovereign' ||
+      sp.id === 'ca-ro-dong' ||
+      sp.id === 'ca-tai-tuong';
     const cols = isLargeScales ? 16 : 24;
     const rows = isLargeScales ? 10 : 15;
     const startX = 56;
     const cellW = (W - startX - 8) / cols;
     const cellH = H / rows;
 
-    ctx.lineWidth = isLargeScales ? 1.55 : 1.05;
+    ctx.lineWidth = sp.id === 'ca-tram-co' || sp.id === 'ca-tai-tuong' ? 1.85 : isLargeScales ? 1.55 : 1.05;
     for (let col = 0; col < cols; col++) {
       for (let row = 0; row < rows; row++) {
         const cx = startX + col * cellW + (row % 2) * (cellW * 0.5);
         const cy = row * cellH + cellH * 0.5;
         const vNorm = cy / H; // 0 dorsal -> 1 belly
 
-        // Dark scale pocket shadow + iridescent rim glint
+        // Dark scale pocket shadow + iridescent rim glint (extra bold diamond rim for Grass Carp & Giant Gourami!)
         ctx.strokeStyle =
           sp.id === 'sanctuary-sovereign'
             ? `rgba(255, 244, 182, ${(0.45 - vNorm * 0.2).toFixed(2)})`
-            : `rgba(18, 30, 34, ${(0.22 - vNorm * 0.12).toFixed(2)})`;
+            : sp.id === 'ca-tram-co' || sp.id === 'ca-tai-tuong'
+              ? `rgba(24, 34, 18, ${(0.38 - vNorm * 0.2).toFixed(2)})`
+              : `rgba(18, 30, 34, ${(0.22 - vNorm * 0.12).toFixed(2)})`;
         ctx.beginPath();
         ctx.arc(cx, cy, cellH * 0.54, -Math.PI * 0.42, Math.PI * 0.42);
         ctx.stroke();
@@ -463,22 +604,28 @@ function getSculptedFishBodyGeometry(arch: FishArchetype): THREE.BufferGeometry 
   const length = 1.04; // z from +0.52 down to -0.52
 
   const depthMul =
-    arch === 'sunfish' || arch === 'tilapia'
-      ? 1.34
-      : arch === 'knifefish'
-        ? 1.26
-        : arch === 'perch'
-          ? 1.12
-          : arch === 'koi' || arch === 'sovereign'
-            ? 1.08
-            : arch === 'darter' || arch === 'snakehead' || arch === 'eelcat'
-              ? 0.76
-              : arch === 'catfish'
-                ? 0.86
-                : 0.94;
+    arch === 'pomfret'
+      ? 1.48
+      : arch === 'gourami'
+        ? 1.38
+        : arch === 'sunfish' || arch === 'tilapia'
+          ? 1.34
+          : arch === 'knifefish'
+            ? 1.26
+            : arch === 'perch'
+              ? 1.12
+              : arch === 'koi' || arch === 'sovereign'
+                ? 1.08
+                : arch === 'spiny-eel'
+                  ? 0.54
+                  : arch === 'darter' || arch === 'snakehead' || arch === 'eelcat' || arch === 'sheatfish'
+                    ? 0.76
+                    : arch === 'catfish'
+                      ? 0.86
+                      : 0.94;
 
   const widthMul =
-    arch === 'catfish' || arch === 'eelcat'
+    arch === 'catfish' || arch === 'eelcat' || arch === 'sheatfish'
       ? 1.28
       : arch === 'snakehead'
         ? 1.04
@@ -486,9 +633,13 @@ function getSculptedFishBodyGeometry(arch: FishArchetype): THREE.BufferGeometry 
           ? 1.08
           : arch === 'knifefish'
             ? 0.58
-            : arch === 'sunfish' || arch === 'tilapia'
-              ? 0.78
-              : 0.92;
+            : arch === 'pomfret' || arch === 'spiny-eel'
+              ? 0.66
+              : arch === 'gourami'
+                ? 0.72
+                : arch === 'sunfish' || arch === 'tilapia'
+                  ? 0.78
+                  : 0.92;
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -522,25 +673,38 @@ function getSculptedFishBodyGeometry(arch: FishArchetype): THREE.BufferGeometry 
     let dorsalH: number;
     let ventralH: number;
     if (u < 0.28) {
-      // Smooth rounded snout rising to cranial brow & shoulder
+      // Smooth rounded snout rising to cranial brow & shoulder (pointed rostrum for Spiny Eel, nuchal hump for Gourami!)
       const t = u / 0.28;
-      const snoutCurve = Math.pow(Math.sin(t * Math.PI * 0.5), 0.72);
-      dorsalH = 0.23 * depthMul * snoutCurve;
-      ventralH = 0.19 * depthMul * Math.pow(Math.sin(t * Math.PI * 0.5), 0.82);
+      const snoutSin = Math.max(0, Math.sin(t * Math.PI * 0.5));
+      const snoutPow = arch === 'spiny-eel' ? 1.35 : 0.72;
+      const snoutCurve = Math.pow(snoutSin, snoutPow);
+      const gouramiBrow =
+        arch === 'gourami' ? 1.0 + Math.exp(-Math.pow((u - 0.17) * 14.0, 2.0)) * 0.16 : 1.0;
+      dorsalH = 0.23 * depthMul * snoutCurve * gouramiBrow;
+      ventralH = 0.19 * depthMul * Math.pow(snoutSin, arch === 'spiny-eel' ? 1.25 : 0.82);
     } else {
       // Fusiform body tapering into muscular narrow caudal peduncle, then slight tail-base flare
       const t = (u - 0.28) / 0.72;
-      const taper = Math.cos(t * Math.PI * 0.46);
-      const peduncleMin = 0.055 + (t > 0.88 ? (t - 0.88) * 0.14 : 0);
+      const taper = Math.max(0, Math.cos(t * Math.PI * 0.46));
+      const peduncleMin =
+        (arch === 'spiny-eel' || arch === 'sheatfish' ? 0.036 : 0.055) +
+        (t > 0.88 ? (t - 0.88) * 0.14 : 0);
       dorsalH = Math.max(peduncleMin, 0.23 * depthMul * Math.pow(taper, 1.05));
       ventralH = Math.max(peduncleMin * 0.92, 0.19 * depthMul * Math.pow(taper, 1.22));
     }
 
     // Subtle 3D operculum gill flare around u = 0.21
     const gillFlare = 1.0 + Math.exp(-Math.pow((u - 0.21) * 16.0, 2.0)) * 0.09;
+    const rearRibbonPinch = arch === 'sheatfish' && u > 0.42 ? 1.0 - (u - 0.42) * 0.52 : 1.0;
     const halfWidth =
-      Math.max(0.022, 0.145 * widthMul * Math.sin(Math.pow(u, 0.68) * Math.PI) * gillFlare) +
-      (u > 0.92 ? 0.012 : 0);
+      Math.max(
+        0.02,
+        0.145 *
+          widthMul *
+          rearRibbonPinch *
+          Math.sin(Math.pow(Math.max(0, u), 0.68) * Math.PI) *
+          gillFlare
+      ) + (u > 0.92 ? 0.012 : 0);
 
     const [w0, w1, w2, w3] = computeSkin(u);
 
@@ -562,9 +726,15 @@ function getSculptedFishBodyGeometry(arch: FishArchetype): THREE.BufferGeometry 
       if (u < 0.05 && Math.abs(cosT + 0.12) < 0.28) {
         zMod -= (1 - u / 0.05) * 0.018;
       }
-      // Broaden catfish & snakehead head horizontally near snout; arch knifefish back!
-      if ((arch === 'catfish' || arch === 'eelcat' || arch === 'snakehead') && u < 0.28) {
-        y *= 0.76;
+      // Broaden catfish, sheatfish & snakehead head horizontally near snout; arch knifefish back!
+      if (
+        (arch === 'catfish' ||
+          arch === 'eelcat' ||
+          arch === 'sheatfish' ||
+          arch === 'snakehead') &&
+        u < 0.28
+      ) {
+        y *= 0.74;
       } else if (arch === 'knifefish' && u > 0.20) {
         // Arched humped dorsal back of Featherback (`Cá Thác Lác`)!
         y += Math.sin(((u - 0.20) / 0.80) * Math.PI) * 0.045;
@@ -646,12 +816,13 @@ export function createDetailedFishRig(
 
   let bodyMat = bodyMatCache.get(matKey);
   if (!bodyMat) {
+    const isMirrorChrome = sp.id === 'ca-linh-non' || sp.id === 'ca-chim-trang' || sp.id === 'ca-troi-viet';
     bodyMat = new THREE.MeshStandardMaterial({
       map: getDetailedFishBodyTexture(sp),
       emissive: sp.bodyColor,
       emissiveIntensity: isGlowing ? 0.24 + sp.glowStrength * 0.42 : 0.03,
-      roughness: 0.34,
-      metalness: 0.14
+      roughness: isMirrorChrome ? 0.22 : 0.34,
+      metalness: isMirrorChrome ? 0.32 : 0.14
     });
     if (underwaterUniforms && !isGlowing) {
       applyUnderwaterCaustics(bodyMat, underwaterUniforms);
@@ -713,9 +884,21 @@ export function createDetailedFishRig(
   if (!headGeo) {
     const parts: THREE.BufferGeometry[] = [];
     const irisHex = arch === 'veilfin' ? 0xbef6ff : 0xf4cf72;
-    const eyeY = (arch === 'catfish' ? 0.055 : 0.068) * sy;
-    const eyeZ = 0.165 * sx;
-    const eyeX = (arch === 'catfish' ? 0.125 : arch === 'sunfish' ? 0.082 : 0.098) * sz;
+    const eyeY =
+      (arch === 'catfish' || arch === 'sheatfish'
+        ? 0.055
+        : arch === 'spiny-eel'
+          ? 0.042
+          : 0.068) * sy;
+    const eyeZ = (arch === 'spiny-eel' ? 0.195 : 0.165) * sx;
+    const eyeX =
+      (arch === 'catfish' || arch === 'sheatfish'
+        ? 0.125
+        : arch === 'spiny-eel'
+          ? 0.062
+          : arch === 'sunfish' || arch === 'pomfret' || arch === 'gourami'
+            ? 0.078
+            : 0.098) * sz;
 
     [-1, 1].forEach((side) => {
       const m = new THREE.Matrix4()
@@ -743,12 +926,23 @@ export function createDetailedFishRig(
       const isLongWhiskers =
         sp.id === 'velvet-catfish' ||
         sp.id === 'ca-lang-duoi-do' ||
+        sp.id === 'ca-nheo-song' ||
+        sp.id === 'ca-chot-soc' ||
         sp.id === 'ca-tre-vang' ||
         sp.id === 'ca-ngat-song' ||
         sp.id === 'sanctuary-sovereign';
       const isMultiWhiskers =
-        sp.id === 'ca-tre-vang' || sp.id === 'ca-ngat-song' || sp.id === 'ca-lang-duoi-do';
-      const bLen = (sp.id === 'ca-lang-duoi-do' ? 0.34 : isLongWhiskers ? 0.26 : 0.13) * sx;
+        sp.id === 'ca-tre-vang' ||
+        sp.id === 'ca-ngat-song' ||
+        sp.id === 'ca-nheo-song' ||
+        sp.id === 'ca-chot-soc' ||
+        sp.id === 'ca-lang-duoi-do';
+      const bLen =
+        (sp.id === 'ca-lang-duoi-do' || sp.id === 'ca-nheo-song'
+          ? 0.34
+          : isLongWhiskers
+            ? 0.26
+            : 0.13) * sx;
       [-1, 1].forEach((side) => {
         const pairs = isMultiWhiskers ? [0, 1, 2] : isLongWhiskers ? [0, 1] : [0];
         pairs.forEach((pIdx) => {
@@ -812,27 +1006,38 @@ export function createDetailedFishRig(
     });
 
     // Primary Dorsal Sail / Ribbon / Feather Fin
-    const isLongRibbonDorsal = arch === 'snakehead' || arch === 'eelcat' || arch === 'tilapia';
-    const isTinyFeatherDorsal = arch === 'knifefish';
+    const isLongRibbonDorsal =
+      arch === 'snakehead' ||
+      arch === 'eelcat' ||
+      arch === 'tilapia' ||
+      arch === 'gourami' ||
+      arch === 'spiny-eel';
+    const isTinyFeatherDorsal = arch === 'knifefish' || arch === 'sheatfish';
     const dHeight = (
       isTinyFeatherDorsal
-        ? 0.13
+        ? 0.12
         : isLongVeil
           ? 0.28
-          : arch === 'sunfish' || arch === 'tilapia' || arch === 'perch'
-            ? 0.22
-            : isLongRibbonDorsal
-              ? 0.14
-              : 0.18
+          : arch === 'pomfret'
+            ? 0.25
+            : arch === 'sunfish' || arch === 'tilapia' || arch === 'gourami' || arch === 'perch'
+              ? 0.22
+              : arch === 'spiny-eel'
+                ? 0.08
+                : isLongRibbonDorsal
+                  ? 0.14
+                  : 0.18
     ) * sy;
     const dLen = (
       isTinyFeatherDorsal
-        ? 0.12
-        : isLongRibbonDorsal
-          ? 0.56
-          : arch === 'koi' || arch === 'sovereign'
-            ? 0.42
-            : 0.3
+        ? 0.11
+        : arch === 'spiny-eel'
+          ? 0.44
+          : isLongRibbonDorsal
+            ? 0.56
+            : arch === 'koi' || arch === 'sovereign'
+              ? 0.42
+              : 0.3
     ) * sx;
     const dorsalShape = new THREE.Shape();
     dorsalShape.moveTo(0, (isTinyFeatherDorsal ? 0.02 : 0.14) * sx);
@@ -851,17 +1056,33 @@ export function createDetailedFishRig(
     dorsalG.rotateY(Math.PI / 2);
     assignPlanarFinUVs(dorsalG);
     const topY = (
-      arch === 'sunfish' || arch === 'tilapia'
-        ? 0.24
-        : arch === 'knifefish'
+      arch === 'pomfret'
+        ? 0.27
+        : arch === 'gourami'
           ? 0.25
-          : arch === 'perch'
-            ? 0.21
-            : arch === 'snakehead' || arch === 'eelcat'
-              ? 0.15
-              : 0.18
+          : arch === 'sunfish' || arch === 'tilapia'
+            ? 0.24
+            : arch === 'knifefish'
+              ? 0.25
+              : arch === 'perch'
+                ? 0.21
+                : arch === 'spiny-eel'
+                  ? 0.10
+                  : arch === 'snakehead' || arch === 'eelcat' || arch === 'sheatfish'
+                    ? 0.15
+                    : 0.18
     ) * sy;
-    dorsalG.translate(0, topY, (isTinyFeatherDorsal ? -0.04 : 0.08) * sx);
+    dorsalG.translate(
+      0,
+      topY,
+      (arch === 'sheatfish'
+        ? 0.12
+        : arch === 'knifefish'
+          ? -0.04
+          : arch === 'spiny-eel'
+            ? -0.08
+            : 0.08) * sx
+    );
     finParts.push(dorsalG);
 
     // Secondary dorsal / adipose fin
@@ -882,7 +1103,7 @@ export function createDetailedFishRig(
       finParts.push(secG);
     }
 
-    // Paired Pelvic & Anal Fins (including continuous knifefish/snakehead/eelcat ribbon anal fin!)
+    // Paired Pelvic & Anal Fins (plus signature Gourami 3D sweeping feeler threads!)
     const pelShape = new THREE.Shape();
     const pelH = (isLongVeil ? 0.18 : 0.11) * sy;
     pelShape.moveTo(0, 0);
@@ -894,7 +1115,18 @@ export function createDetailedFishRig(
     pelBase.rotateY(Math.PI / 2);
     assignPlanarFinUVs(pelBase);
 
-    if (arch !== 'knifefish') {
+    if (arch === 'gourami') {
+      // Iconic long sweeping pelvic feeler filaments of `Cá Tai Tượng` & `Cá Sặc Rằn`!
+      [-1, 1].forEach((side) => {
+        const feelerCurve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(side * 0.03 * sz, -topY * 0.82, 0.14 * sx),
+          new THREE.Vector3(side * 0.09 * sz, -topY * 1.48, -0.06 * sx),
+          new THREE.Vector3(side * 0.06 * sz, -topY * 1.72, -0.36 * sx)
+        );
+        const feelerG = toNonIdx(new THREE.TubeGeometry(feelerCurve, 8, 0.0065, 5, false));
+        finParts.push(feelerG);
+      });
+    } else if (arch !== 'knifefish' && arch !== 'spiny-eel') {
       [-1, 1].forEach((side) => {
         const pg = pelBase.clone();
         pg.rotateZ(side * 0.32);
@@ -903,10 +1135,32 @@ export function createDetailedFishRig(
       });
     }
 
-    if (arch === 'knifefish' || arch === 'snakehead' || arch === 'eelcat') {
+    if (
+      arch === 'knifefish' ||
+      arch === 'sheatfish' ||
+      arch === 'spiny-eel' ||
+      arch === 'gourami' ||
+      arch === 'pomfret' ||
+      arch === 'snakehead' ||
+      arch === 'eelcat'
+    ) {
       const ribShape = new THREE.Shape();
-      const ribH = (arch === 'knifefish' ? 0.16 : 0.11) * sy;
-      const ribL = (arch === 'knifefish' ? 0.56 : 0.40) * sx;
+      const ribH = (
+        arch === 'pomfret' || arch === 'gourami'
+          ? 0.19
+          : arch === 'knifefish' || arch === 'sheatfish'
+            ? 0.15
+            : arch === 'spiny-eel'
+              ? 0.075
+              : 0.11
+      ) * sy;
+      const ribL = (
+        arch === 'knifefish' || arch === 'sheatfish'
+          ? 0.54
+          : arch === 'gourami' || arch === 'snakehead' || arch === 'eelcat'
+            ? 0.42
+            : 0.36
+      ) * sx;
       ribShape.moveTo(0, 0.04 * sx);
       ribShape.bezierCurveTo(-ribH, -ribL * 0.25, -ribH * 0.95, -ribL * 0.75, -ribH * 0.4, -ribL);
       ribShape.lineTo(0, -ribL * 0.92);
@@ -915,7 +1169,11 @@ export function createDetailedFishRig(
       ribG.rotateZ(Math.PI / 2);
       ribG.rotateY(Math.PI / 2);
       assignPlanarFinUVs(ribG);
-      ribG.translate(0, -topY * 0.62, (arch === 'knifefish' ? 0.04 : -0.08) * sx);
+      ribG.translate(
+        0,
+        -topY * 0.62,
+        (arch === 'knifefish' || arch === 'sheatfish' ? 0.03 : -0.08) * sx
+      );
       finParts.push(ribG);
     } else {
       const analG = pelBase.clone();
@@ -933,8 +1191,14 @@ export function createDetailedFishRig(
   let tailMergedGeo = tailFinGeoCache.get(sp.id);
   if (!tailMergedGeo) {
     const toNonIdx = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
-    const isRoundedPaddleTail = arch === 'snakehead' || arch === 'eelcat' || arch === 'tilapia';
-    const isSmallKnifeTail = arch === 'knifefish';
+    const isRoundedPaddleTail =
+      arch === 'snakehead' ||
+      arch === 'eelcat' ||
+      arch === 'tilapia' ||
+      arch === 'gourami' ||
+      arch === 'sheatfish' ||
+      sp.id === 'ca-bong-tuong';
+    const isSmallKnifeTail = arch === 'knifefish' || arch === 'spiny-eel';
     const tailLen = (
       isSmallKnifeTail
         ? 0.18

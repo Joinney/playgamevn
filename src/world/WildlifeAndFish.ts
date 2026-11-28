@@ -165,10 +165,20 @@ export class WildlifeAndFish {
   }
 
   private spawnAllFish(): void {
-    // Rich, balanced 24-species fish population across all 4 multi-bay lake habitats!
+    // Rich, balanced 36-species fish population across all 4 multi-bay lake habitats (~44 active fish for 60 FPS)!
+    const extraSchoolingIds = new Set([
+      'ca-linh-non',
+      'ca-ro-dong',
+      'ca-dieu-hong',
+      'ca-chim-trang',
+      'ca-tai-tuong',
+      'ca-sac-ran',
+      'ca-chot-soc',
+      'reed-perch'
+    ]);
     const spawnPlan: SpeciesDef[] = [];
     SPECIES_CATALOG.forEach((sp) => {
-      const copies = sp.rarity === 'common' ? 2 : sp.rarity === 'uncommon' ? 2 : 1;
+      const copies = extraSchoolingIds.has(sp.id) ? 2 : 1;
       for (let i = 0; i < copies; i++) {
         spawnPlan.push(sp);
       }
