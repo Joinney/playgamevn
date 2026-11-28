@@ -266,11 +266,11 @@ function animate(): void {
 
   const lanternStrength =
     controller.tod === 'starlight'
-      ? 2.55
+      ? 0.95
       : controller.tod === 'golden'
-        ? 1.8
+        ? 0.52
         : controller.tod === 'dawn'
-          ? 1.35
+          ? 0.38
           : 0.0;
 
   skiff.updateVisuals(

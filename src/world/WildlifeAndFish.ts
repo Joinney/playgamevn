@@ -26,10 +26,18 @@ export class WildlifeAndFish {
   private env: CoveEnvironment;
   private glowTexture: THREE.CanvasTexture;
 
-  // River Otter
+  // Articulated Sculpted 3D River Otter
   private otterGroup = new THREE.Group();
-  private otterTail = new THREE.Mesh();
+  private otterBodyRollGroup = new THREE.Group();
+  private otterHeadPivot = new THREE.Group();
+  private otterHindPivot = new THREE.Group();
+  private otterTailBase = new THREE.Group();
+  private otterTailTip = new THREE.Group();
+  private otterFrontPaws: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  private otterHindPaws: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  private otterClamProp = new THREE.Group();
   private otterAngle = 0.4;
+  private otterRollBlend = 0;
   private otterRippleTimer = 0;
 
   // Spotted Eagle Stingray
@@ -273,63 +281,251 @@ export class WildlifeAndFish {
     return this.fishes[0];
   }
 
+  private createOtterFurTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+
+    // Rich glossy wet chocolate-chestnut dorsal coat transitioning to warm cream-buff throat & belly
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0.0, '#3e271a');
+    grad.addColorStop(0.45, '#5e3d2b');
+    grad.addColorStop(0.72, '#967158');
+    grad.addColorStop(1.0, '#e3ceb2');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Fine directional wet-fur guard hair streaks
+    for (let i = 0; i < 420; i++) {
+      const x = (i * 53) % 256;
+      const y = (i * 37) % 256;
+      const isLight = i % 3 === 0;
+      ctx.strokeStyle = isLight ? 'rgba(235, 212, 185, 0.16)' : 'rgba(28, 16, 10, 0.22)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 9, y + (Math.sin(i) * 2.5));
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /**
+   * Sculpted, Expressive, Multi-Jointed 3D River Otter:
+   * - Wet-sheen chocolate fur texture + cream-buff throat, cheeks & belly
+   * - Broad flattened otter head, heart-shaped wet nose, chubby whisker pads, curved 3D whiskers,
+   *   glossy amber-ringed dark eyes with white catchlights & rounded ears with pale inner tufts
+   * - Supple 3-segment spine + 2-segment rudder tail + 4 webbed paws + playful clam shell when back-floating!
+   */
   private buildRiverOtter(): void {
-    const furMat = new THREE.MeshStandardMaterial({ color: 0x6b4937, roughness: 0.48 });
-    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xb39078, roughness: 0.65 });
-    const noseMat = new THREE.MeshStandardMaterial({ color: 0x241914, roughness: 0.35 });
+    const furTex = this.createOtterFurTexture();
+    const furMat = new THREE.MeshStandardMaterial({
+      map: furTex,
+      roughness: 0.34, // Sleek wet river fur sheen!
+      metalness: 0.05
+    });
+    const darkFurMat = new THREE.MeshStandardMaterial({ color: 0x452c1e, roughness: 0.38 });
+    const creamBibMat = new THREE.MeshStandardMaterial({ color: 0xe6d3b8, roughness: 0.58 });
+    const cheekMat = new THREE.MeshStandardMaterial({ color: 0xefe0c9, roughness: 0.62 });
+    const noseMat = new THREE.MeshStandardMaterial({ color: 0x1c1310, roughness: 0.2, metalness: 0.12 });
+    const pawMat = new THREE.MeshStandardMaterial({ color: 0x382419, roughness: 0.48 });
+    const eyeIrisMat = new THREE.MeshBasicMaterial({ color: 0x6b4423 });
+    const eyePupilMat = new THREE.MeshBasicMaterial({ color: 0x0d0f10 });
+    const eyeGlintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.66, 8, 12), furMat);
-    body.rotation.x = Math.PI / 2;
-    this.otterGroup.add(body);
+    this.otterGroup.add(this.otterBodyRollGroup);
 
-    const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.54, 8, 10), bellyMat);
-    belly.rotation.x = Math.PI / 2;
-    belly.position.y = 0.055;
-    this.otterGroup.add(belly);
+    // 1. Streamlined Muscular Chest & Fore-Torso
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 14), furMat);
+    chest.scale.set(0.96, 0.82, 1.55);
+    chest.position.set(0, 0.02, 0.14);
+    chest.castShadow = true;
+    this.otterBodyRollGroup.add(chest);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 12), furMat);
-    head.position.set(0, 0.11, 0.46);
-    this.otterGroup.add(head);
+    // Soft cream-buff throat & chest bib on underside (-Y)
+    const chestBib = new THREE.Mesh(new THREE.SphereGeometry(0.205, 14, 12), creamBibMat);
+    chestBib.scale.set(0.84, 0.68, 1.42);
+    chestBib.position.set(0, -0.055, 0.17);
+    this.otterBodyRollGroup.add(chestBib);
 
-    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), bellyMat);
-    muzzle.position.set(0, 0.09, 0.62);
-    this.otterGroup.add(muzzle);
+    // 2. Arched Neck & Expressive Sculpted Otter Head
+    this.otterHeadPivot.position.set(0, 0.08, 0.42);
+    this.otterBodyRollGroup.add(this.otterHeadPivot);
 
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), noseMat);
-    nose.position.set(0, 0.13, 0.71);
-    this.otterGroup.add(nose);
+    const neck = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10), furMat);
+    neck.scale.set(0.92, 0.88, 1.18);
+    neck.position.set(0, 0.02, 0.02);
+    this.otterHeadPivot.add(neck);
 
-    [-0.16, 0.16].forEach((ex) => {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), furMat);
-      ear.position.set(ex, 0.25, 0.42);
-      this.otterGroup.add(ear);
+    const neckThroat = new THREE.Mesh(new THREE.SphereGeometry(0.155, 10, 10), creamBibMat);
+    neckThroat.scale.set(0.82, 0.75, 1.1);
+    neckThroat.position.set(0, -0.035, 0.05);
+    this.otterHeadPivot.add(neckThroat);
+
+    // Characteristic broad, slightly flattened river-otter cranium
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.215, 16, 14), darkFurMat);
+    cranium.scale.set(1.06, 0.84, 1.12);
+    cranium.position.set(0, 0.08, 0.16);
+    cranium.castShadow = true;
+    this.otterHeadPivot.add(cranium);
+
+    // Chubby雙-lobed cream whisker-pad cheeks & chin!
+    [-0.068, 0.068].forEach((cx) => {
+      const peanutCheek = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), cheekMat);
+      peanutCheek.scale.set(1.05, 0.82, 1.12);
+      peanutCheek.position.set(cx, 0.038, 0.31);
+      this.otterHeadPivot.add(peanutCheek);
+    });
+    const lowerChin = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), creamBibMat);
+    lowerChin.scale.set(1.05, 0.55, 1.1);
+    lowerChin.position.set(0, -0.015, 0.28);
+    this.otterHeadPivot.add(lowerChin);
+
+    // Glossy dark diamond/heart-shaped otter nose pad
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), noseMat);
+    nose.scale.set(1.18, 0.82, 0.92);
+    nose.position.set(0, 0.092, 0.395);
+    this.otterHeadPivot.add(nose);
+
+    // Expressive Glossy Dark Eyes with Warm Amber Rim + Specular Catchlights!
+    [-1, 1].forEach((side) => {
+      const eyeGroup = new THREE.Group();
+      eyeGroup.position.set(side * 0.125, 0.125, 0.285);
+      eyeGroup.rotation.y = side * 0.38;
+
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), eyeIrisMat);
+      iris.scale.set(0.65, 1, 1);
+      eyeGroup.add(iris);
+
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.031, 10, 10), eyePupilMat);
+      pupil.scale.set(0.68, 1, 1);
+      pupil.position.set(side * 0.006, 0, 0.008);
+      eyeGroup.add(pupil);
+
+      const glintMain = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 6), eyeGlintMat);
+      glintMain.position.set(side * 0.015, 0.012, 0.022);
+      eyeGroup.add(glintMain);
+
+      const glintSub = new THREE.Mesh(new THREE.SphereGeometry(0.006, 5, 5), eyeGlintMat);
+      glintSub.position.set(side * 0.014, -0.01, 0.02);
+      eyeGroup.add(glintSub);
+
+      this.otterHeadPivot.add(eyeGroup);
     });
 
-    [-0.22, 0.22].forEach((px) => {
-      const paw = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), furMat);
-      paw.scale.set(0.8, 0.5, 1.3);
-      paw.position.set(px, -0.08, 0.22);
-      this.otterGroup.add(paw);
+    // Cute low-set rounded river-otter ears with pale inner fur cups
+    [-1, 1].forEach((side) => {
+      const earOuter = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), darkFurMat);
+      earOuter.scale.set(0.75, 0.92, 0.55);
+      earOuter.position.set(side * 0.185, 0.165, 0.11);
+      earOuter.rotation.y = side * 0.35;
+      this.otterHeadPivot.add(earOuter);
+
+      const earInner = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), creamBibMat);
+      earInner.scale.set(0.7, 0.85, 0.45);
+      earInner.position.set(side * 0.188, 0.165, 0.128);
+      earInner.rotation.y = side * 0.35;
+      this.otterHeadPivot.add(earInner);
     });
 
-    const whiskerMat = new THREE.LineBasicMaterial({ color: 0xf7f5ef });
-    [-1, 1].forEach((s) => {
-      [-0.02, 0.02].forEach((wy) => {
-        const pts = [
-          new THREE.Vector3(s * 0.06, 0.1 + wy, 0.63),
-          new THREE.Vector3(s * 0.3, 0.08 + wy * 1.4, 0.58)
-        ];
-        const wg = new THREE.BufferGeometry().setFromPoints(pts);
-        this.otterGroup.add(new THREE.Line(wg, whiskerMat));
+    // Curved 3D Ivory Vibrissae Whiskers fanning out from chubby cheeks
+    const whiskerMat = new THREE.MeshBasicMaterial({ color: 0xfbf8f0 });
+    [-1, 1].forEach((side) => {
+      [-1, 0, 1].forEach((row) => {
+        const curve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(side * 0.095, 0.052 + row * 0.018, 0.34),
+          new THREE.Vector3(side * 0.22, 0.048 + row * 0.022, 0.32),
+          new THREE.Vector3(side * 0.31, 0.015 + row * 0.024, 0.26)
+        );
+        const wGeo = new THREE.TubeGeometry(curve, 5, 0.0045, 4, false);
+        this.otterHeadPivot.add(new THREE.Mesh(wGeo, whiskerMat));
       });
     });
 
-    this.otterTail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.72, 10), furMat);
-    this.otterTail.rotation.x = -Math.PI / 2;
-    this.otterTail.position.set(0, -0.02, -0.66);
-    this.otterGroup.add(this.otterTail);
+    // 3. Supple Articulated Hind Torso + 2-Segment Muscular Tapered Otter Tail
+    this.otterHindPivot.position.set(0, 0.01, -0.14);
+    this.otterBodyRollGroup.add(this.otterHindPivot);
 
-    this.otterGroup.position.set(-3.8, 0.01, -1.0);
+    const hindBody = new THREE.Mesh(new THREE.SphereGeometry(0.225, 14, 12), furMat);
+    hindBody.scale.set(0.94, 0.8, 1.48);
+    hindBody.position.set(0, 0, -0.14);
+    hindBody.castShadow = true;
+    this.otterHindPivot.add(hindBody);
+
+    const hindBelly = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10), creamBibMat);
+    hindBelly.scale.set(0.8, 0.65, 1.32);
+    hindBelly.position.set(0, -0.05, -0.12);
+    this.otterHindPivot.add(hindBelly);
+
+    this.otterTailBase.position.set(0, -0.01, -0.38);
+    this.otterHindPivot.add(this.otterTailBase);
+
+    const tailSeg1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.28, 6, 10), darkFurMat);
+    tailSeg1.rotation.x = Math.PI / 2;
+    tailSeg1.scale.set(1.0, 1.0, 0.78);
+    tailSeg1.position.set(0, 0, -0.16);
+    this.otterTailBase.add(tailSeg1);
+
+    this.otterTailTip.position.set(0, 0, -0.32);
+    this.otterTailBase.add(this.otterTailTip);
+
+    const tailSeg2 = new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.44, 10), darkFurMat);
+    tailSeg2.rotation.x = -Math.PI / 2;
+    tailSeg2.scale.set(1.0, 1.0, 0.72);
+    tailSeg2.position.set(0, 0, -0.2);
+    this.otterTailTip.add(tailSeg2);
+
+    // 4. Webbed Front & Hind Paws with Toes + Playful Scallop Clam Shell Prop!
+    const buildWebbedPaw = (isHind: boolean): THREE.Group => {
+      const pGroup = new THREE.Group();
+      const limb = new THREE.Mesh(
+        new THREE.CapsuleGeometry(isHind ? 0.055 : 0.046, isHind ? 0.14 : 0.11, 5, 8),
+        darkFurMat
+      );
+      limb.position.set(0, -0.05, 0);
+      pGroup.add(limb);
+
+      const footPad = new THREE.Mesh(new THREE.SphereGeometry(isHind ? 0.078 : 0.062, 8, 8), pawMat);
+      footPad.scale.set(1.15, 0.38, 1.45);
+      footPad.position.set(0, -0.11, 0.04);
+      pGroup.add(footPad);
+
+      for (let t = -1.5; t <= 1.5; t += 1) {
+        const toe = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), pawMat);
+        toe.scale.set(0.8, 0.6, 1.5);
+        toe.position.set(t * 0.022, -0.11, 0.11);
+        pGroup.add(toe);
+      }
+      return pGroup;
+    };
+
+    [-1, 1].forEach((side, idx) => {
+      const fp = buildWebbedPaw(false);
+      fp.position.set(side * 0.17, -0.06, 0.24);
+      this.otterBodyRollGroup.add(fp);
+      this.otterFrontPaws[idx] = fp;
+
+      const hp = buildWebbedPaw(true);
+      hp.position.set(side * 0.18, -0.06, -0.26);
+      this.otterHindPivot.add(hp);
+      this.otterHindPaws[idx] = hp;
+    });
+
+    // Cute pale scallop shell held on chest when playful back-floating!
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xf4e6cf, roughness: 0.45 });
+    const shellTop = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), shellMat);
+    shellTop.scale.set(1.15, 0.42, 1.0);
+    this.otterClamProp.add(shellTop);
+    this.otterClamProp.position.set(0, -0.16, 0.22);
+    this.otterClamProp.visible = false;
+    this.otterBodyRollGroup.add(this.otterClamProp);
+
+    this.otterGroup.position.set(-3.8, 0.02, -1.0);
+    this.otterGroup.scale.setScalar(1.12);
     this.group.add(this.otterGroup);
   }
 
@@ -728,24 +924,61 @@ export class WildlifeAndFish {
       }
     }
 
-    // 2. River Otter (wide figure-8 patrol across the NW & Central cove)
-    this.otterAngle += dt * 0.21;
-    const nextOx = -3.5 + Math.sin(this.otterAngle) * 8.2;
-    const nextOz = -1.2 + Math.sin(this.otterAngle * 2) * 4.8;
+    // 2. Articulated 3D River Otter (sleek sinuous swimming + smooth playful back-float with clam shell!)
+    const wantBackFloat = Math.sin(elapsed * 0.38) > 0.72 ? 1.0 : 0.0;
+    this.otterRollBlend += (wantBackFloat - this.otterRollBlend) * Math.min(1, dt * 3.6);
+
+    const swimSpeedMul = 1.0 - this.otterRollBlend * 0.55;
+    this.otterAngle += dt * 0.2 * swimSpeedMul;
+    const nextOx = -3.5 + Math.sin(this.otterAngle) * 7.8;
+    const nextOz = -1.2 + Math.sin(this.otterAngle * 2) * 4.5;
     const dx = nextOx - this.otterGroup.position.x;
     const dz = nextOz - this.otterGroup.position.z;
-    this.otterGroup.position.set(nextOx, 0.01 + Math.sin(elapsed * 3.2) * 0.022, nextOz);
+
+    const bobY = 0.03 + Math.sin(elapsed * 3.4) * 0.022;
+    this.otterGroup.position.set(nextOx, bobY, nextOz);
     if (Math.hypot(dx, dz) > 0.0001) {
-      this.otterGroup.rotation.y = Math.atan2(dx, dz);
+      const targetYaw = Math.atan2(dx, dz);
+      let yawDiff = targetYaw - this.otterGroup.rotation.y;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      this.otterGroup.rotation.y += yawDiff * Math.min(1, dt * 6.5);
     }
-    const backRollCycle = Math.sin(elapsed * 0.45);
-    this.otterGroup.rotation.z = backRollCycle > 0.8 ? Math.PI : 0;
-    this.otterTail.rotation.y = Math.sin(elapsed * 5.5) * 0.28;
+
+    // Smooth barrel roll onto back (0 -> PI) — never snaps!
+    this.otterBodyRollGroup.rotation.z = this.otterRollBlend * Math.PI;
+
+    const swimWave = elapsed * 5.6;
+    const undulateAmp = 1.0 - this.otterRollBlend * 0.5;
+    // Curious head periscope look-around while swimming; lifted chin looking at clam while back-floating!
+    this.otterHeadPivot.rotation.x = THREE.MathUtils.lerp(
+      -0.16 + Math.sin(swimWave) * 0.06,
+      -0.36,
+      this.otterRollBlend
+    );
+    this.otterHeadPivot.rotation.y = Math.sin(elapsed * 1.7) * 0.22 * (1 - this.otterRollBlend * 0.6);
+
+    this.otterHindPivot.rotation.y = Math.sin(swimWave - 0.8) * 0.18 * undulateAmp;
+    this.otterHindPivot.rotation.x = Math.cos(swimWave - 0.6) * 0.08 * undulateAmp;
+    this.otterTailBase.rotation.y = Math.sin(swimWave - 1.5) * 0.28 * undulateAmp;
+    this.otterTailBase.rotation.x = Math.cos(swimWave - 1.3) * 0.12;
+    this.otterTailTip.rotation.y = Math.sin(swimWave - 2.2) * 0.36 * undulateAmp;
+
+    // Webbed paw paddling & playful clam-tapping on chest
+    this.otterClamProp.visible = this.otterRollBlend > 0.55;
+    const tap = Math.sin(elapsed * 9.0) * 0.12 * this.otterRollBlend;
+    this.otterFrontPaws[0].rotation.x = THREE.MathUtils.lerp(0.65, -0.75 + tap, this.otterRollBlend);
+    this.otterFrontPaws[1].rotation.x = THREE.MathUtils.lerp(0.65, -0.75 - tap, this.otterRollBlend);
+    this.otterFrontPaws[0].rotation.z = THREE.MathUtils.lerp(0.15, -0.45, this.otterRollBlend);
+    this.otterFrontPaws[1].rotation.z = THREE.MathUtils.lerp(-0.15, 0.45, this.otterRollBlend);
+
+    this.otterHindPaws[0].rotation.x = 0.45 + Math.sin(swimWave) * 0.48;
+    this.otterHindPaws[1].rotation.x = 0.45 - Math.sin(swimWave) * 0.48;
 
     this.otterRippleTimer -= dt;
     if (this.otterRippleTimer <= 0) {
-      this.otterRippleTimer = 0.36;
-      this.env.spawnRipple(nextOx, nextOz, 0.52, 1.45);
+      this.otterRippleTimer = 0.38;
+      this.env.spawnRipple(nextOx, nextOz, 0.5, 1.45);
     }
 
     // 3. Spotted Eagle Stingray (gliding across the Deep Channel & Sanctuary Trench)

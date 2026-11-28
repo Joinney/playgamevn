@@ -220,8 +220,8 @@ export function applyUnderwaterCaustics(
            gl_FragColor.rgb += vec3(0.55, 0.92, 0.96) * caust * uCausticIntensity * uwMask;
 
            float dLantern = length(vUwWorldPos.xz - uBoatLightPos.xz);
-           float lanternPool = exp(-(dLantern * dLantern) / 16.5) * uBoatLightStrength * exp(-subDepth * 0.22);
-           gl_FragColor.rgb += vec3(1.0, 0.78, 0.42) * lanternPool * 0.38 * uwMask;
+           float lanternPool = exp(-(dLantern * dLantern) / 6.5) * uBoatLightStrength * exp(-subDepth * 0.35);
+           gl_FragColor.rgb += vec3(1.0, 0.72, 0.36) * lanternPool * 0.075 * uwMask;
          }
          #include <dithering_fragment>`
       );

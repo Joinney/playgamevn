@@ -14,6 +14,8 @@ export class SkiffAndAngler {
   private interiorMats: THREE.MeshStandardMaterial[] = [];
   private ribbonMat: THREE.MeshStandardMaterial;
   private oarTipMat: THREE.MeshStandardMaterial;
+  private lanternGlassMat!: THREE.MeshBasicMaterial;
+  private lanternFlameMesh!: THREE.Mesh;
   private bowHaloSprite!: THREE.Sprite;
 
   private leftOarPivot = new THREE.Group();
@@ -93,7 +95,8 @@ export class SkiffAndAngler {
     const defaultCw = SKIFF_COLORWAYS[0];
     this.ribbonMat = new THREE.MeshStandardMaterial({ color: defaultCw.ribbonColor, roughness: 0.7 });
     this.oarTipMat = new THREE.MeshStandardMaterial({ color: defaultCw.oarTipColor, roughness: 0.58 });
-    this.bowLanternLight = new THREE.PointLight(0xffc270, 0, 15, 1.4);
+    // Realistic warm oil-lantern point light with physical inverse-square falloff (zero glare blowout!)
+    this.bowLanternLight = new THREE.PointLight(0xffa84c, 0, 8.2, 2.0);
 
     this.heldFishBodyMat = new THREE.MeshStandardMaterial({ color: 0x4f7d4c, roughness: 0.38 });
     this.heldFishFinMat = new THREE.MeshStandardMaterial({
@@ -406,12 +409,29 @@ export class SkiffAndAngler {
     lanternCap.position.set(-0.08, 1.05, 1.62);
     this.boatGroup.add(lanternCap);
 
+    const lanternBase = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.032, 8), postMat);
+    lanternBase.position.set(-0.08, 0.87, 1.62);
+    this.boatGroup.add(lanternBase);
+
+    this.lanternGlassMat = new THREE.MeshBasicMaterial({
+      color: 0xc9b89e,
+      transparent: true,
+      opacity: 0.52
+    });
     const lanternBulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.1, 12, 12),
-      new THREE.MeshBasicMaterial({ color: 0xffeead })
+      new THREE.CylinderGeometry(0.062, 0.056, 0.14, 10),
+      this.lanternGlassMat
     );
-    lanternBulb.position.set(-0.08, 0.96, 1.62);
+    lanternBulb.position.set(-0.08, 0.955, 1.62);
     this.boatGroup.add(lanternBulb);
+
+    this.lanternFlameMesh = new THREE.Mesh(
+      new THREE.ConeGeometry(0.022, 0.058, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffd27d })
+    );
+    this.lanternFlameMesh.position.set(-0.08, 0.94, 1.62);
+    this.lanternFlameMesh.visible = false;
+    this.boatGroup.add(this.lanternFlameMesh);
 
     this.bowHaloSprite = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -422,11 +442,11 @@ export class SkiffAndAngler {
         blending: THREE.AdditiveBlending
       })
     );
-    this.bowHaloSprite.scale.set(1.65, 1.65, 1);
-    this.bowHaloSprite.position.set(-0.08, 0.96, 1.62);
+    this.bowHaloSprite.scale.set(0.92, 0.92, 1);
+    this.bowHaloSprite.position.set(-0.08, 0.955, 1.62);
     this.boatGroup.add(this.bowHaloSprite);
 
-    this.bowLanternLight.position.set(-0.08, 1.05, 1.66);
+    this.bowLanternLight.position.set(-0.08, 1.02, 1.66);
     this.boatGroup.add(this.bowLanternLight);
   }
 
@@ -865,9 +885,20 @@ export class SkiffAndAngler {
     this.boatGroup.rotation.z = Math.sin(elapsed * 1.35) * 0.018 + this.turnRoll;
     this.boatGroup.rotation.x = Math.cos(elapsed * 1.55) * 0.014 + this.surgePitch;
 
-    this.bowLanternLight.intensity = lanternStrength * 1.18;
+    const wickFlicker = 0.92 + Math.sin(elapsed * 9.5) * 0.05 + Math.cos(elapsed * 15.2) * 0.03;
+    this.bowLanternLight.intensity = lanternStrength * 0.78 * wickFlicker;
+    const isLit = lanternStrength > 0.04;
+    if (this.lanternFlameMesh) {
+      this.lanternFlameMesh.visible = isLit;
+      this.lanternFlameMesh.scale.y = wickFlicker;
+    }
+    if (this.lanternGlassMat) {
+      this.lanternGlassMat.color.setHex(isLit ? 0xe8ab5a : 0xc9b89e);
+      this.lanternGlassMat.opacity = isLit ? 0.76 : 0.45;
+    }
     if (this.bowHaloSprite) {
-      (this.bowHaloSprite.material as THREE.SpriteMaterial).opacity = Math.min(0.75, lanternStrength * 0.34);
+      (this.bowHaloSprite.material as THREE.SpriteMaterial).opacity =
+        Math.min(0.24, lanternStrength * 0.22) * wickFlicker;
     }
 
     // Rod tip spring oscillation (whips & recoils realistically after casting & biting!)

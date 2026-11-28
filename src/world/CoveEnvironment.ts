@@ -74,7 +74,7 @@ const PRESETS: Record<TimeOfDay, AtmospherePreset> = {
     skyReflectColor: new THREE.Color(0xe8c79e),
     sunSparkleStrength: 0.38,
     causticStrength: 0.22,
-    lanternStrength: 1.85,
+    lanternStrength: 0.52,
     fireflyAlpha: 0.88
   },
   starlight: {
@@ -92,7 +92,7 @@ const PRESETS: Record<TimeOfDay, AtmospherePreset> = {
     skyReflectColor: new THREE.Color(0x4c7087),
     sunSparkleStrength: 0.1,
     causticStrength: 0.18,
-    lanternStrength: 2.6,
+    lanternStrength: 0.95,
     fireflyAlpha: 1.0
   },
   dawn: {
@@ -110,7 +110,7 @@ const PRESETS: Record<TimeOfDay, AtmospherePreset> = {
     skyReflectColor: new THREE.Color(0xc8dce6),
     sunSparkleStrength: 0.35,
     causticStrength: 0.24,
-    lanternStrength: 1.35,
+    lanternStrength: 0.38,
     fireflyAlpha: 0.58
   }
 };
@@ -137,6 +137,11 @@ export class CoveEnvironment {
   private campfireFlames: THREE.Mesh[] = [];
   private mooredDinghy?: THREE.Group;
   private boathouseWindowMat: THREE.MeshBasicMaterial;
+  private shoreLanternGlassMat = new THREE.MeshBasicMaterial({
+    color: 0xc8b59a,
+    transparent: true,
+    opacity: 0.65
+  });
   private sunOffset = new THREE.Vector3();
   private waterUniforms: Record<string, THREE.IUniform>;
   private waterfallUniforms: Record<string, THREE.IUniform>;
@@ -236,8 +241,8 @@ export class CoveEnvironment {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.boathouseLantern = new THREE.PointLight(0xffb457, initP.lanternStrength, 22, 1.4);
-    this.campfireLight = new THREE.PointLight(0xff7b29, 0, 20, 1.45);
+    this.boathouseLantern = new THREE.PointLight(0xffa94d, initP.lanternStrength, 10.5, 2.0);
+    this.campfireLight = new THREE.PointLight(0xff7b29, 0, 10.0, 2.0);
     this.scene.add(this.campfireLight);
     this.boathouseWindowMat = new THREE.MeshBasicMaterial({ color: 0xdfe3c8 });
     this.waterfallUniforms = {
@@ -1047,8 +1052,8 @@ export class CoveEnvironment {
     bhGroup.add(lanternCap);
 
     const lanternGlass = new THREE.Mesh(
-      new THREE.SphereGeometry(0.15, 12, 12),
-      new THREE.MeshBasicMaterial({ color: 0xffebb3 })
+      new THREE.SphereGeometry(0.14, 10, 10),
+      this.shoreLanternGlassMat
     );
     lanternGlass.position.set(2.1, deckY + 1.45, 3.9);
     bhGroup.add(lanternGlass);
@@ -1913,7 +1918,7 @@ export class CoveEnvironment {
 
     const bulb = new THREE.Mesh(
       new THREE.SphereGeometry(0.13, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffdf9a })
+      this.shoreLanternGlassMat
     );
     bulb.position.set(beaconX, 2.02, beaconZ);
     isletGroup.add(bulb);
@@ -2026,7 +2031,7 @@ export class CoveEnvironment {
     pierGroup.add(lCap);
     const lBulb = new THREE.Mesh(
       new THREE.SphereGeometry(0.12, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffebb3 })
+      this.shoreLanternGlassMat
     );
     lBulb.position.set(0.95, deckY + 1.52, 6.95);
     pierGroup.add(lBulb);
@@ -2550,17 +2555,24 @@ export class CoveEnvironment {
           float sunZone = smoothstep(-10.0, 12.0, xz.x * 0.65 + xz.y * 0.65);
           col += uSunColor * (specFleck * 0.92 * (0.25 + 0.75 * sunZone)) * uSunSparkleStrength;
 
-          // Warm golden lantern reflections shimmering across 3D waves at Dusk/Night/Dawn
-          float dBoat = length(xz - uBoatLanternPos.xz);
-          float boatGlow = exp(-(dBoat * dBoat) / 14.0) * uLanternStrength;
-          float dDock = length(xz - uDockLanternPos.xz);
-          float dockGlow = exp(-(dDock * dDock) / 15.0) * uLanternStrength * 0.85;
+          // Realistic intimate oil-lantern shimmer dancing on nearby wave ripples (zero blinding floodlight!)
+          vec3 lCol = vec3(1.0, 0.68, 0.32);
+          vec3 toBoatL = uBoatLanternPos - vWorldPos;
+          float dBoat = length(toBoatL.xz);
+          vec3 hBoat = normalize(normalize(toBoatL) + V);
+          float specBoat = pow(max(dot(N, hBoat), 0.0), 22.0) * 0.55 + 0.12;
+          float boatGlow = exp(-(dBoat * dBoat) / 4.2) * specBoat * uLanternStrength;
+
+          vec3 toDockL = uDockLanternPos - vWorldPos;
+          float dDock = length(toDockL.xz);
+          vec3 hDock = normalize(normalize(toDockL) + V);
+          float dockGlow = exp(-(dDock * dDock) / 5.2) * (pow(max(dot(N, hDock), 0.0), 20.0) * 0.5 + 0.10) * uLanternStrength;
+
           float dIslet = length(xz - uIsletLanternPos.xz);
-          float isletGlow = exp(-(dIslet * dIslet) / 14.0) * uLanternStrength * 0.78;
+          float isletGlow = exp(-(dIslet * dIslet) / 4.8) * uLanternStrength * 0.22;
           float dPier = length(xz - uPierLanternPos.xz);
-          float pierGlow = exp(-(dPier * dPier) / 14.0) * uLanternStrength * 0.80;
-          float waveGlint = 0.78 + 0.45 * clamp(dot(N, normalize(vec3(0.2, 1.0, 0.3))), 0.0, 1.0);
-          col += vec3(1.0, 0.78, 0.42) * (boatGlow + dockGlow + isletGlow + pierGlow) * 0.38 * waveGlint;
+          float pierGlow = exp(-(dPier * dPier) / 4.8) * uLanternStrength * 0.22;
+          col += lCol * (boatGlow + dockGlow + isletGlow + pierGlow) * 0.28;
 
           // Subtle wake crest highlight + crisp white world-space scalloped shoreline foam (works on bays & islands!)
           float wakeCrest = smoothstep(0.32, 0.80, abs(simData.r)) * 0.32;
@@ -2816,24 +2828,32 @@ export class CoveEnvironment {
     this.underwaterUniforms.uBoatLightStrength.value = this.waterUniforms.uLanternStrength.value;
 
     const lStr = this.waterUniforms.uLanternStrength.value;
-    this.boathouseLantern.intensity = lStr * 1.15;
+    const dockFlicker = 0.93 + Math.sin(elapsed * 8.2) * 0.05;
+    this.boathouseLantern.intensity = lStr * 0.85 * dockFlicker;
+    const shoreLit = lStr > 0.04;
+    this.shoreLanternGlassMat.color.setHex(shoreLit ? 0xe8a856 : 0xc8b59a);
+    this.shoreLanternGlassMat.opacity = shoreLit ? 0.82 : 0.5;
     if (this.boathouseHalo) {
-      (this.boathouseHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.68, lStr * 0.32);
+      this.boathouseHalo.scale.set(1.25, 1.25, 1);
+      (this.boathouseHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.24, lStr * 0.22) * dockFlicker;
     }
     if (this.isletHalo) {
-      (this.isletHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.65, lStr * 0.30);
+      this.isletHalo.scale.set(1.15, 1.15, 1);
+      (this.isletHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.24, lStr * 0.22);
     }
     if (this.pierHalo) {
-      (this.pierHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.65, lStr * 0.30);
+      this.pierHalo.scale.set(1.15, 1.15, 1);
+      (this.pierHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.24, lStr * 0.22);
     }
 
-    // Flickering Southeast Shoreline Campfire (glows warmly all day, brightest at dusk & starlight!)
-    const fireFlicker = 0.85 + Math.sin(elapsed * 11.5) * 0.1 + Math.cos(elapsed * 17.3) * 0.08;
-    const baseFire = Math.max(0.55, lStr * 0.95);
-    this.campfireLight.intensity = baseFire * 1.35 * fireFlicker;
+    // Flickering Southeast Shoreline Campfire (warm cozy glow without glare!)
+    const fireFlicker = 0.86 + Math.sin(elapsed * 11.5) * 0.09 + Math.cos(elapsed * 17.3) * 0.07;
+    const baseFire = 0.32 + lStr * 0.52;
+    this.campfireLight.intensity = baseFire * 0.95 * fireFlicker;
     if (this.campfireHalo) {
+      this.campfireHalo.scale.set(1.45, 1.45, 1);
       (this.campfireHalo.material as THREE.SpriteMaterial).opacity =
-        Math.min(0.75, 0.22 + lStr * 0.22) * fireFlicker;
+        Math.min(0.28, 0.12 + lStr * 0.16) * fireFlicker;
     }
     this.campfireFlames.forEach((fl, fIdx) => {
       const s = 0.88 + Math.sin(elapsed * 13.0 + fIdx * 2.1) * 0.18;
