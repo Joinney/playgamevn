@@ -5,7 +5,6 @@ import {
   UnderwaterShaderUniforms,
   applyUnderwaterCaustics,
   createPainterlyRockTexture,
-  createRoofShingleTexture,
   createWillowFrondTexture,
   createWoodPlankTexture,
   fbm3D
@@ -13,6 +12,7 @@ import {
 import { WaterVFX } from './WaterVFX';
 import { WAVE_DOMAIN_SIZE, WaveSimulation } from './WaveSimulation';
 import { WaterFloraUniforms, buildDynamicLotusAndLilyEcosystem } from './LotusAndLilyArt3D';
+import { buildRealisticWaterfrontBoathouse } from './BoathouseArt3D';
 
 interface ObstacleCircle {
   x: number;
@@ -245,7 +245,7 @@ export class CoveEnvironment {
     this.boathouseLantern = new THREE.PointLight(0xffa94d, initP.lanternStrength, 10.5, 2.0);
     this.campfireLight = new THREE.PointLight(0xff7b29, 0, 10.0, 2.0);
     this.scene.add(this.campfireLight);
-    this.boathouseWindowMat = new THREE.MeshBasicMaterial({ color: 0xdfe3c8 });
+    this.boathouseWindowMat = new THREE.MeshBasicMaterial({ color: 0x2f434f });
     this.waterfallUniforms = {
       uTime: { value: 0 },
       uWaterDeep: { value: new THREE.Color(0x11586c) },
@@ -934,265 +934,26 @@ export class CoveEnvironment {
   }
 
   /**
-   * Tall-Piling Olive-Cedar Boathouse & Slatted Plank Dock matching final_step_137.png!
+   * Realistic Handcrafted Waterfront Timber Boathouse, Covered Veranda, Boat-Landing Steps,
+   * Stone Chimney & Lived-In Fisherman Props!
    */
   private buildBoathouseAndDock(): void {
-    const bhGroup = new THREE.Group();
-    bhGroup.position.set(-10.8, 0, -8.2);
-    bhGroup.rotation.y = 0.18;
-    bhGroup.scale.setScalar(0.86);
-    this.group.add(bhGroup);
-
-    const plankTex = createWoodPlankTexture();
-    const deckPlankTex = plankTex.clone();
-    deckPlankTex.needsUpdate = true;
-    deckPlankTex.repeat.set(1.4, 1.2);
-
-    const wallClapTex = plankTex.clone();
-    wallClapTex.needsUpdate = true;
-    wallClapTex.repeat.set(1.2, 1.8);
-
-    const roofShingleTex = createRoofShingleTexture();
-    roofShingleTex.repeat.set(2.0, 1.6);
-
-    const woodDeckMat = new THREE.MeshStandardMaterial({
-      map: deckPlankTex,
-      color: 0xd9b88c,
-      roughness: 0.82
-    });
-    const porchFloorMat = new THREE.MeshStandardMaterial({
-      map: deckPlankTex,
-      color: 0x9aa494,
-      roughness: 0.86
-    });
-    const cabinWallMat = new THREE.MeshStandardMaterial({
-      map: wallClapTex,
-      color: 0x7c806a, // Weathered olive-sage cedar planks matching final_step_137.png!
-      roughness: 0.86
-    });
-    const roofMat = new THREE.MeshStandardMaterial({
-      map: roofShingleTex,
-      color: 0xc29276,
-      roughness: 0.8
-    });
-    const mossMat = new THREE.MeshStandardMaterial({ color: 0x6ea155, roughness: 0.88 });
-    const darkTimberMat = new THREE.MeshStandardMaterial({ color: 0x483829, roughness: 0.88 });
-    const pilingMat = new THREE.MeshStandardMaterial({ color: 0x5c5346, roughness: 0.88 });
-    applyUnderwaterCaustics(pilingMat, this.underwaterUniforms);
-
-    const deckY = 1.48; // Elevated high on pilings just like final_step_137.png!
-
-    // Distinct individual deck planks with visible gaps
-    for (let i = 0; i < 15; i++) {
-      const isPorch = i < 10;
-      const plank = new THREE.Mesh(
-        new THREE.BoxGeometry(4.8, 0.12, 0.39),
-        isPorch ? porchFloorMat : woodDeckMat
-      );
-      plank.position.set(0, deckY + ((i * 7) % 3) * 0.006, -2.4 + i * 0.45);
-      plank.castShadow = true;
-      plank.receiveShadow = true;
-      bhGroup.add(plank);
-    }
-
-    [-1.95, 0, 1.95].forEach((sx) => {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 6.7), darkTimberMat);
-      beam.position.set(sx, deckY - 0.15, 0.85);
-      bhGroup.add(beam);
+    const res = buildRealisticWaterfrontBoathouse({
+      parentGroup: this.group,
+      underwaterUniforms: this.underwaterUniforms,
+      windowPaneMat: this.boathouseWindowMat,
+      lanternGlassMat: this.shoreLanternGlassMat,
+      haloTex: this.createHaloTexture(255, 210, 125)
     });
 
-    const foamCollarMat = new THREE.MeshBasicMaterial({
-      color: 0xf7fbfb,
-      transparent: true,
-      opacity: 0.92,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    const pilingCoords: [number, number][] = [
-      [-2.1, -2.1],
-      [2.1, -2.1],
-      [-2.1, 1.1],
-      [2.1, 1.1],
-      [-2.1, 3.9],
-      [2.1, 3.9]
-    ];
-    pilingCoords.forEach(([px, pz], idx) => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 5.8, 12), pilingMat);
-      post.position.set(px, -0.8, pz);
-      post.castShadow = true;
-      bhGroup.add(post);
-
-      if (idx >= 4) {
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.48, 12), darkTimberMat);
-        cap.position.set(px, deckY + 0.26, pz);
-        bhGroup.add(cap);
-
-        const rope = new THREE.Mesh(
-          new THREE.TorusGeometry(0.23, 0.042, 6, 16),
-          new THREE.MeshStandardMaterial({ color: 0xcbb388, roughness: 0.9 })
-        );
-        rope.rotation.x = Math.PI / 2;
-        rope.position.set(px, deckY + 0.24, pz);
-        bhGroup.add(rope);
-      }
-
-      const foam = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.46, 20), foamCollarMat);
-      foam.rotation.x = -Math.PI / 2;
-      foam.position.set(px, 0.035, pz);
-      bhGroup.add(foam);
-    });
-
-    const leftRoom = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.9, 4.2), cabinWallMat);
-    leftRoom.position.set(-1.08, deckY + 1.5, -0.35);
-    leftRoom.castShadow = true;
-    leftRoom.receiveShadow = true;
-    bhGroup.add(leftRoom);
-
-    const backRoom = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.9, 2.0), cabinWallMat);
-    backRoom.position.set(1.12, deckY + 1.5, -1.45);
-    backRoom.castShadow = true;
-    backRoom.receiveShadow = true;
-    bhGroup.add(backRoom);
-
-    const gableShape = new THREE.Shape();
-    gableShape.moveTo(-2.3, 0);
-    gableShape.lineTo(2.3, 0);
-    gableShape.lineTo(0, 1.6);
-    gableShape.closePath();
-    const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 4.25, bevelEnabled: false });
-    const gable = new THREE.Mesh(gableGeo, cabinWallMat);
-    gable.position.set(0, deckY + 2.94, -2.48);
-    gable.castShadow = true;
-    bhGroup.add(gable);
-
-    [
-      [-2.22, 1.75],
-      [0.04, 1.75],
-      [2.18, 1.75],
-      [-2.22, -2.44],
-      [2.18, -2.44]
-    ].forEach(([tx, tz]) => {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.95, 0.16), darkTimberMat);
-      post.position.set(tx, deckY + 1.5, tz);
-      post.castShadow = true;
-      bhGroup.add(post);
-    });
-
-    const roofLeft = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.18, 5.15), roofMat);
-    roofLeft.position.set(-1.28, deckY + 3.68, -0.35);
-    roofLeft.rotation.z = 0.57;
-    roofLeft.castShadow = true;
-    bhGroup.add(roofLeft);
-
-    const roofRight = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.18, 5.15), roofMat);
-    roofRight.position.set(1.28, deckY + 3.68, -0.35);
-    roofRight.rotation.z = -0.57;
-    roofRight.castShadow = true;
-    bhGroup.add(roofRight);
-
-    const mossRidge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 5.22), mossMat);
-    mossRidge.position.set(0, deckY + 4.5, -0.35);
-    bhGroup.add(mossRidge);
-
-    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.98, 0.14), darkTimberMat);
-    winFrame.position.set(-1.1, deckY + 1.65, 1.76);
-    bhGroup.add(winFrame);
-
-    const winPane = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.78), this.boathouseWindowMat);
-    winPane.position.set(-1.1, deckY + 1.65, 1.84);
-    bhGroup.add(winPane);
-
-    const crateGroup = new THREE.Group();
-    crateGroup.position.set(-1.35, deckY + 0.44, 2.5);
-    crateGroup.rotation.y = 0.12;
-    const crateCore = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.76, 0.86), cabinWallMat);
-    crateCore.castShadow = true;
-    crateGroup.add(crateCore);
-    bhGroup.add(crateGroup);
-
-    const ironMat = new THREE.MeshStandardMaterial({ color: 0x23282b, roughness: 0.5, metalness: 0.5 });
-    const barrelGroup = new THREE.Group();
-    barrelGroup.position.set(1.42, deckY + 0.52, 1.95);
-    const barrelBody = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.95, 14), darkTimberMat);
-    barrelBody.castShadow = true;
-    barrelGroup.add(barrelBody);
-    [-0.24, 0.24].forEach((hy) => {
-      const hoop = new THREE.Mesh(new THREE.CylinderGeometry(0.395, 0.395, 0.05, 14), ironMat);
-      hoop.position.y = hy;
-      barrelGroup.add(hoop);
-    });
-    bhGroup.add(barrelGroup);
-
-    const lanternPost = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.75, 0.15), ironMat);
-    lanternPost.position.set(2.1, deckY + 1.15, 3.45);
-    bhGroup.add(lanternPost);
-
-    const lanternArm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.52), ironMat);
-    lanternArm.position.set(2.1, deckY + 1.85, 3.68);
-    bhGroup.add(lanternArm);
-
-    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.16, 8), ironMat);
-    lanternCap.position.set(2.1, deckY + 1.62, 3.9);
-    bhGroup.add(lanternCap);
-
-    const lanternGlass = new THREE.Mesh(
-      new THREE.SphereGeometry(0.14, 10, 10),
-      this.shoreLanternGlassMat
-    );
-    lanternGlass.position.set(2.1, deckY + 1.45, 3.9);
-    bhGroup.add(lanternGlass);
-
-    this.boathouseHalo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: this.createHaloTexture(255, 210, 125),
-        transparent: true,
-        opacity: 0.0,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending
-      })
-    );
-    this.boathouseHalo.scale.set(2.3, 2.3, 1);
-    this.boathouseHalo.position.set(2.1, deckY + 1.45, 3.9);
-    bhGroup.add(this.boathouseHalo);
-
-    this.boathouseLantern.position.set(-8.42, 2.52, -5.22);
+    this.mooredDinghy = res.mooredDinghy;
+    this.boathouseHalo = res.boathouseHalo;
+    this.boathouseLantern.position.copy(res.lanternWorldPos);
     this.scene.add(this.boathouseLantern);
 
-    // Realistic Moored Spare Wooden Dinghy gently bobbing alongside the dock + mooring rope!
-    const dinghy = new THREE.Group();
-    dinghy.position.set(3.25, 0.08, 2.45);
-    dinghy.rotation.y = 0.28;
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x8d5a3b, roughness: 0.78 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xe6decb, roughness: 0.72 });
-    const hullBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.48, 0.42, 12), hullMat);
-    hullBottom.scale.set(0.88, 1, 2.15);
-    hullBottom.castShadow = true;
-    dinghy.add(hullBottom);
-    const gunwale = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.055, 6, 18), trimMat);
-    gunwale.rotation.x = Math.PI / 2;
-    gunwale.scale.set(0.88, 2.15, 1);
-    gunwale.position.y = 0.2;
-    dinghy.add(gunwale);
-    [-0.45, 0.35].forEach((bz) => {
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.24), woodDeckMat);
-      bench.position.set(0, 0.14, bz);
-      dinghy.add(bench);
-    });
-    bhGroup.add(dinghy);
-    this.mooredDinghy = dinghy;
-
-    const tieRopeGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(2.1, deckY + 0.22, 3.85),
-      new THREE.Vector3(2.75, 0.62, 3.4),
-      new THREE.Vector3(3.15, 0.26, 3.65)
-    ]);
-    bhGroup.add(
-      new THREE.Line(tieRopeGeo, new THREE.LineBasicMaterial({ color: 0xd4be94 }))
-    );
-
-    this.obstacles.push({ x: -10.8, z: -7.9, r: 3.5 });
-    this.obstacles.push({ x: -10.2, z: -5.4, r: 2.4 });
-    this.obstacles.push({ x: -7.65, z: -5.65, r: 1.25 }); // Moored wooden dinghy clearance
+    this.obstacles.push({ x: -10.8, z: -7.9, r: 3.6 });
+    this.obstacles.push({ x: -10.2, z: -5.2, r: 2.5 });
+    this.obstacles.push({ x: -7.15, z: -5.35, r: 1.45 }); // Boat-landing steps & moored wooden dinghy
   }
 
   /**
@@ -2864,11 +2625,12 @@ export class CoveEnvironment {
       this.mooredDinghy.rotation.x = Math.cos(elapsed * 1.1) * 0.025;
     }
 
-    const winLit = Math.min(1, lStr * 0.68);
+    // Realistic window glass: cool shadowy interior depth by day, cozy warm amber hearth glow at dusk/night!
+    const winLit = Math.min(1, lStr * 0.95);
     this.boathouseWindowMat.color.setRGB(
-      0.85 + winLit * 0.15,
-      0.87 + winLit * 0.03,
-      0.74 - winLit * 0.16
+      THREE.MathUtils.lerp(0.18, 0.94, winLit),
+      THREE.MathUtils.lerp(0.26, 0.72, winLit),
+      THREE.MathUtils.lerp(0.32, 0.38, winLit)
     );
 
     for (const frond of this.willowFronds) {
