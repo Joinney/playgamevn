@@ -170,14 +170,15 @@ function createOtterHeadTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Seamless 5-Bone Skinned Otter Body + Plush Tapered Tail Geometry (ZERO sphere-ball seams!)
- * Neck collar = +0.34 Z, Hips = -0.26 Z, Tail tip = -0.92 Z.
+ * Seamless 5-Bone Skinned Sleek Mustelid River Otter Body + Long Buoyant Rudder Tail!
+ * True lithe river-otter ~4:1 torso length-to-width ratio (NOT short or chubby!):
+ * Neck collar = +0.52 Z, Hips = -0.52 Z, Long tapered tail tip = -1.36 Z (total length = 1.88!).
  */
 function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
-  const rings = 34;
+  const rings = 40;
   const radialSegs = 22;
-  const zStart = 0.34;
-  const zEnd = -0.92;
+  const zStart = 0.52;
+  const zEnd = -1.36;
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -185,9 +186,9 @@ function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
   const skinWeights: number[] = [];
   const indices: number[] = [];
 
-  // 5 Spine Bones at z = [+0.22, 0.00, -0.24, -0.50, -0.74]
+  // 5 Spine Bones spaced along the elongated lithe spine: [+0.36, +0.02, -0.34, -0.72, -1.08]
   const computeSkin = (u: number): [number, number, number, number] => {
-    const pos = Math.max(0, Math.min(4, (u - 0.08) * 4.6));
+    const pos = Math.max(0, Math.min(4, (u - 0.07) * 4.55));
     const b0 = Math.min(3, Math.floor(pos));
     const b1 = b0 + 1;
     const f = pos - b0;
@@ -196,7 +197,7 @@ function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
   };
 
   for (let i = 0; i <= rings; i++) {
-    const u = i / rings; // 0 = neck (+0.34), 0.52 = tail root (-0.32), 1.0 = tail tip (-0.92)
+    const u = i / rings; // 0 = neck (+0.52), 0.55 = tail root (-0.51), 1.0 = tail tip (-1.36)
     const z = zStart + (zEnd - zStart) * u;
 
     let halfW: number;
@@ -204,33 +205,35 @@ function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
     let ventralH: number;
     let yCenterOffset = 0;
 
-    if (u < 0.52) {
-      // Sleek, plump, huggable river-otter torso (supple neck -> full chest -> rounded pear hips)
-      const t = u / 0.52; // 0 at neck -> 1 at tail base
-      const torsoEnv =
-        0.165 +
-        Math.sin(t * Math.PI) * 0.075 +
-        Math.exp(-Math.pow((t - 0.68) * 3.8, 2.0)) * 0.032; // Cute chubby otter hips!
-      const neckClose = u < 0.04 ? Math.pow(u / 0.04, 0.35) : 1.0;
-      halfW = torsoEnv * 1.06 * neckClose;
-      dorsalH = torsoEnv * 0.88 * neckClose;
-      ventralH = torsoEnv * 0.84 * neckClose;
-      yCenterOffset = Math.sin(t * Math.PI) * 0.015;
+    if (u < 0.55) {
+      // Sleek, long, supple, sinuous river-otter neck & streamlined mustelid torso!
+      const t = u / 0.55; // 0 at neck -> 1 at tail base
+      const neckSlender = 0.112 + Math.sin(Math.pow(t, 0.85) * Math.PI) * 0.042;
+      const hipMuscle = Math.exp(-Math.pow((t - 0.72) * 4.2, 2.0)) * 0.014;
+      const torsoR = neckSlender + hipMuscle; // Max radius ~0.158 (width ~0.31 vs 1.04m torso = sleek 3.4:1!)
+      const collarSmooth = u < 0.03 ? Math.pow(u / 0.03, 0.35) : 1.0;
+
+      halfW = torsoR * 0.96 * collarSmooth;
+      dorsalH = torsoR * 0.86 * collarSmooth;
+      ventralH = torsoR * 0.82 * collarSmooth;
+      // Gentle natural arch so the sleek dorsal back rides cleanly above the waterline!
+      yCenterOffset = Math.sin(t * Math.PI) * 0.028 + (1 - t) * 0.025;
     } else {
-      // Thick muscular flattened-oval otter rudder tail tapering smoothly to a rounded tip
-      const t = (u - 0.52) / 0.48; // 0 at tail root -> 1 at tail tip
+      // Long, muscular, buoyant otter tail skimming right along the water surface!
+      const t = (u - 0.55) / 0.45; // 0 at tail root -> 1 at tail tip
       const taper = Math.cos(t * Math.PI * 0.48);
-      halfW = Math.max(0.016, 0.145 * Math.pow(taper, 0.92));
-      dorsalH = Math.max(0.012, 0.112 * Math.pow(taper, 1.05));
-      ventralH = dorsalH * 0.92;
-      yCenterOffset = -t * 0.02;
+      halfW = Math.max(0.014, 0.112 * Math.pow(taper, 0.88));
+      dorsalH = Math.max(0.011, 0.092 * Math.pow(taper, 0.96));
+      ventralH = dorsalH * 0.88;
+      // Keep tail buoyant at surface level instead of sinking underwater!
+      yCenterOffset = 0.012 * (1 - t * 0.6);
     }
 
     const [idx0, idx1, w0, w1] = computeSkin(u);
 
     for (let j = 0; j <= radialSegs; j++) {
       const vFrac = j / radialSegs;
-      const theta = vFrac * Math.PI * 2; // 0 = dorsal (+Y), PI = ventral (-Y)
+      const theta = vFrac * Math.PI * 2;
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
@@ -252,7 +255,6 @@ function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
       const b = (i + 1) * stride + j;
       const c = (i + 1) * stride + (j + 1);
       const d = i * stride + (j + 1);
-      // Outward counter-clockwise winding!
       indices.push(a, d, b);
       indices.push(d, c, b);
     }
@@ -269,10 +271,10 @@ function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Custom Sculpted 3D Cute Otter Head Geometry with Broad Teddy-Cheeks & Short Rounded Snout!
+ * Sleek, Cute, Authentic River-Otter Head Geometry (streamlined flat-crowned skull & defined muzzle!)
  */
 function createSculptedOtterHeadGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.21, 24, 20);
+  const geo = new THREE.SphereGeometry(0.175, 24, 20);
   const pos = geo.attributes.position;
   const uvs = geo.attributes.uv;
 
@@ -281,34 +283,35 @@ function createSculptedOtterHeadGeometry(): THREE.BufferGeometry {
     let y = pos.getY(i);
     let z = pos.getZ(i);
 
-    const nx = x / 0.21;
-    const ny = y / 0.21;
-    const nz = z / 0.21;
+    const nx = x / 0.175;
+    const ny = y / 0.175;
+    const nz = z / 0.175;
 
-    // Characteristic adorable wide-cheeked, gently flattened otter skull
-    x *= 1.14;
-    y *= 0.90;
-    z *= 1.12;
+    // Streamlined hydrodynamic otter skull (sleeker width, longer snout, gently flattened crown)
+    x *= 0.98;
+    y *= 0.84;
+    z *= 1.24;
 
-    // Plump lower cheek pouches on left & right front (+Z, -Y, +-X)
+    // Defined otter whisker-pad cheeks at front muzzle (+Z)
     const cheekPuff =
-      Math.exp(-Math.pow(ny + 0.22, 2.0) * 4.5) *
-      Math.exp(-Math.pow(nz - 0.55, 2.0) * 3.5) *
+      Math.exp(-Math.pow(ny + 0.18, 2.0) * 5.0) *
+      Math.exp(-Math.pow(nz - 0.62, 2.0) * 4.0) *
       Math.abs(nx);
-    x += Math.sign(nx) * cheekPuff * 0.042;
-    z += cheekPuff * 0.024;
+    x += Math.sign(nx) * cheekPuff * 0.028;
+    z += cheekPuff * 0.022;
 
-    // Cute short rounded muzzle protrusion at front (+Z)
-    if (nz > 0.45) {
-      const snoutFactor = Math.pow((nz - 0.45) / 0.55, 1.3) * Math.exp(-Math.pow(ny + 0.08, 2.0) * 3.2);
-      z += snoutFactor * 0.052;
-      y -= snoutFactor * 0.012;
+    // Distinct tapered otter snout projecting forward at +Z
+    if (nz > 0.35) {
+      const snoutFactor =
+        Math.pow((nz - 0.35) / 0.65, 1.2) * Math.exp(-Math.pow(ny + 0.06, 2.0) * 3.0);
+      z += snoutFactor * 0.055;
+      x *= 1.0 - snoutFactor * 0.16;
+      y -= snoutFactor * 0.01;
     }
 
     pos.setXYZ(i, x, y, z);
 
-    // Remap UV cleanly so u = 0.5 is front nose (+Z), v = 1 is crown (+Y), v = 0 is chin (-Y)
-    const azim = Math.atan2(nx, nz); // 0 at +Z front, +-PI at -Z back
+    const azim = Math.atan2(nx, nz);
     const u = 0.5 + azim / (Math.PI * 2);
     const v = Math.max(0, Math.min(1, ny * 0.5 + 0.5));
     uvs.setXY(i, u, v);
@@ -342,24 +345,24 @@ export function createCuteOtterRig(): CuteOtterRig {
   const creamMuzzleMat = new THREE.MeshStandardMaterial({ color: 0xf9eee0, roughness: 0.62 });
   const noseMat = new THREE.MeshStandardMaterial({ color: 0x321c18, roughness: 0.24, metalness: 0.08 });
 
-  // 1. 5-Bone Seamless Skinned Body & Rudder Tail
+  // 1. 5-Bone Elongated Lithe Spine & Buoyant Tail ([+0.36, +0.02, -0.34, -0.72, -1.08])
   const chestBone = new THREE.Bone();
-  chestBone.position.set(0, 0, 0.22);
+  chestBone.position.set(0, 0, 0.36);
 
   const midBone = new THREE.Bone();
-  midBone.position.set(0, 0, -0.22);
+  midBone.position.set(0, 0, -0.34);
   chestBone.add(midBone);
 
   const hipBone = new THREE.Bone();
-  hipBone.position.set(0, 0, -0.24);
+  hipBone.position.set(0, 0, -0.36);
   midBone.add(hipBone);
 
   const tailBaseBone = new THREE.Bone();
-  tailBaseBone.position.set(0, 0, -0.26);
+  tailBaseBone.position.set(0, 0, -0.38);
   hipBone.add(tailBaseBone);
 
   const tailTipBone = new THREE.Bone();
-  tailTipBone.position.set(0, 0, -0.24);
+  tailTipBone.position.set(0, 0, -0.36);
   tailBaseBone.add(tailTipBone);
 
   const bodyGeo = createSeamlessOtterBodyGeometry();
@@ -372,67 +375,72 @@ export function createCuteOtterRig(): CuteOtterRig {
   root.updateMatrixWorld(true);
   skinnedBody.bind(new THREE.Skeleton([chestBone, midBone, hipBone, tailBaseBone, tailTipBone]));
 
-  // 2. Articulated Neck & Expressive Cute Otter Head
+  // 2. Graceful Arched Mustelid Neck & Cute Whiskered Otter Head
   const neckPivot = new THREE.Group();
-  neckPivot.position.set(0, 0.045, 0.11); // Relative to chestBone (world z = +0.33)
+  neckPivot.position.set(0, 0.055, 0.14); // Relative to chestBone (+0.50 world Z)
   chestBone.add(neckPivot);
 
+  // Smooth furry neck cylinder bridging collar to skull seamlessly even on high periscope lift!
+  const neckBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.122, 0.18, 14), bodyFurMat);
+  neckBridge.rotation.x = Math.PI / 4;
+  neckBridge.position.set(0, 0.035, 0.045);
+  neckPivot.add(neckBridge);
+
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.055, 0.11);
+  headGroup.position.set(0, 0.075, 0.105);
   neckPivot.add(headGroup);
 
   const headMesh = new THREE.Mesh(createSculptedOtterHeadGeometry(), headFurMat);
   headMesh.castShadow = true;
   headGroup.add(headMesh);
 
-  // Subtle soft 3D whisker-pad cushions blended cleanly under the nose
-  [-0.044, 0.044].forEach((mx) => {
-    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), creamMuzzleMat);
-    pad.scale.set(1.08, 0.78, 0.88);
-    pad.position.set(mx, -0.026, 0.225);
+  // Prominent 3D puffy cream whisker-pads right at the front of the snout (+Z = 0.225)!
+  [-0.042, 0.042].forEach((mx) => {
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), creamMuzzleMat);
+    pad.scale.set(1.08, 0.82, 0.95);
+    pad.position.set(mx, -0.018, 0.222);
     headGroup.add(pad);
   });
 
   // Cute heart-button glossy nose + specular highlight!
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), noseMat);
-  nose.scale.set(1.22, 0.88, 0.85);
-  nose.position.set(0, 0.015, 0.268);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), noseMat);
+  nose.scale.set(1.22, 0.86, 0.88);
+  nose.position.set(0, 0.016, 0.268);
   headGroup.add(nose);
 
   const noseShine = new THREE.Mesh(
-    new THREE.SphereGeometry(0.009, 6, 6),
+    new THREE.SphereGeometry(0.008, 6, 6),
     new THREE.MeshBasicMaterial({ color: 0xfff0ea })
   );
-  noseShine.position.set(-0.01, 0.026, 0.292);
+  noseShine.position.set(-0.009, 0.025, 0.292);
   headGroup.add(noseShine);
 
-  // Big, Soulful, Upward-Angled Expressive Otter Eyes (read super clearly from isometric camera!)
+  // Big, Soulful, Expressive Otter Eyes
   const irisMat = new THREE.MeshBasicMaterial({ color: 0x5c371c });
   const pupilMat = new THREE.MeshBasicMaterial({ color: 0x100c0b });
   const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
   const makeExpressiveEye = (side: -1 | 1): THREE.Group => {
     const eg = new THREE.Group();
-    eg.position.set(side * 0.098, 0.058, 0.195);
-    eg.rotation.y = side * 0.34;
-    eg.rotation.x = -0.24; // Tilted slightly upward toward isometric camera!
+    eg.position.set(side * 0.082, 0.052, 0.178);
+    eg.rotation.y = side * 0.32;
+    eg.rotation.x = -0.24;
 
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), irisMat);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), irisMat);
     iris.scale.set(0.88, 1.0, 0.55);
     eg.add(iris);
 
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), pupilMat);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.031, 10, 10), pupilMat);
     pupil.scale.set(0.88, 1.0, 0.58);
     pupil.position.set(0, 0.002, 0.006);
     eg.add(pupil);
 
-    // Big sparkling anime/naturalist upper catchlight + tiny lower-opposite catchlight!
-    const bigGlint = new THREE.Mesh(new THREE.SphereGeometry(0.014, 7, 7), glintMat);
-    bigGlint.position.set(-0.011, 0.014, 0.022);
+    const bigGlint = new THREE.Mesh(new THREE.SphereGeometry(0.012, 7, 7), glintMat);
+    bigGlint.position.set(-0.009, 0.012, 0.020);
     eg.add(bigGlint);
 
-    const tinyGlint = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 6), glintMat);
-    tinyGlint.position.set(0.012, -0.012, 0.021);
+    const tinyGlint = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 6), glintMat);
+    tinyGlint.position.set(0.010, -0.010, 0.019);
     eg.add(tinyGlint);
 
     headGroup.add(eg);
@@ -441,67 +449,97 @@ export function createCuteOtterRig(): CuteOtterRig {
   const leftEyeGroup = makeExpressiveEye(-1);
   const rightEyeGroup = makeExpressiveEye(1);
 
-  // Cute Little Rounded Side Ears with Rosy-Cream Inner Fluff!
+  // Cute Little Rounded Low-Set Otter Ears with Rosy-Cream Inner Fluff!
   [-1, 1].forEach((side) => {
     const earGroup = new THREE.Group();
-    earGroup.position.set(side * 0.195, 0.088, 0.015);
+    earGroup.position.set(side * 0.158, 0.072, 0.01);
     earGroup.rotation.y = side * 0.42;
     earGroup.rotation.z = -side * 0.18;
 
-    const outer = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), outerEarMat);
+    const outer = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), outerEarMat);
     outer.scale.set(0.72, 0.92, 0.52);
     earGroup.add(outer);
 
-    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), pinkBeanMat);
+    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), pinkBeanMat);
     inner.scale.set(0.68, 0.82, 0.42);
-    inner.position.set(0, -0.002, 0.016);
+    inner.position.set(0, -0.002, 0.014);
     earGroup.add(inner);
 
     headGroup.add(earGroup);
   });
 
-  // Delicate, Fine, Translucent Whiskers (hair-thin, never thick white tusks!)
-  const whiskerPts: THREE.Vector3[] = [];
-  [-1, 1].forEach((side) => {
-    [-1, 0, 1].forEach((row) => {
-      const y0 = -0.02 + row * 0.013;
-      whiskerPts.push(
-        new THREE.Vector3(side * 0.072, y0, 0.235),
-        new THREE.Vector3(side * 0.195, y0 - 0.018 + row * 0.008, 0.185)
-      );
-    });
+  // SIGNATURE PROMINENT 3D FRONT OTTER WHISKERS (12 Curved Tapered 3D Bristles sprouting right off the front snout!)
+  const whiskerMat = new THREE.MeshStandardMaterial({
+    color: 0xfffcf5,
+    emissive: 0xfff8eb,
+    emissiveIntensity: 0.22,
+    roughness: 0.35
   });
-  const whiskerGeo = new THREE.BufferGeometry().setFromPoints(whiskerPts);
-  const whiskerLines = new THREE.LineSegments(
-    whiskerGeo,
-    new THREE.LineBasicMaterial({ color: 0xfffaf2, transparent: true, opacity: 0.72 })
-  );
-  headGroup.add(whiskerLines);
+  [-1, 1].forEach((side) => {
+    // 5 fanned muzzle vibrissae per side projecting forward & outward clearly in front of the cheeks!
+    const fanSpecs: [number, number, number, number][] = [
+      [0.0, 0.258, 0.28, 0.025],    // Upper forward whisker
+      [-0.010, 0.262, 0.31, -0.005], // Mid-upper long forward whisker
+      [-0.020, 0.258, 0.32, -0.035], // Center longest signature otter whisker
+      [-0.028, 0.248, 0.29, -0.062], // Lower-mid drooping whisker
+      [-0.034, 0.236, 0.24, -0.082]  // Chin-side whisker
+    ];
+    fanSpecs.forEach(([yStart, zStart, xSpan, yDrop], wIdx) => {
+      const p0 = new THREE.Vector3(side * 0.048, yStart, zStart);
+      const p1 = new THREE.Vector3(side * (0.048 + xSpan * 0.52), yStart + yDrop * 0.32, zStart + 0.018 - wIdx * 0.006);
+      const p2 = new THREE.Vector3(side * (0.048 + xSpan), yStart + yDrop, zStart - 0.035 - wIdx * 0.012);
+      const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+      const wGeo = new THREE.TubeGeometry(curve, 7, 0.0034, 5, false);
+      // Taper whisker from root to fine tip!
+      const wp = wGeo.attributes.position;
+      const wUv = wGeo.attributes.uv;
+      for (let k = 0; k < wp.count; k++) {
+        const t = wUv.getX(k);
+        const center = curve.getPoint(t);
+        const taper = 1.0 - t * 0.72;
+        wp.setXYZ(
+          k,
+          center.x + (wp.getX(k) - center.x) * taper,
+          center.y + (wp.getY(k) - center.y) * taper,
+          center.z + (wp.getZ(k) - center.z) * taper
+        );
+      }
+      wGeo.computeVertexNormals();
+      headGroup.add(new THREE.Mesh(wGeo, whiskerMat));
+    });
 
-  // 3. Cute Plump Front Paws with Pink Toe-Beans & Webbed Hind Flippers!
+    // Cute subtle eyebrow vibrissa above each eye!
+    const browCurve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(side * 0.072, 0.086, 0.185),
+      new THREE.Vector3(side * 0.115, 0.118, 0.175),
+      new THREE.Vector3(side * 0.155, 0.112, 0.145)
+    );
+    headGroup.add(new THREE.Mesh(new THREE.TubeGeometry(browCurve, 5, 0.0022, 4, false), whiskerMat));
+  });
+
+  // 3. Sleek Proportionate Front Paws with Pink Toe-Beans & Webbed Hind Flippers!
   const makeFrontPaw = (side: -1 | 1): THREE.Group => {
     const pg = new THREE.Group();
-    pg.position.set(side * 0.155, -0.075, 0.02); // Relative to chestBone
+    pg.position.set(side * 0.118, -0.055, -0.02); // Relative to chestBone
 
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.095, 6, 8), darkMittenMat);
-    arm.position.set(0, -0.045, 0.02);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.085, 6, 8), darkMittenMat);
+    arm.position.set(0, -0.04, 0.02);
     arm.rotation.x = -0.35;
     pg.add(arm);
 
-    const mitten = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), darkMittenMat);
-    mitten.scale.set(1.05, 0.68, 1.25);
-    mitten.position.set(0, -0.095, 0.055);
+    const mitten = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), darkMittenMat);
+    mitten.scale.set(1.02, 0.65, 1.25);
+    mitten.position.set(0, -0.082, 0.05);
     pg.add(mitten);
 
-    // Rosy palm pad + 4 tiny toe beans on underside of paw!
-    const palmBean = new THREE.Mesh(new THREE.SphereGeometry(0.028, 7, 6), pinkBeanMat);
+    const palmBean = new THREE.Mesh(new THREE.SphereGeometry(0.022, 7, 6), pinkBeanMat);
     palmBean.scale.set(1.1, 0.45, 1.0);
-    palmBean.position.set(0, -0.125, 0.05);
+    palmBean.position.set(0, -0.106, 0.045);
     pg.add(palmBean);
 
     for (let t = -1.5; t <= 1.5; t += 1) {
-      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), darkMittenMat);
-      toe.position.set(t * 0.019, -0.096, 0.112);
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 6), darkMittenMat);
+      toe.position.set(t * 0.015, -0.084, 0.098);
       pg.add(toe);
     }
 
@@ -513,26 +551,26 @@ export function createCuteOtterRig(): CuteOtterRig {
 
   const makeHindFlipper = (side: -1 | 1): THREE.Group => {
     const hg = new THREE.Group();
-    hg.position.set(side * 0.165, -0.075, -0.02); // Relative to hipBone
+    hg.position.set(side * 0.125, -0.052, -0.04); // Relative to hipBone
 
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.10, 6, 8), darkMittenMat);
-    thigh.position.set(0, -0.04, -0.02);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.09, 6, 8), darkMittenMat);
+    thigh.position.set(0, -0.035, -0.02);
     hg.add(thigh);
 
-    const flipper = new THREE.Mesh(new THREE.SphereGeometry(0.074, 10, 8), darkMittenMat);
-    flipper.scale.set(1.15, 0.42, 1.48);
-    flipper.position.set(0, -0.095, 0.035);
+    const flipper = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), darkMittenMat);
+    flipper.scale.set(1.12, 0.4, 1.48);
+    flipper.position.set(0, -0.082, 0.032);
     hg.add(flipper);
 
-    const heelPad = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 6), pinkBeanMat);
+    const heelPad = new THREE.Mesh(new THREE.SphereGeometry(0.028, 7, 6), pinkBeanMat);
     heelPad.scale.set(1.0, 0.38, 1.15);
-    heelPad.position.set(0, -0.118, 0.035);
+    heelPad.position.set(0, -0.102, 0.032);
     hg.add(heelPad);
 
     for (let t = -1.5; t <= 1.5; t += 1) {
-      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.019, 6, 6), darkMittenMat);
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), darkMittenMat);
       toe.scale.set(0.85, 0.65, 1.45);
-      toe.position.set(t * 0.024, -0.095, 0.125);
+      toe.position.set(t * 0.019, -0.082, 0.105);
       hg.add(toe);
     }
 
@@ -542,26 +580,25 @@ export function createCuteOtterRig(): CuteOtterRig {
   const hindLeftFoot = makeHindFlipper(-1);
   const hindRightFoot = makeHindFlipper(1);
 
-  // 4. Detailed Coral-Pink Ribbed Scallop Shell held on creamy tummy during back-float!
+  // 4. Detailed Coral-Pink Ribbed Scallop Shell held on creamy chest during back-float!
   const scallopShell = new THREE.Group();
   const shellMainMat = new THREE.MeshStandardMaterial({ color: 0xf4a896, roughness: 0.46 });
   const shellRibMat = new THREE.MeshStandardMaterial({ color: 0xfbe3d8, roughness: 0.48 });
-  const valve = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 8), shellMainMat);
+  const valve = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 8), shellMainMat);
   valve.scale.set(1.18, 0.36, 1.05);
   scallopShell.add(valve);
   for (let r = -2; r <= 2; r++) {
-    const rib = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.11, 4, 6), shellRibMat);
+    const rib = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.09, 4, 6), shellRibMat);
     rib.rotation.x = Math.PI / 2;
     rib.rotation.z = r * 0.22;
-    rib.position.set(r * 0.024, -0.018, 0.01);
+    rib.position.set(r * 0.019, -0.015, 0.008);
     scallopShell.add(rib);
   }
-  // In local chestBone space, tummy is -Y (`-0.175`). When rolled 180 deg onto back, -Y points UP (+Y)!
-  scallopShell.position.set(0, -0.175, -0.04);
+  scallopShell.position.set(0, -0.132, -0.06);
   scallopShell.visible = false;
   chestBone.add(scallopShell);
 
-  root.scale.setScalar(1.26);
+  root.scale.setScalar(1.08);
 
   return {
     root,

@@ -695,9 +695,11 @@ export class WildlifeAndFish {
     const dx = nextOx - oRoot.position.x;
     const dz = nextOz - oRoot.position.z;
 
-    // Float slightly higher so plush face, creamy throat/tummy & shell stay proudly above water!
-    const baseFloatY = THREE.MathUtils.lerp(0.06, 0.095, this.otterRollBlend) + (nearPlayer && this.otterRollBlend < 0.3 ? 0.035 : 0);
-    oRoot.position.set(nextOx, baseFloatY + Math.sin(elapsed * 3.2) * 0.02, nextOz);
+    // Float higher so the entire sleek elongated back AND long undulating otter tail ride visibly on the water surface!
+    const baseFloatY =
+      THREE.MathUtils.lerp(0.085, 0.105, this.otterRollBlend) +
+      (nearPlayer && this.otterRollBlend < 0.3 ? 0.03 : 0);
+    oRoot.position.set(nextOx, baseFloatY + Math.sin(elapsed * 3.2) * 0.016, nextOz);
 
     if (Math.hypot(dx, dz) > 0.00005) {
       const targetYaw = Math.atan2(dx, dz);
@@ -709,15 +711,16 @@ export class WildlifeAndFish {
 
     this.otterRig.rollGroup.rotation.z = this.otterRollBlend * Math.PI;
 
-    const swimWave = elapsed * 5.4;
+    // Supple sinuous S-wave traveling down the long lithe mustelid body & rudder tail!
+    const swimWave = elapsed * 5.2;
     const undulate = 1.0 - this.otterRollBlend * 0.55;
     const [chestB, midB, hipB, tailBaseB, tailTipB] = this.otterRig.bones;
-    chestB.rotation.y = Math.sin(swimWave) * 0.06 * undulate;
-    midB.rotation.y = Math.sin(swimWave - 0.7) * 0.14 * undulate;
-    hipB.rotation.y = Math.sin(swimWave - 1.4) * 0.20 * undulate;
-    tailBaseB.rotation.y = Math.sin(swimWave - 2.1) * 0.28 * undulate;
-    tailTipB.rotation.y = Math.sin(swimWave - 2.8) * 0.36 * undulate;
-    tailBaseB.rotation.x = Math.cos(swimWave - 1.5) * 0.09;
+    chestB.rotation.y = Math.sin(swimWave) * 0.08 * undulate;
+    midB.rotation.y = Math.sin(swimWave - 0.75) * 0.17 * undulate;
+    hipB.rotation.y = Math.sin(swimWave - 1.5) * 0.24 * undulate;
+    tailBaseB.rotation.y = Math.sin(swimWave - 2.25) * 0.32 * undulate;
+    tailTipB.rotation.y = Math.sin(swimWave - 3.0) * 0.42 * undulate;
+    tailBaseB.rotation.x = Math.sin(swimWave - 1.2) * 0.04;
 
     // Matrix-verified head elevation:
     // - Belly-swimming (roll=0): negative X (-0.34) lifts cute snout, eyes & whiskers UP above water!
