@@ -204,27 +204,27 @@ function createSeamlessOtterBodyGeometry(): THREE.BufferGeometry {
     let ventralH: number;
     let yCenterOffset = 0;
 
-    if (u < 0.55) {
-      // Sleek torso tapering smoothly through the pelvis into a narrow, natural tail root!
-      const t = u / 0.55; // 0 at neck -> 1 at tail root
-      // Smooth bell curve peaking at ribcage/waist (~0.136) and tapering down to 0.048 at tail root (t=1)!
+    if (u < 0.56) {
+      // Supple, well-fed, cuddly otter torso tapering cleanly at the rump into a slender tail root!
+      const t = u / 0.56; // 0 at neck -> 1 at tail root
+      const tailRootR = 0.052;
       const bodyProfile =
-        0.048 +
-        0.052 * (1.0 - Math.pow(t, 1.5)) +
-        0.046 * Math.sin(Math.pow(t, 0.78) * Math.PI);
+        tailRootR +
+        0.072 * (1.0 - Math.pow(t, 2.2)) +
+        0.052 * Math.sin(Math.pow(t, 0.82) * Math.PI);
       const collarSmooth = u < 0.03 ? Math.pow(u / 0.03, 0.35) : 1.0;
 
-      halfW = bodyProfile * 0.96 * collarSmooth;
-      dorsalH = bodyProfile * 0.86 * collarSmooth;
-      ventralH = bodyProfile * 0.82 * collarSmooth;
-      yCenterOffset = Math.sin(t * Math.PI) * 0.024 + (1 - t) * 0.022;
+      halfW = bodyProfile * 1.0 * collarSmooth;
+      dorsalH = bodyProfile * 0.89 * collarSmooth;
+      ventralH = bodyProfile * 0.87 * collarSmooth;
+      yCenterOffset = Math.sin(t * Math.PI) * 0.026 + (1 - t) * 0.022;
     } else {
-      // Slender, whip-smooth tapered river-otter tail (starts at 0.048 and tapers cleanly to 0.008 tip!)
-      const t = (u - 0.55) / 0.45; // 0 at tail root -> 1 at tail tip
-      const tailR = 0.048 * Math.pow(1.0 - t * 0.84, 1.18);
+      // Slender, whip-smooth tapered river-otter tail (starts at 0.052 and tapers cleanly to 0.008 tip!)
+      const t = (u - 0.56) / 0.44; // 0 at tail root -> 1 at tail tip
+      const tailR = 0.052 * Math.pow(1.0 - t * 0.84, 1.18);
       halfW = tailR * 0.96;
-      dorsalH = tailR * 0.86;
-      ventralH = tailR * 0.84;
+      dorsalH = tailR * 0.88;
+      ventralH = tailR * 0.86;
       yCenterOffset = 0.006 * (1 - t);
     }
 
@@ -380,7 +380,7 @@ export function createCuteOtterRig(): CuteOtterRig {
   chestBone.add(neckPivot);
 
   // Smooth furry neck cylinder bridging collar to skull seamlessly even on high periscope lift!
-  const neckBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.122, 0.18, 14), bodyFurMat);
+  const neckBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.132, 0.18, 14), bodyFurMat);
   neckBridge.rotation.x = Math.PI / 4;
   neckBridge.position.set(0, 0.035, 0.045);
   neckPivot.add(neckBridge);
@@ -519,7 +519,7 @@ export function createCuteOtterRig(): CuteOtterRig {
   // 3. Sleek Proportionate Front Paws with Pink Toe-Beans & Webbed Hind Flippers!
   const makeFrontPaw = (side: -1 | 1): THREE.Group => {
     const pg = new THREE.Group();
-    pg.position.set(side * 0.118, -0.055, -0.02); // Relative to chestBone
+    pg.position.set(side * 0.138, -0.062, -0.02); // Relative to chestBone
 
     const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.085, 6, 8), darkMittenMat);
     arm.position.set(0, -0.04, 0.02);
@@ -550,7 +550,7 @@ export function createCuteOtterRig(): CuteOtterRig {
 
   const makeHindFlipper = (side: -1 | 1): THREE.Group => {
     const hg = new THREE.Group();
-    hg.position.set(side * 0.125, -0.052, -0.04); // Relative to hipBone
+    hg.position.set(side * 0.136, -0.056, -0.04); // Relative to hipBone
 
     const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.09, 6, 8), darkMittenMat);
     thigh.position.set(0, -0.035, -0.02);
@@ -593,7 +593,7 @@ export function createCuteOtterRig(): CuteOtterRig {
     rib.position.set(r * 0.019, -0.015, 0.008);
     scallopShell.add(rib);
   }
-  scallopShell.position.set(0, -0.132, -0.06);
+  scallopShell.position.set(0, -0.148, -0.06);
   scallopShell.visible = false;
   chestBone.add(scallopShell);
 
