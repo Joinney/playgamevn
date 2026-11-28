@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CoveZone, TimeOfDay, WeatherMode } from '../types';
 import {
   UnderwaterShaderUniforms,
@@ -162,8 +162,7 @@ export class CoveEnvironment {
   }[] = [];
 
   private willowFronds: THREE.Mesh[] = [];
-  private underwaterReeds: THREE.Mesh[] = [];
-  private lilyPads: THREE.Object3D[] = [];
+  private aboveWaterGroup = new THREE.Group();
   private fireflies: THREE.Points;
   private fireflyMat: THREE.PointsMaterial;
   private rainLines: THREE.LineSegments;
@@ -184,9 +183,10 @@ export class CoveEnvironment {
     this.vfx = vfx;
     this.waveSim = waveSim;
     this.scene.add(this.group);
+    this.group.add(this.aboveWaterGroup);
 
-    const rtW = Math.max(2, Math.floor(window.innerWidth * Math.min(window.devicePixelRatio, 1.5)));
-    const rtH = Math.max(2, Math.floor(window.innerHeight * Math.min(window.devicePixelRatio, 1.5)));
+    const rtW = Math.max(2, Math.floor(window.innerWidth * 0.5));
+    const rtH = Math.max(2, Math.floor(window.innerHeight * 0.5));
     const depthTex = new THREE.DepthTexture(rtW, rtH);
     depthTex.type = THREE.UnsignedIntType;
     depthTex.format = THREE.DepthFormat;
@@ -223,7 +223,7 @@ export class CoveEnvironment {
     this.sunLight = new THREE.DirectionalLight(initP.sunColor.getHex(), initP.sunIntensity);
     this.sunLight.position.copy(initP.sunPos);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 4;
     this.sunLight.shadow.camera.far = 110;
     const d = 36;
@@ -285,20 +285,20 @@ export class CoveEnvironment {
     const ff = this.createFireflies();
     this.fireflies = ff.points;
     this.fireflyMat = ff.mat;
-    this.group.add(this.fireflies);
+    this.aboveWaterGroup.add(this.fireflies);
 
     const rn = this.createRainSystem();
     this.rainLines = rn.lines;
     this.rainMat = rn.mat;
-    this.group.add(this.rainLines);
+    this.aboveWaterGroup.add(this.rainLines);
 
     this.castReticle = this.createCastReticle();
     this.group.add(this.castReticle);
   }
 
-  public setSize(width: number, height: number, dpr: number): void {
-    const rtW = Math.max(2, Math.floor(width * Math.min(dpr, 1.5)));
-    const rtH = Math.max(2, Math.floor(height * Math.min(dpr, 1.5)));
+  public setSize(width: number, height: number, _dpr: number): void {
+    const rtW = Math.max(2, Math.floor(width * 0.5));
+    const rtH = Math.max(2, Math.floor(height * 0.5));
     this.refractionRT.setSize(rtW, rtH);
   }
 
@@ -315,6 +315,7 @@ export class CoveEnvironment {
     this.waterMesh.visible = false;
     this.vfx.group.visible = false;
     this.waterfallSurfaceFXGroup.visible = false;
+    this.aboveWaterGroup.visible = false;
     const reticleWasVisible = this.castReticle.visible;
     this.castReticle.visible = false;
 
@@ -325,8 +326,72 @@ export class CoveEnvironment {
     this.waterMesh.visible = true;
     this.vfx.group.visible = true;
     this.waterfallSurfaceFXGroup.visible = true;
+    this.aboveWaterGroup.visible = true;
     this.castReticle.visible = reticleWasVisible;
     renderer.setRenderTarget(prevTarget);
+  }
+
+  private batchStaticMeshes(container: THREE.Group): void {
+    container.updateMatrixWorld(true);
+    const invRoot = container.matrixWorld.clone().invert();
+    const buckets = new Map<
+      string,
+      {
+        mat: THREE.Material;
+        cast: boolean;
+        receive: boolean;
+        geos: THREE.BufferGeometry[];
+      }
+    >();
+
+    container.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        const mat = mesh.material as THREE.Material;
+        const key = `${mat.uuid}_${mesh.castShadow ? 1 : 0}_${mesh.receiveShadow ? 1 : 0}`;
+        let bucket = buckets.get(key);
+        if (!bucket) {
+          bucket = {
+            mat,
+            cast: mesh.castShadow,
+            receive: mesh.receiveShadow,
+            geos: []
+          };
+          buckets.set(key, bucket);
+        }
+
+        const relMat = invRoot.clone().multiply(mesh.matrixWorld);
+        let g = mesh.geometry.clone();
+        if (g.index) g = g.toNonIndexed();
+        g.applyMatrix4(relMat);
+
+        const hasMap = Boolean((mat as THREE.MeshStandardMaterial).map);
+        for (const attrName of Object.keys(g.attributes)) {
+          if (attrName !== 'position' && attrName !== 'normal' && !(hasMap && attrName === 'uv')) {
+            g.deleteAttribute(attrName);
+          }
+        }
+        if (!g.attributes.normal) g.computeVertexNormals();
+        if (hasMap && !g.attributes.uv) {
+          g.setAttribute(
+            'uv',
+            new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)
+          );
+        }
+        bucket.geos.push(g);
+      }
+    });
+
+    container.clear();
+    for (const bucket of buckets.values()) {
+      if (bucket.geos.length === 0) continue;
+      const merged = mergeGeometries(bucket.geos, false);
+      bucket.geos.forEach((g) => g.dispose());
+      const batchedMesh = new THREE.Mesh(merged, bucket.mat);
+      batchedMesh.castShadow = bucket.cast;
+      batchedMesh.receiveShadow = bucket.receive;
+      container.add(batchedMesh);
+    }
   }
 
   public getShoreRadius(ang: number): number {
@@ -499,7 +564,7 @@ export class CoveEnvironment {
   }
 
   private buildSeabedAndGreenShore(): void {
-    const geo = new THREE.PlaneGeometry(164, 164, 248, 248);
+    const geo = new THREE.PlaneGeometry(164, 164, 148, 148);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const colors: number[] = [];
@@ -620,6 +685,9 @@ export class CoveEnvironment {
   }
 
   private buildShorelineFloraAndLogs(): void {
+    const floraRoot = new THREE.Group();
+    this.aboveWaterGroup.add(floraRoot);
+
     const stalkMat = new THREE.MeshStandardMaterial({ color: 0x4e8645, roughness: 0.85 });
     const cattailHeadMat = new THREE.MeshStandardMaterial({ color: 0x69452c, roughness: 0.9 });
     const logBarkMat = new THREE.MeshStandardMaterial({ color: 0x6d695e, roughness: 0.9, flatShading: true });
@@ -659,22 +727,21 @@ export class CoveEnvironment {
         if (cy < -0.35 || cy > 0.65) continue;
 
         const h = 1.35 + (s % 3) * 0.3;
-        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.038, h, 6), stalkMat);
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.038, h, 5), stalkMat);
         stalk.position.set(cx, Math.max(-0.08, cy) + h * 0.5, cz);
         stalk.rotation.z = ((s + idx) % 3 - 1) * 0.09;
-        stalk.castShadow = true;
-        this.group.add(stalk);
+        floraRoot.add(stalk);
 
         if (s % 2 === 0) {
-          const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.25, 4, 6), cattailHeadMat);
+          const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.25, 3, 5), cattailHeadMat);
           head.position.set(cx, Math.max(-0.08, cy) + h * 0.78, cz);
           head.rotation.z = stalk.rotation.z;
-          this.group.add(head);
+          floraRoot.add(head);
         }
       }
     });
 
-    // 2. Half-submerged Driftwood Logs & Fallen Shoreline Timbers (great fish & turtle habitat!)
+    // 2. Half-submerged Driftwood Logs & Fallen Shoreline Timbers
     const logSpecs: [number, number, number][] = [
       [-1.95, -0.8, 0.35],
       [2.35, -1.4, 1.12],
@@ -689,20 +756,20 @@ export class CoveEnvironment {
       logGroup.position.set(lx, ly + 0.18, lz);
       logGroup.rotation.y = rotY;
       logGroup.rotation.z = 0.06;
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 2.8, 8), logBarkMat);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 2.8, 7), logBarkMat);
       body.rotation.z = Math.PI / 2;
       body.castShadow = true;
-      const hollow = new THREE.Mesh(new THREE.CircleGeometry(0.22, 8), logEndMat);
+      const hollow = new THREE.Mesh(new THREE.CircleGeometry(0.22, 7), logEndMat);
       hollow.rotation.y = Math.PI / 2;
       hollow.position.x = 1.41;
       logGroup.add(body, hollow);
-      this.group.add(logGroup);
+      floraRoot.add(logGroup);
     });
 
     // 3. Natural Shoreline Boulders & Pebble Clusters around the lake rim
     for (let b = 0; b < 22; b++) {
       const ang = (b / 22) * Math.PI * 2 + 0.13;
-      if (Math.abs(ang + 0.65) < 0.28) continue; // Keep waterfall canyon clear
+      if (Math.abs(ang + 0.65) < 0.28) continue;
       const [rx, rz] = this.getShoreWorldPoint(ang, (b % 3 - 1) * 0.85);
       const ry = this.getBedHeight(rx, rz);
       const scaleX = 0.75 + (b % 4) * 0.38;
@@ -722,13 +789,13 @@ export class CoveEnvironment {
       rock.rotation.y = b * 0.9;
       rock.castShadow = true;
       rock.receiveShadow = true;
-      this.group.add(rock);
+      floraRoot.add(rock);
     }
 
     // 4. Layered Conifer Pines, Silver Birches & Meadow Trees framing the expanded lake
     for (let t = 0; t < 38; t++) {
       const ang = (t / 38) * Math.PI * 2 + (t % 2) * 0.04;
-      if (Math.abs(ang + 0.66) < 0.22) continue; // Behind waterfall cliffs handled separately
+      if (Math.abs(ang + 0.66) < 0.22) continue;
       const inland = 3.2 + (t % 5) * 2.6;
       const [tx, tz] = this.getShoreWorldPoint(ang, inland);
       const ty = Math.max(0.2, this.getBedHeight(tx, tz));
@@ -736,11 +803,11 @@ export class CoveEnvironment {
       if (t % 3 === 0) {
         const pine = this.createPineTree(4.6 + (t % 4) * 0.95, t * 1.3);
         pine.position.set(tx, ty - 0.1, tz);
-        this.group.add(pine);
+        floraRoot.add(pine);
       } else if (t % 3 === 1) {
         const birch = this.createBirchTree(4.2 + (t % 3) * 0.75, t);
         birch.position.set(tx, ty - 0.08, tz);
-        this.group.add(birch);
+        floraRoot.add(birch);
       } else {
         const rad = 2.0 + (t % 3) * 0.55;
         const puff = new THREE.Mesh(
@@ -750,12 +817,12 @@ export class CoveEnvironment {
         puff.position.set(tx, ty + rad * 0.68, tz);
         puff.scale.y = 0.78;
         puff.castShadow = true;
-        this.group.add(puff);
+        floraRoot.add(puff);
       }
     }
 
     // 5. Wildflower Meadow Patches along the sunny grassy banks
-    const petalGeo = new THREE.SphereGeometry(0.085, 6, 5);
+    const petalGeo = new THREE.SphereGeometry(0.085, 5, 4);
     petalGeo.scale(1, 0.55, 1);
     for (let f = 0; f < 28; f++) {
       const ang = (f / 28) * Math.PI * 2 + 0.21;
@@ -769,9 +836,12 @@ export class CoveEnvironment {
         const py = this.getBedHeight(px, pz);
         const blossom = new THREE.Mesh(petalGeo, mat);
         blossom.position.set(px, py + 0.08, pz);
-        this.group.add(blossom);
+        floraRoot.add(blossom);
       }
     }
+
+    // Collapse ~750 perimeter flora/tree/rock/flower meshes into ~14 static batched draw calls!
+    this.batchStaticMeshes(floraRoot);
   }
 
   /**
@@ -1118,24 +1188,36 @@ export class CoveEnvironment {
       wg.add(puff);
     });
 
-    // Broad, graceful chartreuse-green hanging willow ribbon strips reaching down toward the water!
+    // Broad, graceful chartreuse-green hanging willow ribbon strips (batched into 2 swaying curtains = 2 draw calls instead of 68!)
+    const frondGeosA: THREE.BufferGeometry[] = [];
+    const frondGeosB: THREE.BufferGeometry[] = [];
+    const pivotCenter = new THREE.Vector3(1.2, 5.55, 0.55);
     for (let i = 0; i < 68; i++) {
       const angle = (i / 68) * Math.PI * 2;
       const ringLayer = i % 3;
       const dist = 2.2 + ringLayer * 1.05 + Math.sin(i * 1.7) * 0.28;
-      const fx = 1.2 + Math.cos(angle) * dist;
-      const fz = 0.55 + Math.sin(angle) * dist;
+      const fx = 1.2 + Math.cos(angle) * dist - pivotCenter.x;
+      const fy = 5.65 - ringLayer * 0.18 - pivotCenter.y;
+      const fz = 0.55 + Math.sin(angle) * dist - pivotCenter.z;
       const len = 3.8 + (i % 5) * 0.52;
 
-      const frondGeo = new THREE.PlaneGeometry(0.28, len, 1, 5);
+      const frondGeo = new THREE.PlaneGeometry(0.28, len, 1, 3).toNonIndexed();
       frondGeo.translate(0, -len / 2, 0);
-      const frond = new THREE.Mesh(frondGeo, frondMat);
-      frond.position.set(fx, 5.65 - ringLayer * 0.18, fz);
-      frond.rotation.y = angle + 0.35;
-      frond.userData.phase = i * 0.42;
-      wg.add(frond);
-      this.willowFronds.push(frond);
+      frondGeo.rotateY(angle + 0.35);
+      frondGeo.translate(fx, fy, fz);
+      if (i % 2 === 0) frondGeosA.push(frondGeo);
+      else frondGeosB.push(frondGeo);
     }
+
+    [frondGeosA, frondGeosB].forEach((list, idx) => {
+      const merged = mergeGeometries(list, false);
+      list.forEach((g) => g.dispose());
+      const curtain = new THREE.Mesh(merged, frondMat);
+      curtain.position.copy(pivotCenter);
+      curtain.userData.phase = idx * 1.8;
+      wg.add(curtain);
+      this.willowFronds.push(curtain);
+    });
 
     this.obstacles.push({ x: -17.2, z: -8.6, r: 4.5 });
   }
@@ -2107,6 +2189,9 @@ export class CoveEnvironment {
       [-1.2, -1.48, -13.6, 2.4, 1.02, 2.2]
     ];
 
+    const subStaticRoot = new THREE.Group();
+    this.group.add(subStaticRoot);
+
     boulders.forEach(([bx, by, bz, rx, ry, rz], idx) => {
       const geo = this.createSculptedRockGeo(
         rx,
@@ -2116,14 +2201,14 @@ export class CoveEnvironment {
         'parallel-diagonal',
         0.055,
         false,
-        4,
+        3,
         true
       );
       const mesh = new THREE.Mesh(geo, subRockMat);
       mesh.position.set(bx, by, bz);
       mesh.rotation.y = 0.35 + (idx % 3) * 0.22;
       mesh.receiveShadow = true;
-      this.group.add(mesh);
+      subStaticRoot.add(mesh);
     });
 
     const reedMat = new THREE.MeshStandardMaterial({
@@ -2141,26 +2226,31 @@ export class CoveEnvironment {
       [18.6, 1.8], [19.4, 8.4], [12.5, -8.8], [6.4, -12.4],
       [-6.8, -14.2], [-12.6, 15.8], [2.4, 20.2], [15.8, 18.4]
     ];
+
+    // Single InstancedMesh for all 120 underwater reed blades (1 draw call instead of 120!)
+    const baseBladeGeo = new THREE.PlaneGeometry(0.14, 1.35, 1, 4);
+    const bp = baseBladeGeo.attributes.position;
+    for (let k = 0; k < bp.count; k++) {
+      const y = bp.getY(k) + 0.675;
+      const t = y / 1.35;
+      bp.setXYZ(k, bp.getX(k) * (1 - t * 0.82), y, Math.sin(t * 2.2) * 0.14);
+    }
+    baseBladeGeo.computeVertexNormals();
+    const reedInst = new THREE.InstancedMesh(baseBladeGeo, reedMat, reedSpots.length * 5);
+    const dummy = new THREE.Object3D();
+    let rIdx = 0;
     reedSpots.forEach(([rx, rz], idx) => {
       const bedY = this.getBedHeight(rx, rz);
       for (let b = 0; b < 5; b++) {
-        const h = 1.05 + (b % 3) * 0.36;
-        const bladeGeo = new THREE.PlaneGeometry(0.14, h, 1, 5);
-        const bp = bladeGeo.attributes.position;
-        for (let k = 0; k < bp.count; k++) {
-          const y = bp.getY(k) + h / 2;
-          const t = y / h;
-          bp.setXYZ(k, bp.getX(k) * (1 - t * 0.82), y, Math.sin(t * 2.2) * 0.14);
-        }
-        bladeGeo.computeVertexNormals();
-        const blade = new THREE.Mesh(bladeGeo, reedMat);
-        blade.position.set(rx + (b - 2) * 0.22, bedY, rz + ((b * 5) % 3 - 1) * 0.22);
-        blade.rotation.y = idx + b * 0.9;
-        blade.userData.phase = idx * 0.8 + b;
-        this.group.add(blade);
-        this.underwaterReeds.push(blade);
+        dummy.position.set(rx + (b - 2) * 0.22, bedY, rz + ((b * 5) % 3 - 1) * 0.22);
+        dummy.rotation.set(0, idx + b * 0.9, ((b % 3) - 1) * 0.08);
+        dummy.scale.set(1, 0.82 + (b % 3) * 0.25, 1);
+        dummy.updateMatrix();
+        reedInst.setMatrixAt(rIdx++, dummy.matrix);
       }
     });
+    reedInst.instanceMatrix.needsUpdate = true;
+    this.group.add(reedInst);
 
     const coralMat = new THREE.MeshStandardMaterial({ color: 0xb56d63, roughness: 0.82 });
     applyUnderwaterCaustics(coralMat, this.underwaterUniforms);
@@ -2170,9 +2260,9 @@ export class CoveEnvironment {
     coralCoords.forEach(([cx, cz]) => {
       const cy = this.getBedHeight(cx, cz);
       for (let k = 0; k < 4; k++) {
-        const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.4 + (k % 2) * 0.15, 7), coralMat);
+        const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.4 + (k % 2) * 0.15, 6), coralMat);
         knob.position.set(cx + (k - 1.5) * 0.22, cy + 0.2, cz + ((k * 3) % 3 - 1) * 0.18);
-        this.group.add(knob);
+        subStaticRoot.add(knob);
       }
     });
 
@@ -2183,14 +2273,23 @@ export class CoveEnvironment {
       starGroup.position.set(sx, this.getBedHeight(sx, sz) + 0.08, sz);
       starGroup.rotation.y = sIdx * 0.9;
       for (let a = 0; a < 5; a++) {
-        const arm = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.42, 6), starMat);
+        const arm = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.42, 5), starMat);
         arm.rotation.z = Math.PI / 2;
         arm.rotation.y = (a / 5) * Math.PI * 2;
         arm.position.set(Math.cos((a / 5) * Math.PI * 2) * 0.16, 0, Math.sin((a / 5) * Math.PI * 2) * 0.16);
         starGroup.add(arm);
       }
-      this.group.add(starGroup);
+      subStaticRoot.add(starGroup);
     });
+
+    // Note: Keep boulders individual so vUwLocalPos diagonal bedrock striations stay in boulder-local space,
+    // and batch corals + starfish!
+    const coralStarOnly = new THREE.Group();
+    while (subStaticRoot.children.length > boulders.length) {
+      coralStarOnly.add(subStaticRoot.children[boulders.length]);
+    }
+    this.batchStaticMeshes(coralStarOnly);
+    this.group.add(coralStarOnly);
   }
 
   private buildLilyPads(): void {
@@ -2209,7 +2308,7 @@ export class CoveEnvironment {
     const petalInnerMat = new THREE.MeshStandardMaterial({ color: 0xfbe1ea, roughness: 0.5 });
     const stamenMat = new THREE.MeshStandardMaterial({ color: 0xf7d86a, roughness: 0.65 });
 
-    const basePadGeo = new THREE.PlaneGeometry(2, 2, 12, 12);
+    const basePadGeo = new THREE.PlaneGeometry(2, 2, 8, 8);
     basePadGeo.rotateX(-Math.PI / 2);
     const pPos = basePadGeo.attributes.position;
     for (let i = 0; i < pPos.count; i++) {
@@ -2230,6 +2329,12 @@ export class CoveEnvironment {
       { cx: 2.8, cz: 19.5, count: 11, spread: 3.6 }
     ];
 
+    // Pre-collect valid lily pad & lotus matrices -> 422 draw calls collapsed into 4 InstancedMeshes!
+    const padTransforms: THREE.Matrix4[][] = [[], [], []];
+    const lotusRoot = new THREE.Group();
+    this.aboveWaterGroup.add(lotusRoot);
+    const dummy = new THREE.Object3D();
+
     let idx = 0;
     clusters.forEach((cl) => {
       for (let i = 0; i < cl.count; i++) {
@@ -2240,25 +2345,20 @@ export class CoveEnvironment {
         const pz = cl.cz + Math.sin(ang) * dist;
         if (this.getBedHeight(px, pz) > -0.35) continue;
 
-        const padHolder = new THREE.Group();
-        padHolder.position.set(px, 0.032 + (idx % 4) * 0.003, pz);
-        padHolder.rotation.y = (idx * 1.93) % (Math.PI * 2);
-        padHolder.userData.phase = idx * 0.75;
-        padHolder.userData.baseY = padHolder.position.y;
-
+        const py = 0.032 + (idx % 4) * 0.003;
         const radius = 0.54 + (idx % 5) * 0.11;
-        const padMesh = new THREE.Mesh(basePadGeo, padMats[idx % padMats.length]);
-        padMesh.scale.set(radius, 1, radius);
-        padMesh.castShadow = true;
-        padMesh.receiveShadow = true;
-        padHolder.add(padMesh);
+        dummy.position.set(px, py, pz);
+        dummy.rotation.set(0, (idx * 1.93) % (Math.PI * 2), 0);
+        dummy.scale.set(radius, 1, radius);
+        dummy.updateMatrix();
+        padTransforms[idx % 3].push(dummy.matrix.clone());
 
         if (idx % 6 === 0) {
           const lotus = new THREE.Group();
-          lotus.position.y = 0.03;
+          lotus.position.set(px, py + 0.03, pz);
           for (let p = 0; p < 8; p++) {
             const pa = (p / 8) * Math.PI * 2;
-            const petal = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), petalOuterMat);
+            const petal = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), petalOuterMat);
             petal.scale.set(0.55, 0.28, 1.25);
             petal.position.set(Math.sin(pa) * 0.13, 0.05, Math.cos(pa) * 0.13);
             petal.rotation.y = pa;
@@ -2267,31 +2367,38 @@ export class CoveEnvironment {
           }
           for (let p = 0; p < 6; p++) {
             const pa = (p / 6) * Math.PI * 2 + 0.25;
-            const petal = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), petalInnerMat);
+            const petal = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 6), petalInnerMat);
             petal.scale.set(0.52, 0.35, 1.1);
             petal.position.set(Math.sin(pa) * 0.075, 0.09, Math.cos(pa) * 0.075);
             petal.rotation.y = pa;
             petal.rotation.x = -0.68;
             lotus.add(petal);
           }
-          const bud = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), stamenMat);
+          const bud = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), stamenMat);
           bud.position.y = 0.1;
           lotus.add(bud);
-          padHolder.add(lotus);
+          lotusRoot.add(lotus);
         }
-
-        this.group.add(padHolder);
-        this.lilyPads.push(padHolder);
       }
+    });
+
+    this.batchStaticMeshes(lotusRoot);
+
+    padTransforms.forEach((mats, mIdx) => {
+      if (mats.length === 0) return;
+      const inst = new THREE.InstancedMesh(basePadGeo, padMats[mIdx], mats.length);
+      inst.receiveShadow = true;
+      mats.forEach((m, i) => inst.setMatrixAt(i, m));
+      inst.instanceMatrix.needsUpdate = true;
+      this.aboveWaterGroup.add(inst);
     });
   }
 
   /**
    * Crystal-Clear Jewel-Teal Two-Pass Refraction Water Shader + Crisp Dancing Sun Sparkles!
-   * Matches final_step_137.png!
    */
   private createWaterMesh(): THREE.Mesh {
-    const geo = new THREE.PlaneGeometry(164, 164, 256, 256);
+    const geo = new THREE.PlaneGeometry(164, 164, 160, 160);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
@@ -2749,16 +2856,8 @@ export class CoveEnvironment {
 
     for (const frond of this.willowFronds) {
       const ph = frond.userData.phase as number;
-      frond.rotation.z = Math.sin(elapsed * 1.35 + ph) * 0.08;
-      frond.rotation.x = Math.cos(elapsed * 1.05 + ph) * 0.035;
-    }
-    for (const reed of this.underwaterReeds) {
-      reed.rotation.z = Math.sin(elapsed * 1.6 + (reed.userData.phase as number)) * 0.13;
-    }
-    for (const pad of this.lilyPads) {
-      const ph = pad.userData.phase as number;
-      pad.position.y = (pad.userData.baseY as number) + Math.sin(elapsed * 1.4 + ph) * 0.008;
-      pad.rotation.z = Math.sin(elapsed * 1.1 + ph) * 0.025;
+      frond.rotation.z = Math.sin(elapsed * 1.25 + ph) * 0.038;
+      frond.rotation.x = Math.cos(elapsed * 0.95 + ph) * 0.025;
     }
 
     this.fireflyMat.opacity += (target.fireflyAlpha * 0.85 - this.fireflyMat.opacity) * lerpRate;

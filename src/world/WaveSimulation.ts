@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
-const SIM_RES = 384;
-export const WAVE_DOMAIN_SIZE = 96.0; // World [-48 .. +48] in X and Z across expanded multi-bay lake
-const MAX_DROPS_PER_STEP = 16;
+const SIM_RES = 256;
+export const WAVE_DOMAIN_SIZE = 92.0; // World [-46 .. +46] in X and Z across expanded multi-bay lake
+const MAX_DROPS_PER_STEP = 12;
 
 /**
  * Real-Time GPU 2D Shallow-Water Wave Equation Simulation (Ping-Pong FBO).
@@ -166,29 +166,26 @@ export class WaveSimulation {
 
   public step(renderer: THREE.WebGLRenderer, dt: number): void {
     this.stepAccum += Math.min(dt, 0.05);
-    const fixedDt = 1 / 60;
+    const fixedDt = 1 / 50;
     if (this.stepAccum < fixedDt && this.dropCount === 0) return;
 
     const prevTarget = renderer.getRenderTarget();
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
 
-    const subSteps = Math.min(2, Math.max(1, Math.floor(this.stepAccum / fixedDt)));
     this.stepAccum = 0;
 
-    for (let s = 0; s < subSteps; s++) {
-      // 1. Integrate heightfield PDE + apply impulses on first substep
-      this.quad.material = this.simMat;
-      this.simMat.uniforms.uState.value = this.currentRT.texture;
-      this.simMat.uniforms.uDropCount.value = s === 0 ? this.dropCount : 0;
+    // 1. Single fast PDE integration step per frame
+    this.quad.material = this.simMat;
+    this.simMat.uniforms.uState.value = this.currentRT.texture;
+    this.simMat.uniforms.uDropCount.value = this.dropCount;
 
-      renderer.setRenderTarget(this.nextRT);
-      renderer.render(this.simScene, this.simCam);
+    renderer.setRenderTarget(this.nextRT);
+    renderer.render(this.simScene, this.simCam);
 
-      const tmp = this.currentRT;
-      this.currentRT = this.nextRT;
-      this.nextRT = tmp;
-    }
+    let tmp = this.currentRT;
+    this.currentRT = this.nextRT;
+    this.nextRT = tmp;
 
     this.dropCount = 0;
 
@@ -198,7 +195,7 @@ export class WaveSimulation {
     renderer.setRenderTarget(this.nextRT);
     renderer.render(this.simScene, this.simCam);
 
-    const tmp = this.currentRT;
+    tmp = this.currentRT;
     this.currentRT = this.nextRT;
     this.nextRT = tmp;
 

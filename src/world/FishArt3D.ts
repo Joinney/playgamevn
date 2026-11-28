@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SpeciesDef } from '../types';
 import { UnderwaterShaderUniforms, applyUnderwaterCaustics } from './ProceduralArt';
 
@@ -6,10 +7,7 @@ export interface DetailedFishRig {
   root: THREE.Group;
   skinnedBody: THREE.SkinnedMesh;
   bones: [THREE.Bone, THREE.Bone, THREE.Bone, THREE.Bone];
-  leftPectoral: THREE.Mesh;
-  rightPectoral: THREE.Mesh;
-  dorsalFin: THREE.Mesh;
-  tailFinGroup: THREE.Group;
+  tailFinMesh: THREE.Mesh;
 }
 
 type FishArchetype = 'perch' | 'sunfish' | 'darter' | 'trout' | 'koi' | 'catfish' | 'veilfin' | 'sovereign';
@@ -66,6 +64,27 @@ function rgbCss(r: number, g: number, b: number, a = 1): string {
 const bodyTexCache = new Map<string, THREE.CanvasTexture>();
 const finTexCache = new Map<string, THREE.CanvasTexture>();
 const bodyGeoCache = new Map<string, THREE.BufferGeometry>();
+const bodyMatCache = new Map<string, THREE.MeshStandardMaterial>();
+const finMatCache = new Map<string, THREE.MeshStandardMaterial>();
+const headDetailsGeoCache = new Map<string, THREE.BufferGeometry>();
+const bodyFinsGeoCache = new Map<string, THREE.BufferGeometry>();
+const tailFinGeoCache = new Map<string, THREE.BufferGeometry>();
+const sharedEyeVertexColorMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+
+function paintVertexColor(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+  nonIdx.deleteAttribute('uv');
+  const count = nonIdx.attributes.position.count;
+  const col = new THREE.Color(hex);
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = col.r;
+    colors[i * 3 + 1] = col.g;
+    colors[i * 3 + 2] = col.b;
+  }
+  nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return nonIdx;
+}
 
 /**
  * High-Resolution 256x256 Hand-Painted Iridescent Fish Body Texture:
@@ -528,28 +547,37 @@ export function createDetailedFishRig(
     sp.id === 'amber-koi';
 
   const [sx, sy, sz] = sp.bodyScale;
+  const matKey = `${sp.id}_${underwaterUniforms ? 'uw' : 'air'}`;
 
-  const bodyMat = new THREE.MeshStandardMaterial({
-    map: getDetailedFishBodyTexture(sp),
-    emissive: sp.bodyColor,
-    emissiveIntensity: isGlowing ? 0.24 + sp.glowStrength * 0.42 : 0.03,
-    roughness: 0.34,
-    metalness: 0.14
-  });
-  if (underwaterUniforms && !isGlowing) {
-    applyUnderwaterCaustics(bodyMat, underwaterUniforms);
+  let bodyMat = bodyMatCache.get(matKey);
+  if (!bodyMat) {
+    bodyMat = new THREE.MeshStandardMaterial({
+      map: getDetailedFishBodyTexture(sp),
+      emissive: sp.bodyColor,
+      emissiveIntensity: isGlowing ? 0.24 + sp.glowStrength * 0.42 : 0.03,
+      roughness: 0.34,
+      metalness: 0.14
+    });
+    if (underwaterUniforms && !isGlowing) {
+      applyUnderwaterCaustics(bodyMat, underwaterUniforms);
+    }
+    bodyMatCache.set(matKey, bodyMat);
   }
 
-  const finMat = new THREE.MeshStandardMaterial({
-    map: getDetailedFishFinTexture(sp),
-    emissive: sp.finColor,
-    emissiveIntensity: isGlowing ? 0.22 + sp.glowStrength * 0.38 : 0.04,
-    roughness: 0.42,
-    transparent: true,
-    opacity: isLongVeil ? 0.86 : 0.82,
-    side: THREE.DoubleSide,
-    depthWrite: false
-  });
+  let finMat = finMatCache.get(sp.id);
+  if (!finMat) {
+    finMat = new THREE.MeshStandardMaterial({
+      map: getDetailedFishFinTexture(sp),
+      emissive: sp.finColor,
+      emissiveIntensity: isGlowing ? 0.22 + sp.glowStrength * 0.38 : 0.04,
+      roughness: 0.42,
+      transparent: true,
+      opacity: isLongVeil ? 0.86 : 0.82,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    finMatCache.set(sp.id, finMat);
+  }
 
   // 1. 4-Bone Spine Skeleton (Head -> Mid -> Rear -> Tail)
   const headBone = new THREE.Bone();
@@ -567,233 +595,250 @@ export function createDetailedFishRig(
   tailBone.position.set(0, 0, -0.24 * sx);
   rearBone.add(tailBone);
 
-  // Clone cached geometry scaled to species [sz, sy, sx] so bind matrix matches bone positions cleanly
-  const baseGeo = getSculptedFishBodyGeometry(arch).clone();
-  baseGeo.scale(sz, sy, sx);
+  const speciesBodyKey = `${sp.id}_bodyGeo`;
+  let speciesBodyGeo = bodyGeoCache.get(speciesBodyKey);
+  if (!speciesBodyGeo) {
+    speciesBodyGeo = getSculptedFishBodyGeometry(arch).clone();
+    speciesBodyGeo.scale(sz, sy, sx);
+    bodyGeoCache.set(speciesBodyKey, speciesBodyGeo);
+  }
 
-  const skinnedBody = new THREE.SkinnedMesh(baseGeo, bodyMat);
+  const skinnedBody = new THREE.SkinnedMesh(speciesBodyGeo, bodyMat);
   skinnedBody.frustumCulled = false;
-  skinnedBody.castShadow = true;
-  skinnedBody.receiveShadow = true;
+  skinnedBody.castShadow = !underwaterUniforms;
+  skinnedBody.receiveShadow = false;
   skinnedBody.add(headBone);
   root.add(skinnedBody);
   root.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton([headBone, midBone, rearBone, tailBone]);
   skinnedBody.bind(skeleton);
 
-  // 2. Layered 3D Glossy Eyes (Golden/Silver Iris + Deep Black Pupil + Catchlight Glint!)
-  const irisMat = new THREE.MeshBasicMaterial({
-    color: arch === 'veilfin' ? 0xbef6ff : 0xf4cf72
-  });
-  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x101619 });
-  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  // 2. Merged Single-Draw-Call Head Details (2 Layered Glossy Eyes + Barbels!)
+  let headGeo = headDetailsGeoCache.get(sp.id);
+  if (!headGeo) {
+    const parts: THREE.BufferGeometry[] = [];
+    const irisHex = arch === 'veilfin' ? 0xbef6ff : 0xf4cf72;
+    const eyeY = (arch === 'catfish' ? 0.055 : 0.068) * sy;
+    const eyeZ = 0.165 * sx;
+    const eyeX = (arch === 'catfish' ? 0.125 : arch === 'sunfish' ? 0.082 : 0.098) * sz;
 
-  const eyeY = (arch === 'catfish' ? 0.055 : 0.068) * sy;
-  const eyeZ = 0.165 * sx; // Relative to headBone (world z = +0.365 * sx)
-  const eyeX = (arch === 'catfish' ? 0.125 : arch === 'sunfish' ? 0.082 : 0.098) * sz;
-
-  [-1, 1].forEach((side) => {
-    const eyeSocket = new THREE.Group();
-    eyeSocket.position.set(side * eyeX, eyeY, eyeZ);
-    eyeSocket.rotation.y = side * 0.28;
-
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 10), irisMat);
-    iris.scale.set(0.55, 1.0, 1.0);
-    eyeSocket.add(iris);
-
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), pupilMat);
-    pupil.scale.set(0.6, 1.0, 1.0);
-    pupil.position.set(side * 0.011, 0, 0.004);
-    eyeSocket.add(pupil);
-
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.01, 6, 6), glintMat);
-    glint.position.set(side * 0.018, 0.012, 0.012);
-    eyeSocket.add(glint);
-
-    headBone.add(eyeSocket);
-  });
-
-  // 3. Curved 3D Sensory Barbels / Whiskers (Koi, Catfish, Tench, Loach, Sovereign)
-  if (hasBarbels(sp.id)) {
-    const barbelMat = new THREE.MeshStandardMaterial({
-      color: sp.finColor,
-      roughness: 0.55
-    });
-    const isLongWhiskers = sp.id === 'velvet-catfish' || sp.id === 'sanctuary-sovereign';
-    const bLen = (isLongWhiskers ? 0.28 : 0.13) * sx;
     [-1, 1].forEach((side) => {
-      const pairs = isLongWhiskers ? [0, 1] : [0];
-      pairs.forEach((pIdx) => {
-        const curve = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(side * 0.055 * sz, (-0.02 - pIdx * 0.025) * sy, 0.28 * sx),
-          new THREE.Vector3(side * (0.14 + pIdx * 0.04) * sz, (-0.05 - pIdx * 0.04) * sy, (0.24 - bLen * 0.3) * sx),
-          new THREE.Vector3(side * (0.18 + pIdx * 0.06) * sz, (-0.11 - pIdx * 0.05) * sy, (0.28 - bLen) * sx)
-        );
-        const tubeGeo = new THREE.TubeGeometry(curve, 8, isLongWhiskers ? 0.011 : 0.008, 6, false);
-        const barbel = new THREE.Mesh(tubeGeo, barbelMat);
-        headBone.add(barbel);
-      });
+      const m = new THREE.Matrix4()
+        .makeRotationY(side * 0.28)
+        .setPosition(side * eyeX, eyeY, eyeZ);
+
+      const irisG = paintVertexColor(new THREE.SphereGeometry(0.038, 8, 8), irisHex);
+      irisG.scale(0.55, 1, 1);
+      irisG.applyMatrix4(m);
+      parts.push(irisG);
+
+      const pupG = paintVertexColor(new THREE.SphereGeometry(0.025, 7, 7), 0x101619);
+      pupG.scale(0.6, 1, 1);
+      pupG.translate(side * 0.011, 0, 0.004);
+      pupG.applyMatrix4(m);
+      parts.push(pupG);
+
+      const glG = paintVertexColor(new THREE.SphereGeometry(0.01, 5, 5), 0xffffff);
+      glG.translate(side * 0.018, 0.012, 0.012);
+      glG.applyMatrix4(m);
+      parts.push(glG);
     });
+
+    if (hasBarbels(sp.id)) {
+      const isLongWhiskers = sp.id === 'velvet-catfish' || sp.id === 'sanctuary-sovereign';
+      const bLen = (isLongWhiskers ? 0.28 : 0.13) * sx;
+      [-1, 1].forEach((side) => {
+        const pairs = isLongWhiskers ? [0, 1] : [0];
+        pairs.forEach((pIdx) => {
+          const curve = new THREE.QuadraticBezierCurve3(
+            new THREE.Vector3(side * 0.055 * sz, (-0.02 - pIdx * 0.025) * sy, 0.28 * sx),
+            new THREE.Vector3(
+              side * (0.14 + pIdx * 0.04) * sz,
+              (-0.05 - pIdx * 0.04) * sy,
+              (0.24 - bLen * 0.3) * sx
+            ),
+            new THREE.Vector3(
+              side * (0.18 + pIdx * 0.06) * sz,
+              (-0.11 - pIdx * 0.05) * sy,
+              (0.28 - bLen) * sx
+            )
+          );
+          const tubeG = paintVertexColor(
+            new THREE.TubeGeometry(curve, 6, isLongWhiskers ? 0.011 : 0.008, 5, false),
+            sp.finColor
+          );
+          parts.push(tubeG);
+        });
+      });
+    }
+    headGeo = mergeGeometries(parts, false);
+    headDetailsGeoCache.set(sp.id, headGeo);
+  }
+  headBone.add(new THREE.Mesh(headGeo, sharedEyeVertexColorMat));
+
+  // 3. Merged Single-Draw-Call Body Fins (Pectorals + Dorsal Sail + Secondary/Adipose + Pelvics + Anal!)
+  let bodyFinsGeo = bodyFinsGeoCache.get(sp.id);
+  if (!bodyFinsGeo) {
+    const finParts: THREE.BufferGeometry[] = [];
+    const toNonIdx = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
+
+    // Swept Pectorals (positioned relative to midBone, which is -0.20*sx behind headBone -> z = +0.22*sx!)
+    const pecMul = isLongVeil ? 1.02 : arch === 'catfish' ? 0.88 : 0.76;
+    const pecShape = new THREE.Shape();
+    pecShape.moveTo(0, 0);
+    pecShape.bezierCurveTo(
+      0.09 * sx * pecMul,
+      0.02 * sx,
+      0.17 * sx * pecMul,
+      -0.04 * sx * pecMul,
+      0.16 * sx * pecMul,
+      -0.13 * sx * pecMul
+    );
+    pecShape.quadraticCurveTo(0.07 * sx * pecMul, -0.14 * sx * pecMul, 0, -0.06 * sx);
+    pecShape.closePath();
+    const pecBase = new THREE.ShapeGeometry(pecShape, 6);
+    pecBase.rotateX(-Math.PI / 2);
+    assignPlanarFinUVs(pecBase);
+
+    [-1, 1].forEach((side) => {
+      const pg = toNonIdx(pecBase.clone());
+      if (side < 0) pg.scale(-1, 1, 1);
+      pg.rotateZ(-side * 0.28);
+      pg.rotateY(-side * 0.26);
+      pg.translate(side * 0.088 * sz, -0.045 * sy, 0.22 * sx);
+      finParts.push(pg);
+    });
+
+    // Primary Dorsal Sail Fin
+    const dHeight = (isLongVeil ? 0.28 : arch === 'sunfish' || arch === 'perch' ? 0.22 : 0.18) * sy;
+    const dLen = (arch === 'koi' || arch === 'sovereign' ? 0.42 : 0.3) * sx;
+    const dorsalShape = new THREE.Shape();
+    dorsalShape.moveTo(0, 0.12 * sx);
+    dorsalShape.bezierCurveTo(
+      dHeight * 0.85,
+      0.08 * sx,
+      dHeight * 1.12,
+      -dLen * 0.45,
+      dHeight * 0.72,
+      -dLen
+    );
+    dorsalShape.quadraticCurveTo(dHeight * 0.25, -dLen * 0.82, 0, -dLen * 0.75);
+    dorsalShape.closePath();
+    const dorsalG = toNonIdx(new THREE.ShapeGeometry(dorsalShape, 6));
+    dorsalG.rotateZ(Math.PI / 2);
+    dorsalG.rotateY(Math.PI / 2);
+    assignPlanarFinUVs(dorsalG);
+    const topY = (arch === 'sunfish' ? 0.24 : arch === 'perch' ? 0.21 : 0.18) * sy;
+    dorsalG.translate(0, topY, 0.06 * sx);
+    finParts.push(dorsalG);
+
+    // Secondary dorsal / adipose fin
+    if (arch === 'perch' || arch === 'darter' || arch === 'trout' || arch === 'catfish') {
+      const isAdipose = arch === 'trout' || arch === 'catfish';
+      const secH = (isAdipose ? 0.065 : 0.14) * sy;
+      const secL = (isAdipose ? 0.09 : 0.18) * sx;
+      const secShape = new THREE.Shape();
+      secShape.moveTo(0, 0);
+      secShape.quadraticCurveTo(secH, -secL * 0.35, secH * 0.65, -secL);
+      secShape.lineTo(0, -secL * 0.85);
+      secShape.closePath();
+      const secG = toNonIdx(new THREE.ShapeGeometry(secShape, 5));
+      secG.rotateZ(Math.PI / 2);
+      secG.rotateY(Math.PI / 2);
+      assignPlanarFinUVs(secG);
+      secG.translate(0, topY * 0.62, -0.26 * sx);
+      finParts.push(secG);
+    }
+
+    // Paired Pelvic & Anal Fins
+    const pelShape = new THREE.Shape();
+    const pelH = (isLongVeil ? 0.18 : 0.11) * sy;
+    pelShape.moveTo(0, 0);
+    pelShape.quadraticCurveTo(-pelH, -0.05 * sx, -pelH * 0.85, -0.15 * sx);
+    pelShape.lineTo(0, -0.1 * sx);
+    pelShape.closePath();
+    const pelBase = toNonIdx(new THREE.ShapeGeometry(pelShape, 4));
+    pelBase.rotateZ(Math.PI / 2);
+    pelBase.rotateY(Math.PI / 2);
+    assignPlanarFinUVs(pelBase);
+
+    [-1, 1].forEach((side) => {
+      const pg = pelBase.clone();
+      pg.rotateZ(side * 0.32);
+      pg.translate(side * 0.032 * sz, -topY * 0.78, 0.02 * sx);
+      finParts.push(pg);
+    });
+
+    const analG = pelBase.clone();
+    analG.translate(0, -topY * 0.58, -0.27 * sx);
+    finParts.push(analG);
+
+    bodyFinsGeo = mergeGeometries(finParts, false);
+    bodyFinsGeo.computeVertexNormals();
+    bodyFinsGeoCache.set(sp.id, bodyFinsGeo);
+  }
+  midBone.add(new THREE.Mesh(bodyFinsGeo, finMat));
+
+  // 4. Merged Single-Draw-Call 3D Forked / Veil Caudal Tail Fin on tailBone
+  let tailMergedGeo = tailFinGeoCache.get(sp.id);
+  if (!tailMergedGeo) {
+    const toNonIdx = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
+    const tailLen = (isLongVeil ? 0.56 : arch === 'trout' || arch === 'koi' ? 0.38 : 0.32) * sx;
+    const tailSpan = (isLongVeil ? 0.34 : 0.25) * sy;
+    const tailShape = new THREE.Shape();
+    tailShape.moveTo(0, 0);
+    tailShape.bezierCurveTo(
+      tailSpan * 0.55,
+      -tailLen * 0.25,
+      tailSpan * 1.08,
+      -tailLen * 0.68,
+      tailSpan,
+      -tailLen
+    );
+    const notchDepth = isLongVeil ? 0.52 : arch === 'darter' ? 0.82 : 0.62;
+    tailShape.quadraticCurveTo(0, -tailLen * notchDepth, -tailSpan, -tailLen);
+    tailShape.bezierCurveTo(
+      -tailSpan * 1.08,
+      -tailLen * 0.68,
+      -tailSpan * 0.55,
+      -tailLen * 0.25,
+      0,
+      0
+    );
+    tailShape.closePath();
+
+    const tailBase = new THREE.ShapeGeometry(tailShape, 8);
+    const tailVert = toNonIdx(tailBase.clone());
+    tailVert.rotateZ(Math.PI / 2);
+    tailVert.rotateY(Math.PI / 2);
+    assignPlanarFinUVs(tailVert);
+
+    const tailHoriz = toNonIdx(tailBase.clone());
+    tailHoriz.rotateX(-Math.PI / 2);
+    assignPlanarFinUVs(tailHoriz);
+
+    const splayL = tailHoriz.clone();
+    splayL.scale(0.72, 1, 1);
+    splayL.rotateZ(-0.28);
+
+    const splayR = tailHoriz.clone();
+    splayR.scale(0.72, 1, 1);
+    splayR.rotateZ(0.28);
+
+    tailMergedGeo = mergeGeometries([tailVert, splayL, splayR], false);
+    tailMergedGeo.computeVertexNormals();
+    tailFinGeoCache.set(sp.id, tailMergedGeo);
   }
 
-  // 4. Swept Rayed Pectoral Fins (graceful teardrop hydrofoils tucked cleanly behind gill cover)
-  const pecMul = isLongVeil ? 1.02 : arch === 'catfish' ? 0.88 : 0.76;
-  const pecShape = new THREE.Shape();
-  pecShape.moveTo(0, 0);
-  pecShape.bezierCurveTo(
-    0.09 * sx * pecMul,
-    0.02 * sx,
-    0.17 * sx * pecMul,
-    -0.04 * sx * pecMul,
-    0.16 * sx * pecMul,
-    -0.13 * sx * pecMul
-  );
-  pecShape.quadraticCurveTo(0.07 * sx * pecMul, -0.14 * sx * pecMul, 0, -0.06 * sx);
-  pecShape.closePath();
-  const pecGeo = new THREE.ShapeGeometry(pecShape, 8);
-  pecGeo.rotateX(-Math.PI / 2);
-  assignPlanarFinUVs(pecGeo);
-
-  const leftPectoral = new THREE.Mesh(pecGeo, finMat);
-  leftPectoral.scale.x = -1;
-  leftPectoral.position.set(-0.088 * sz, -0.045 * sy, 0.02 * sx);
-  leftPectoral.rotation.y = 0.26;
-  leftPectoral.rotation.z = 0.28;
-  headBone.add(leftPectoral);
-
-  const rightPectoral = new THREE.Mesh(pecGeo, finMat);
-  rightPectoral.position.set(0.088 * sz, -0.045 * sy, 0.02 * sx);
-  rightPectoral.rotation.y = -0.26;
-  rightPectoral.rotation.z = -0.28;
-  headBone.add(rightPectoral);
-
-  // 5. Sculpted Curved Dorsal Sail Fin (+ Secondary Soft/Adipose Fin!) on midBone & rearBone
-  const dHeight = (isLongVeil ? 0.28 : arch === 'sunfish' || arch === 'perch' ? 0.22 : 0.18) * sy;
-  const dLen = (arch === 'koi' || arch === 'sovereign' ? 0.42 : 0.3) * sx;
-  const dorsalShape = new THREE.Shape();
-  dorsalShape.moveTo(0, 0.12 * sx);
-  dorsalShape.bezierCurveTo(
-    dHeight * 0.85,
-    0.08 * sx,
-    dHeight * 1.12,
-    -dLen * 0.45,
-    dHeight * 0.72,
-    -dLen
-  );
-  dorsalShape.quadraticCurveTo(dHeight * 0.25, -dLen * 0.82, 0, -dLen * 0.75);
-  dorsalShape.closePath();
-  const dorsalGeo = new THREE.ShapeGeometry(dorsalShape, 8);
-  // Rotate so X becomes +Y (height) and Y becomes +Z (longitudinal)
-  dorsalGeo.rotateZ(Math.PI / 2);
-  dorsalGeo.rotateY(Math.PI / 2);
-  assignPlanarFinUVs(dorsalGeo);
-
-  const dorsalFin = new THREE.Mesh(dorsalGeo, finMat);
-  const topY = (arch === 'sunfish' ? 0.24 : arch === 'perch' ? 0.21 : 0.18) * sy;
-  dorsalFin.position.set(0, topY, 0.06 * sx);
-  midBone.add(dorsalFin);
-
-  // Secondary dorsal / salmonid adipose fin on rearBone
-  if (arch === 'perch' || arch === 'darter' || arch === 'trout' || arch === 'catfish') {
-    const isAdipose = arch === 'trout' || arch === 'catfish';
-    const secH = (isAdipose ? 0.065 : 0.14) * sy;
-    const secL = (isAdipose ? 0.09 : 0.18) * sx;
-    const secShape = new THREE.Shape();
-    secShape.moveTo(0, 0);
-    secShape.quadraticCurveTo(secH, -secL * 0.35, secH * 0.65, -secL);
-    secShape.lineTo(0, -secL * 0.85);
-    secShape.closePath();
-    const secGeo = new THREE.ShapeGeometry(secShape, 6);
-    secGeo.rotateZ(Math.PI / 2);
-    secGeo.rotateY(Math.PI / 2);
-    assignPlanarFinUVs(secGeo);
-    const secDorsal = new THREE.Mesh(secGeo, finMat);
-    secDorsal.position.set(0, topY * 0.62, -0.02 * sx);
-    rearBone.add(secDorsal);
-  }
-
-  // 6. Paired Ventral Pelvic Fins (midBone) & Anal Fin (rearBone)
-  const pelShape = new THREE.Shape();
-  const pelH = (isLongVeil ? 0.18 : 0.11) * sy;
-  pelShape.moveTo(0, 0);
-  pelShape.quadraticCurveTo(-pelH, -0.05 * sx, -pelH * 0.85, -0.15 * sx);
-  pelShape.lineTo(0, -0.1 * sx);
-  pelShape.closePath();
-  const pelGeo = new THREE.ShapeGeometry(pelShape, 5);
-  pelGeo.rotateZ(Math.PI / 2);
-  pelGeo.rotateY(Math.PI / 2);
-  assignPlanarFinUVs(pelGeo);
-
-  [-1, 1].forEach((side) => {
-    const pel = new THREE.Mesh(pelGeo, finMat);
-    pel.position.set(side * 0.032 * sz, -topY * 0.78, 0.02 * sx);
-    pel.rotation.z = side * 0.32;
-    midBone.add(pel);
-  });
-
-  const analFin = new THREE.Mesh(pelGeo, finMat);
-  analFin.position.set(0, -topY * 0.58, -0.03 * sx);
-  rearBone.add(analFin);
-
-  // 7. Sculpted 3D Forked / Lunate / Flowing Veil Caudal Tail Fin on tailBone
-  const tailFinGroup = new THREE.Group();
-  tailFinGroup.position.set(0, 0, -0.03 * sx);
-  tailBone.add(tailFinGroup);
-
-  const tailLen = (isLongVeil ? 0.56 : arch === 'trout' || arch === 'koi' ? 0.38 : 0.32) * sx;
-  const tailSpan = (isLongVeil ? 0.34 : 0.25) * sy;
-  const tailShape = new THREE.Shape();
-  tailShape.moveTo(0, 0);
-  tailShape.bezierCurveTo(
-    tailSpan * 0.55,
-    -tailLen * 0.25,
-    tailSpan * 1.08,
-    -tailLen * 0.68,
-    tailSpan,
-    -tailLen
-  );
-  // Natural forked notch (deeper on trout/koi/veilfin, gently emarginate on perch/catfish)
-  const notchDepth = isLongVeil ? 0.52 : arch === 'darter' ? 0.82 : 0.62;
-  tailShape.quadraticCurveTo(0, -tailLen * notchDepth, -tailSpan, -tailLen);
-  tailShape.bezierCurveTo(
-    -tailSpan * 1.08,
-    -tailLen * 0.68,
-    -tailSpan * 0.55,
-    -tailLen * 0.25,
-    0,
-    0
-  );
-  tailShape.closePath();
-
-  const tailGeo = new THREE.ShapeGeometry(tailShape, 10);
-  // Orient vertical fork in Y-Z plane (side profile) + two subtle V-dihedral splayed planes so it looks rich from overhead too!
-  const tailVertGeo = tailGeo.clone();
-  tailVertGeo.rotateZ(Math.PI / 2);
-  tailVertGeo.rotateY(Math.PI / 2);
-  assignPlanarFinUVs(tailVertGeo);
-
-  const tailMain = new THREE.Mesh(tailVertGeo, finMat);
-  tailFinGroup.add(tailMain);
-
-  const tailHorizGeo = tailGeo.clone();
-  tailHorizGeo.rotateX(-Math.PI / 2);
-  assignPlanarFinUVs(tailHorizGeo);
-
-  [-1, 1].forEach((side) => {
-    const splay = new THREE.Mesh(tailHorizGeo, finMat);
-    splay.scale.x = 0.72;
-    splay.rotation.z = side * 0.28;
-    tailFinGroup.add(splay);
-  });
+  const tailFinMesh = new THREE.Mesh(tailMergedGeo, finMat);
+  tailFinMesh.position.set(0, 0, -0.03 * sx);
+  tailBone.add(tailFinMesh);
 
   return {
     root,
     skinnedBody,
     bones: [headBone, midBone, rearBone, tailBone],
-    leftPectoral,
-    rightPectoral,
-    dorsalFin,
-    tailFinGroup
+    tailFinMesh
   };
 }
 
@@ -810,10 +855,5 @@ export function animateDetailedFishRig(
   b1.rotation.y = Math.sin(swimPhase - 0.85) * amp * 0.48;
   b2.rotation.y = Math.sin(swimPhase - 1.75) * amp * 0.72;
   b3.rotation.y = Math.sin(swimPhase - 2.55) * amp * 0.95;
-
-  rig.tailFinGroup.rotation.y = Math.sin(swimPhase - 3.1) * amp * 0.55;
-  const pecFlap = Math.sin(swimPhase * 0.85) * 0.22;
-  rig.leftPectoral.rotation.z = 0.22 + pecFlap;
-  rig.rightPectoral.rotation.z = -0.22 - pecFlap;
-  rig.dorsalFin.rotation.z = Math.sin(swimPhase - 1.2) * amp * 0.16;
+  rig.tailFinMesh.rotation.y = Math.sin(swimPhase - 3.1) * amp * 0.55;
 }

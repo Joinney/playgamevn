@@ -47,15 +47,24 @@ export class WildlifeAndFish {
     timer: number;
   }[] = [];
 
-  // Schooling Boid Minnows
+  // Schooling Boid Minnows (2 GPU InstancedMeshes instead of 200 separate draw calls!)
+  private orangeMinnowInst!: THREE.InstancedMesh;
+  private cyanMinnowInst!: THREE.InstancedMesh;
   private minnowSchools: {
     center: THREE.Vector3;
     angle: number;
     radius: number;
     speed: number;
-    meshes: THREE.Mesh[];
+    isOrange: boolean;
+    startIdx: number;
     offsets: THREE.Vector3[];
   }[] = [];
+  private readonly tmpMat4 = new THREE.Matrix4();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpScale = new THREE.Vector3(1, 1, 1);
+  private readonly yAxis = new THREE.Vector3(0, 1, 0);
+  private readonly tmpTargetDelta = new THREE.Vector3();
 
   // Swimming Mallard Duck Family (Mother + 3 Ducklings in single-file trail)
   private duckFamily: {
@@ -153,10 +162,10 @@ export class WildlifeAndFish {
   }
 
   private spawnAllFish(): void {
-    // Rich, natural multi-bay lake fish population across all 4 expanded habitats
+    // Balanced, lively multi-bay fish population (fast 4-mesh cached rigs across all 4 habitats)
     const spawnPlan: SpeciesDef[] = [];
     SPECIES_CATALOG.forEach((sp) => {
-      const copies = sp.rarity === 'common' ? 6 : sp.rarity === 'uncommon' ? 4 : 2;
+      const copies = sp.rarity === 'common' ? 3 : sp.rarity === 'uncommon' ? 2 : sp.rarity === 'rare' ? 2 : 1;
       for (let i = 0; i < copies; i++) {
         spawnPlan.push(sp);
       }
@@ -441,25 +450,41 @@ export class WildlifeAndFish {
     const minnowGeo = new THREE.ConeGeometry(0.034, 0.22, 5);
     minnowGeo.rotateX(Math.PI / 2);
 
-    // 8 lively shoals of tiny darting orange & teal minnows across all bays of the expanded lake
     const configs = [
-      { cx: -6.8, cz: 2.2, r: 4.5, speed: 0.38, count: 28, spread: 2.9, mat: orangeMat },
-      { cx: 2.2, cz: -0.8, r: 5.2, speed: -0.32, count: 26, spread: 2.8, mat: orangeMat },
-      { cx: 5.8, cz: -7.2, r: 4.8, speed: 0.35, count: 26, spread: 2.7, mat: cyanMat },
-      { cx: 8.5, cz: 8.8, r: 4.4, speed: -0.36, count: 24, spread: 2.6, mat: cyanMat },
-      { cx: -16.5, cz: 7.5, r: 4.6, speed: 0.34, count: 26, spread: 2.8, mat: orangeMat },
-      { cx: 14.5, cz: -6.2, r: 4.2, speed: -0.38, count: 24, spread: 2.6, mat: cyanMat },
-      { cx: -4.2, cz: 15.8, r: 4.8, speed: 0.31, count: 24, spread: 2.7, mat: cyanMat },
-      { cx: 18.8, cz: 12.2, r: 4.2, speed: -0.34, count: 22, spread: 2.5, mat: orangeMat }
+      { cx: -6.8, cz: 2.2, r: 4.5, speed: 0.38, count: 28, spread: 2.9, isOrange: true },
+      { cx: 2.2, cz: -0.8, r: 5.2, speed: -0.32, count: 26, spread: 2.8, isOrange: true },
+      { cx: 5.8, cz: -7.2, r: 4.8, speed: 0.35, count: 26, spread: 2.7, isOrange: false },
+      { cx: 8.5, cz: 8.8, r: 4.4, speed: -0.36, count: 24, spread: 2.6, isOrange: false },
+      { cx: -16.5, cz: 7.5, r: 4.6, speed: 0.34, count: 26, spread: 2.8, isOrange: true },
+      { cx: 14.5, cz: -6.2, r: 4.2, speed: -0.38, count: 24, spread: 2.6, isOrange: false },
+      { cx: -4.2, cz: 15.8, r: 4.8, speed: 0.31, count: 24, spread: 2.7, isOrange: false },
+      { cx: 18.8, cz: 12.2, r: 4.2, speed: -0.34, count: 22, spread: 2.5, isOrange: true }
     ];
 
+    let orangeTotal = 0;
+    let cyanTotal = 0;
+    configs.forEach((c) => {
+      if (c.isOrange) orangeTotal += c.count;
+      else cyanTotal += c.count;
+    });
+
+    this.orangeMinnowInst = new THREE.InstancedMesh(minnowGeo, orangeMat, orangeTotal);
+    this.orangeMinnowInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.orangeMinnowInst.frustumCulled = false;
+    this.cyanMinnowInst = new THREE.InstancedMesh(minnowGeo, cyanMat, cyanTotal);
+    this.cyanMinnowInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.cyanMinnowInst.frustumCulled = false;
+    this.group.add(this.orangeMinnowInst, this.cyanMinnowInst);
+
+    let oCursor = 0;
+    let cCursor = 0;
     configs.forEach((cfg) => {
-      const meshes: THREE.Mesh[] = [];
+      const startIdx = cfg.isOrange ? oCursor : cCursor;
+      if (cfg.isOrange) oCursor += cfg.count;
+      else cCursor += cfg.count;
+
       const offsets: THREE.Vector3[] = [];
       for (let i = 0; i < cfg.count; i++) {
-        const m = new THREE.Mesh(minnowGeo, cfg.mat);
-        this.group.add(m);
-        meshes.push(m);
         offsets.push(
           new THREE.Vector3(
             (Math.random() - 0.5) * cfg.spread,
@@ -473,7 +498,8 @@ export class WildlifeAndFish {
         angle: Math.random() * Math.PI * 2,
         radius: cfg.r,
         speed: cfg.speed,
-        meshes,
+        isOrange: cfg.isOrange,
+        startIdx,
         offsets
       });
     });
@@ -680,18 +706,20 @@ export class WildlifeAndFish {
       }
 
       if (f.state === 'cruise') {
-        const toTarget = f.targetPos.clone().sub(f.root.position);
-        toTarget.y = 0;
-        if (toTarget.length() < 0.85) {
-          f.targetPos
-            .copy(f.homePos)
-            .add(new THREE.Vector3((Math.random() - 0.5) * 11.5, 0, (Math.random() - 0.5) * 11.5));
+        this.tmpTargetDelta.copy(f.targetPos).sub(f.root.position);
+        this.tmpTargetDelta.y = 0;
+        if (this.tmpTargetDelta.length() < 0.85) {
+          f.targetPos.set(
+            f.homePos.x + (Math.random() - 0.5) * 11.5,
+            f.homePos.y,
+            f.homePos.z + (Math.random() - 0.5) * 11.5
+          );
           if (!this.env.isNavigableWater(f.targetPos.x, f.targetPos.z, 0.6)) {
             f.targetPos.copy(f.homePos);
           }
         } else {
-          toTarget.normalize();
-          f.velocity.lerp(toTarget, Math.min(1, dt * 1.8)).normalize();
+          this.tmpTargetDelta.normalize();
+          f.velocity.lerp(this.tmpTargetDelta, Math.min(1, dt * 1.8)).normalize();
           f.root.position.x += f.velocity.x * f.speed * dt;
           f.root.position.z += f.velocity.z * f.speed * dt;
           f.root.position.y = f.depthOffset + Math.sin(elapsed * 1.4 + f.swimPhase * 0.2) * 0.035;
@@ -754,7 +782,7 @@ export class WildlifeAndFish {
       });
     }
 
-    // 5. Schooling Minnows
+    // 5. Schooling Minnows (2 InstancedMesh batches!)
     for (const school of this.minnowSchools) {
       school.angle += school.speed * dt;
       const sx = school.center.x + Math.cos(school.angle) * school.radius;
@@ -762,18 +790,22 @@ export class WildlifeAndFish {
       const tangentX = -Math.sin(school.angle) * Math.sign(school.speed);
       const tangentZ = Math.cos(school.angle) * Math.sign(school.speed);
       const heading = Math.atan2(tangentX, tangentZ);
+      const inst = school.isOrange ? this.orangeMinnowInst : this.cyanMinnowInst;
 
-      for (let i = 0; i < school.meshes.length; i++) {
-        const m = school.meshes[i];
+      for (let i = 0; i < school.offsets.length; i++) {
         const off = school.offsets[i];
-        m.position.set(
+        this.tmpPos.set(
           sx + off.x + Math.sin(elapsed * 2.5 + i) * 0.14,
           off.y,
           sz + off.z + Math.cos(elapsed * 2.3 + i) * 0.14
         );
-        m.rotation.y = heading + Math.sin(elapsed * 6 + i) * 0.12;
+        this.tmpQuat.setFromAxisAngle(this.yAxis, heading + Math.sin(elapsed * 6 + i) * 0.12);
+        this.tmpMat4.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+        inst.setMatrixAt(school.startIdx + i, this.tmpMat4);
       }
     }
+    this.orangeMinnowInst.instanceMatrix.needsUpdate = true;
+    this.cyanMinnowInst.instanceMatrix.needsUpdate = true;
 
     // 6. Swimming Mallard Duck Family in single-file trail across West & South Reed Bays
     this.duckLeadAngle += dt * 0.11;

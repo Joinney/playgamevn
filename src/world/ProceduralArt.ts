@@ -57,10 +57,80 @@ export interface UnderwaterShaderUniforms {
   uBoatLightStrength: { value: number };
 }
 
+let cachedCausticTex: THREE.DataTexture | null = null;
+
 /**
- * Crisp Worley Cellular Caustics + Parallel Submerged Bedrock Striation Shader!
- * Renders authentic parallel wavy ribs across submerged boulders (NOT bullseye circles!)
- * and luminous turquoise caustic webs across the entire pond bed.
+ * Pre-baked 256x256 Seamless Periodic Worley/Voronoi Caustic Texture:
+ * Replaces 18 expensive per-pixel Voronoi sin/length loops with 2 single-cycle GPU texture fetches!
+ */
+function getTileableCausticTexture(): THREE.DataTexture {
+  if (cachedCausticTex) return cachedCausticTex;
+
+  const size = 256;
+  const cells = 7;
+  const ptsX = new Float32Array(cells * cells);
+  const ptsY = new Float32Array(cells * cells);
+  for (let cy = 0; cy < cells; cy++) {
+    for (let cx = 0; cx < cells; cx++) {
+      const idx = cy * cells + cx;
+      ptsX[idx] = 0.14 + hash3(cx * 3.1 + 1.7, cy * 5.3 + 2.9, 11.4) * 0.72;
+      ptsY[idx] = 0.14 + hash3(cx * 7.7 + 4.1, cy * 2.3 + 8.5, 23.1) * 0.72;
+    }
+  }
+
+  const data = new Uint8Array(size * size * 4);
+  for (let py = 0; py < size; py++) {
+    const y = (py / size) * cells;
+    const ny = Math.floor(y);
+    const fy = y - ny;
+    for (let px = 0; px < size; px++) {
+      const x = (px / size) * cells;
+      const nx = Math.floor(x);
+      const fx = x - nx;
+
+      let md = 8.0;
+      let md2 = 8.0;
+      for (let j = -1; j <= 1; j++) {
+        const wy = (((ny + j) % cells) + cells) % cells;
+        for (let i = -1; i <= 1; i++) {
+          const wx = (((nx + i) % cells) + cells) % cells;
+          const idx = wy * cells + wx;
+          const rx = i + ptsX[idx] - fx;
+          const ry = j + ptsY[idx] - fy;
+          const d = Math.hypot(rx, ry);
+          if (d < md) {
+            md2 = md;
+            md = d;
+          } else if (d < md2) {
+            md2 = d;
+          }
+        }
+      }
+      const edge = Math.max(0, Math.min(1, (md2 - md) / 0.34));
+      const smooth = edge * edge * (3 - 2 * edge);
+      const web = Math.pow(1.0 - smooth, 1.75);
+      const byteVal = Math.max(0, Math.min(255, Math.round(web * 255)));
+      const pIdx = (py * size + px) * 4;
+      data[pIdx] = byteVal;
+      data[pIdx + 1] = byteVal;
+      data[pIdx + 2] = byteVal;
+      data[pIdx + 3] = 255;
+    }
+  }
+
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  cachedCausticTex = tex;
+  return tex;
+}
+
+/**
+ * Fast Texture-Accelerated Cellular Caustics + Parallel Submerged Bedrock Striation Shader!
  */
 export function applyUnderwaterCaustics(
   material: THREE.MeshStandardMaterial,
@@ -68,6 +138,7 @@ export function applyUnderwaterCaustics(
   inkOutlineStrength = 0.0,
   parallelRockStripes = 0.0
 ): void {
+  const causticTex = getTileableCausticTexture();
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uUwTime = shared.uTime;
     shader.uniforms.uWaterTint = shared.uWaterTint;
@@ -77,6 +148,7 @@ export function applyUnderwaterCaustics(
     shader.uniforms.uBoatLightStrength = shared.uBoatLightStrength;
     shader.uniforms.uInkOutline = { value: inkOutlineStrength };
     shader.uniforms.uParallelStripes = { value: parallelRockStripes };
+    shader.uniforms.uCausticMap = { value: causticTex };
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -110,42 +182,12 @@ export function applyUnderwaterCaustics(
          uniform float uBoatLightStrength;
          uniform float uInkOutline;
          uniform float uParallelStripes;
-
-         vec2 uwHash2(vec2 p) {
-           p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
-           return fract(sin(p) * 43758.5453);
-         }
-
-         // Organic cellular Voronoi/Worley caustic network matching final_step_137.png!
-         float worleyCaustic(vec2 x, float t) {
-           vec2 n = floor(x);
-           vec2 f = fract(x);
-           float md = 8.0;
-           float md2 = 8.0;
-           for (int j = -1; j <= 1; j++) {
-             for (int i = -1; i <= 1; i++) {
-               vec2 g = vec2(float(i), float(j));
-               vec2 o = uwHash2(n + g);
-               o = 0.5 + 0.43 * sin(t * 0.52 + 6.2831 * o);
-               vec2 r = g + o - f;
-               float d = length(r);
-               if (d < md) {
-                 md2 = md;
-                 md = d;
-               } else if (d < md2) {
-                 md2 = d;
-               }
-             }
-           }
-           // Soft glowing cellular web ribbons that widen naturally at junctions!
-           float web = 1.0 - smoothstep(0.0, 0.34, md2 - md);
-           return pow(web, 1.75);
-         }`
+         uniform sampler2D uCausticMap;`
       )
       .replace(
         '#include <dithering_fragment>',
         `
-         // Parallel wavy river-bedrock striations running diagonally across boulders (like final_step_137.png!)
+         // Parallel wavy river-bedrock striations running diagonally across boulders
          if (uParallelStripes > 0.001) {
            float coord = vUwLocalPos.x * 5.2 + vUwLocalPos.z * 2.1 + sin(vUwLocalPos.z * 3.2 + vUwLocalPos.y * 2.5) * 0.85;
            float band = sin(coord);
@@ -171,9 +213,9 @@ export function applyUnderwaterCaustics(
              cos(vUwWorldPos.x * 0.38 - uUwTime * 0.54)
            ) * 0.18;
            vec2 cUv = vUwWorldPos.xz * 0.30 + warp + vUwWorldPos.y * 0.12;
-           float c1 = worleyCaustic(cUv, uUwTime);
-           float c2 = worleyCaustic(cUv * 1.45 + vec2(2.9, -2.1), -uUwTime * 0.68);
-           float caust = (c1 * 0.78 + c2 * 0.34) * upFacing * exp(-subDepth * 0.22);
+           float c1 = texture2D(uCausticMap, cUv * 0.142 + vec2(uUwTime * 0.016, uUwTime * 0.011)).r;
+           float c2 = texture2D(uCausticMap, cUv * 0.205 + vec2(-uUwTime * 0.013, uUwTime * 0.017) + 0.37).r;
+           float caust = (c1 * 0.78 + c2 * 0.36) * upFacing * exp(-subDepth * 0.22);
 
            gl_FragColor.rgb += vec3(0.55, 0.92, 0.96) * caust * uCausticIntensity * uwMask;
 

@@ -13,15 +13,17 @@ import { WildlifeAndFish } from './world/WildlifeAndFish';
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
+const MAX_DPR = 1.25;
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: true,
+  antialias: false, // Handled by HalfFloat 2x MSAA EffectComposer renderTarget!
   powerPreference: 'high-performance'
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_DPR));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false; // Update shadow map ONCE per frame instead of twice!
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
@@ -210,28 +212,55 @@ canvas.addEventListener('touchend', () => {
   activePinchDist = 0;
 });
 
-window.addEventListener('resize', () => {
+let activeDprScale = 1.0;
+
+function applyViewportResolution(): void {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const dpr = Math.min(window.devicePixelRatio, 2);
+  const dpr = Math.max(0.75, Math.min(window.devicePixelRatio, MAX_DPR) * activeDprScale);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h);
   env.setSize(w, h, dpr);
-  postProcessor.setSize(w, h);
-});
+  postProcessor.setSize(w, h, dpr);
+}
+
+window.addEventListener('resize', applyViewportResolution);
 
 const camLookTarget = new THREE.Vector3(-1.4, 0, 0.8);
 const desiredCamPos = new THREE.Vector3();
 let currentActionZoom = 1.0;
 const BASE_CAM_DIST = 30.8;
 const clock = new THREE.Clock();
+let perfFrameCount = 0;
+let perfTimeAccum = 0;
+let frameCounter = 0;
 
 function animate(): void {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
   const elapsed = clock.elapsedTime;
+  frameCounter++;
+
+  // Automatic Dynamic Resolution Governor: keeps integrated/laptop GPUs silky smooth at 60 FPS!
+  if (rawDt < 0.25) {
+    perfFrameCount++;
+    perfTimeAccum += rawDt;
+    if (perfTimeAccum >= 1.2) {
+      const avgFps = perfFrameCount / perfTimeAccum;
+      perfFrameCount = 0;
+      perfTimeAccum = 0;
+      if (avgFps < 48 && activeDprScale > 0.72) {
+        activeDprScale = Math.max(0.72, activeDprScale - 0.12);
+        applyViewportResolution();
+      } else if (avgFps > 58 && activeDprScale < 1.0) {
+        activeDprScale = Math.min(1.0, activeDprScale + 0.06);
+        applyViewportResolution();
+      }
+    }
+  }
 
   controller.update(dt, elapsed, ui.isJournalOpen());
 
@@ -321,10 +350,13 @@ function animate(): void {
   // 1. Step GPU 2D Shallow-Water Wave PDE Simulation
   waveSim.step(renderer, dt);
 
-  // 2. Render Underwater Refraction + Depth Pass
+  // 2. Update Shadow Map (throttled cleanly on low-end GPUs) + Half-Res Underwater Refraction Pass
+  if (activeDprScale > 0.88 || frameCounter % 2 === 0) {
+    renderer.shadowMap.needsUpdate = true;
+  }
   env.renderRefractionPass(renderer, scene, camera);
 
-  // 3. Render Main Scene + Post-Processing (Bloom + Diorama Lens)
+  // 3. Render Main Scene + Post-Processing (1/3-res Bloom + Fast Early-Out Diorama Lens)
   postProcessor.render();
 }
 
