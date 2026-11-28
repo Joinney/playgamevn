@@ -39,7 +39,19 @@ export const RARITY_META: Record<
 let svgUidCounter = 0;
 
 function fishSvg(opts: {
-  arch: 'perch' | 'sunfish' | 'darter' | 'trout' | 'koi' | 'catfish' | 'veilfin' | 'sovereign';
+  arch:
+    | 'perch'
+    | 'sunfish'
+    | 'darter'
+    | 'trout'
+    | 'koi'
+    | 'catfish'
+    | 'veilfin'
+    | 'sovereign'
+    | 'tilapia'
+    | 'snakehead'
+    | 'knifefish'
+    | 'eelcat';
   bodyGrad: [string, string, string];
   finFill: string;
   stroke: string;
@@ -47,28 +59,41 @@ function fishSvg(opts: {
   spots?: string;
   haloSpots?: string;
   koiPatches?: string;
+  snakeBlotches?: string;
+  ocellusRow?: boolean;
   earFlap?: boolean;
+  gillTailSpots?: boolean;
   whiskers?: boolean;
+  manyWhiskers?: boolean;
   longFins?: boolean;
   slender?: boolean;
   glow?: string;
 }): string {
   const uid = `f${++svgUidCounter}`;
-  const isSunfish = opts.arch === 'sunfish';
-  const isSlender = Boolean(opts.slender || opts.arch === 'darter' || opts.arch === 'trout');
-  const isCatfish = opts.arch === 'catfish';
+  const isSunfish = opts.arch === 'sunfish' || opts.arch === 'tilapia';
+  const isSnakehead = opts.arch === 'snakehead';
+  const isKnifefish = opts.arch === 'knifefish';
+  const isEelcat = opts.arch === 'eelcat';
+  const isSlender = Boolean(
+    opts.slender || opts.arch === 'darter' || opts.arch === 'trout' || isSnakehead || isEelcat
+  );
+  const isCatfish = opts.arch === 'catfish' || isEelcat;
   const isVeil = Boolean(opts.longFins || opts.arch === 'veilfin' || opts.arch === 'sovereign');
 
-  const dorsalY = isSunfish ? 26 : isSlender ? 42 : 34;
-  const ventralY = isSunfish ? 96 : isSlender ? 82 : 89;
+  const dorsalY = isKnifefish ? 24 : isSunfish ? 26 : isSlender ? 43 : 34;
+  const ventralY = isKnifefish ? 92 : isSunfish ? 96 : isSlender ? 81 : 89;
   const tailX = isVeil ? 214 : 199;
 
   // Unique anatomical body silhouette curve
-  const bodyPath = isSunfish
-    ? `M44 63 C54 44, 78 ${dorsalY}, 112 ${dorsalY} C140 ${dorsalY}, 156 48, 166 57 L166 67 C156 76, 138 ${ventralY}, 108 ${ventralY} C76 ${ventralY}, 54 80, 44 63 Z`
-    : isCatfish
-      ? `M40 64 C48 48, 76 38, 114 40 C142 42, 158 51, 168 57 L168 67 C156 73, 138 84, 106 85 C72 86, 46 77, 40 64 Z`
-      : `M42 62 C56 ${dorsalY + 6}, 88 ${dorsalY}, 122 ${dorsalY + 2} C146 ${dorsalY + 5}, 158 53, 167 58 L167 66 C157 71, 142 ${ventralY - 4}, 112 ${ventralY} C80 ${ventralY + 2}, 55 75, 42 62 Z`;
+  const bodyPath = isKnifefish
+    ? `M40 65 C52 54, 76 24, 114 26 C148 28, 174 48, 196 63 C176 80, 138 94, 96 90 C66 87, 48 75, 40 65 Z`
+    : isSnakehead || isEelcat
+      ? `M38 62 C48 49, 76 43, 122 44 C150 45, 164 50, 170 56 L170 68 C162 74, 146 79, 114 80 C76 81, 48 74, 38 62 Z`
+      : isSunfish
+        ? `M44 63 C54 44, 78 ${dorsalY}, 112 ${dorsalY} C140 ${dorsalY}, 156 48, 166 57 L166 67 C156 76, 138 ${ventralY}, 108 ${ventralY} C76 ${ventralY}, 54 80, 44 63 Z`
+        : isCatfish
+          ? `M40 64 C48 48, 76 38, 114 40 C142 42, 158 51, 168 57 L168 67 C156 73, 138 84, 106 85 C72 86, 46 77, 40 64 Z`
+          : `M42 62 C56 ${dorsalY + 6}, 88 ${dorsalY}, 122 ${dorsalY + 2} C146 ${dorsalY + 5}, 158 53, 167 58 L167 66 C157 71, 142 ${ventralY - 4}, 112 ${ventralY} C80 ${ventralY + 2}, 55 75, 42 62 Z`;
 
   const glowMarkup = opts.glow
     ? `<radialGradient id="gl-${uid}" cx="50%" cy="50%" r="50%">
@@ -78,48 +103,61 @@ function fishSvg(opts: {
       <ellipse cx="118" cy="62" rx="94" ry="48" fill="url(#gl-${uid})"/>`
     : '';
 
-  // Tail fin with realistic forked/paddle lobes + radiating fin rays
-  const tailPath = isCatfish
-    ? `M165 57 C182 44, 200 44, 202 55 C203 62, 195 62, 202 69 C200 80, 182 80, 165 67 Z`
-    : isVeil
-      ? `M165 57 C184 36, 204 26, ${tailX} 32 C202 49, 194 58, 185 62 C194 66, 202 75, ${tailX} 92 C204 98, 184 88, 165 67 Z`
-      : `M165 57 L${tailX} 39 Q${tailX - 13} 62 ${tailX} 85 L165 67 Z`;
+  // Tail fin with realistic forked/paddle/rounded lobes + radiating fin rays
+  const tailPath = isKnifefish
+    ? `M190 59 C202 57, 208 61, 208 64 C208 68, 198 71, 188 68 Z`
+    : isSnakehead || isEelcat || opts.arch === 'tilapia'
+      ? `M165 55 C184 40, 204 44, 205 62 C204 80, 184 84, 165 69 Z`
+      : isCatfish
+        ? `M165 57 C182 40, 202 40, 204 53 C196 60, 192 62, 204 71 C202 84, 182 84, 165 67 Z`
+        : isVeil
+          ? `M165 57 C184 36, 204 26, ${tailX} 32 C202 49, 194 58, 185 62 C194 66, 202 75, ${tailX} 92 C204 98, 184 88, 165 67 Z`
+          : `M165 57 L${tailX} 39 Q${tailX - 13} 62 ${tailX} 85 L165 67 Z`;
 
-  const tailRays = `
-    <g stroke="${opts.stroke}" stroke-width="0.8" opacity="0.38" fill="none">
-      <path d="M167 59 L${tailX - 6} ${isVeil ? 37 : 44}"/>
-      <path d="M168 61 L${tailX - 9} ${isVeil ? 47 : 52}"/>
-      <path d="M168 63 L${tailX - 9} ${isVeil ? 77 : 72}"/>
-      <path d="M167 65 L${tailX - 6} ${isVeil ? 87 : 80}"/>
+  const tailRays = isKnifefish
+    ? ''
+    : `<g stroke="${opts.stroke}" stroke-width="0.8" opacity="0.38" fill="none">
+      <path d="M167 59 L${tailX - 6} ${isVeil ? 37 : 47}"/>
+      <path d="M168 61 L${tailX - 7} ${isVeil ? 47 : 55}"/>
+      <path d="M168 63 L${tailX - 7} ${isVeil ? 77 : 69}"/>
+      <path d="M167 65 L${tailX - 6} ${isVeil ? 87 : 77}"/>
     </g>`;
 
   // Species-specific dorsal & adipose fins + fin rays
-  const dorsalFins =
-    opts.arch === 'perch' || opts.arch === 'darter' || isSunfish
-      ? `<path d="M78 ${dorsalY + 4} Q94 ${dorsalY - 17} 116 ${dorsalY + 2} L118 ${dorsalY + 5} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>
-         <g stroke="${opts.stroke}" stroke-width="0.9" opacity="0.45">
-           <line x1="86" y1="${dorsalY + 3}" x2="89" y2="${dorsalY - 10}"/>
-           <line x1="95" y1="${dorsalY + 2}" x2="99" y2="${dorsalY - 12}"/>
-           <line x1="105" y1="${dorsalY + 2}" x2="109" y2="${dorsalY - 9}"/>
-         </g>
-         <path d="M119 ${dorsalY + 3} Q136 ${dorsalY - 14} 151 ${dorsalY + 11} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>`
-      : opts.arch === 'trout' || isCatfish
-        ? `<path d="M88 ${dorsalY + 2} Q104 ${dorsalY - 19} 124 ${dorsalY + 5} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>
-           <g stroke="${opts.stroke}" stroke-width="0.85" opacity="0.42">
-             <line x1="96" y1="${dorsalY + 2}" x2="101" y2="${dorsalY - 12}"/>
-             <line x1="106" y1="${dorsalY + 3}" x2="111" y2="${dorsalY - 10}"/>
-           </g>
-           <path d="M144 ${dorsalY + 9} Q151 ${dorsalY + 1} 156 ${dorsalY + 13} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.2"/>`
-        : `<path d="M80 ${dorsalY + 3} C98 ${dorsalY - (isVeil ? 26 : 18)}, 128 ${dorsalY - (isVeil ? 22 : 12)}, 152 ${dorsalY + 11} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.45"/>
-           <g stroke="${opts.stroke}" stroke-width="0.85" opacity="0.38">
-             <line x1="92" y1="${dorsalY + 2}" x2="98" y2="${dorsalY - (isVeil ? 17 : 11)}"/>
-             <line x1="108" y1="${dorsalY + 3}" x2="116" y2="${dorsalY - (isVeil ? 16 : 10)}"/>
-             <line x1="125" y1="${dorsalY + 6}" x2="134" y2="${dorsalY - (isVeil ? 11 : 6)}"/>
-           </g>`;
+  const dorsalFins = isKnifefish
+    ? `<path d="M112 27 Q119 11 126 28 Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.35"/>`
+    : isSnakehead || isEelcat
+      ? `<path d="M74 ${dorsalY + 2} C102 ${dorsalY - 11}, 142 ${dorsalY - 10}, 165 ${dorsalY + 11} L165 ${dorsalY + 14} L74 ${dorsalY + 4} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>`
+      : opts.arch === 'tilapia'
+        ? `<path d="M74 ${dorsalY + 5} C96 ${dorsalY - 16}, 138 ${dorsalY - 18}, 158 ${dorsalY + 14} L154 ${dorsalY + 18} L74 ${dorsalY + 7} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.45"/>`
+        : opts.arch === 'perch' || opts.arch === 'darter' || isSunfish
+          ? `<path d="M78 ${dorsalY + 4} Q94 ${dorsalY - 17} 116 ${dorsalY + 2} L118 ${dorsalY + 5} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>
+             <g stroke="${opts.stroke}" stroke-width="0.9" opacity="0.45">
+               <line x1="86" y1="${dorsalY + 3}" x2="89" y2="${dorsalY - 10}"/>
+               <line x1="95" y1="${dorsalY + 2}" x2="99" y2="${dorsalY - 12}"/>
+               <line x1="105" y1="${dorsalY + 2}" x2="109" y2="${dorsalY - 9}"/>
+             </g>
+             <path d="M119 ${dorsalY + 3} Q136 ${dorsalY - 14} 151 ${dorsalY + 11} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>`
+          : opts.arch === 'trout' || isCatfish
+            ? `<path d="M88 ${dorsalY + 2} Q104 ${dorsalY - 19} 124 ${dorsalY + 5} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.4"/>
+               <g stroke="${opts.stroke}" stroke-width="0.85" opacity="0.42">
+                 <line x1="96" y1="${dorsalY + 2}" x2="101" y2="${dorsalY - 12}"/>
+                 <line x1="106" y1="${dorsalY + 3}" x2="111" y2="${dorsalY - 10}"/>
+               </g>
+               <path d="M144 ${dorsalY + 9} Q151 ${dorsalY + 1} 156 ${dorsalY + 13} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.2"/>`
+            : `<path d="M80 ${dorsalY + 3} C98 ${dorsalY - (isVeil ? 26 : 18)}, 128 ${dorsalY - (isVeil ? 22 : 12)}, 152 ${dorsalY + 11} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.45"/>
+               <g stroke="${opts.stroke}" stroke-width="0.85" opacity="0.38">
+                 <line x1="92" y1="${dorsalY + 2}" x2="98" y2="${dorsalY - (isVeil ? 17 : 11)}"/>
+                 <line x1="108" y1="${dorsalY + 3}" x2="116" y2="${dorsalY - (isVeil ? 16 : 10)}"/>
+                 <line x1="125" y1="${dorsalY + 6}" x2="134" y2="${dorsalY - (isVeil ? 11 : 6)}"/>
+               </g>`;
 
-  const ventralFins = `
-    <path d="M86 ${ventralY - 3} Q96 ${ventralY + (isVeil ? 22 : 14)} 112 ${ventralY - 2} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.35"/>
-    <path d="M126 ${ventralY - 4} Q139 ${ventralY + (isVeil ? 19 : 13)} 152 ${ventralY - 9} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.35"/>`;
+  const ventralFins = isKnifefish
+    ? `<path d="M92 88 C126 105, 168 98, 195 66 L186 65 C160 88, 122 92, 92 85 Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.35"/>`
+    : isSnakehead || isEelcat
+      ? `<path d="M102 ${ventralY - 2} C124 ${ventralY + 10}, 150 ${ventralY + 8}, 165 ${ventralY - 10} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.35"/>`
+      : `<path d="M86 ${ventralY - 3} Q96 ${ventralY + (isVeil ? 22 : 14)} 112 ${ventralY - 2} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.35"/>
+         <path d="M126 ${ventralY - 4} Q139 ${ventralY + (isVeil ? 19 : 13)} 152 ${ventralY - 9} Z" fill="url(#fn-${uid})" stroke="${opts.stroke}" stroke-width="1.35"/>`;
 
   const scalePattern =
     isCatfish
@@ -171,14 +209,45 @@ function fishSvg(opts: {
   const earFlapMarkup = opts.earFlap
     ? `<ellipse cx="75" cy="61" rx="4.4" ry="5.6" fill="#1d2c3f"/>
        <path d="M77 56.5 A4.5 5 0 0 1 77 65.5 Z" fill="#e64833"/>`
-    : '';
+    : opts.gillTailSpots
+      ? `<circle cx="75" cy="60" r="3.8" fill="#1b261d" opacity="0.88"/>
+         <circle cx="160" cy="62" r="4.0" fill="#1b261d" opacity="0.88"/>`
+      : '';
 
-  const whiskerPaths = opts.whiskers
-    ? `<g stroke="${opts.stroke}" stroke-width="1.6" fill="none" stroke-linecap="round">
-        <path d="M46 64 Q30 69 21 81"/>
-        <path d="M49 67 Q36 75 30 86"/>
+  const snakeBlotchMarkup = opts.snakeBlotches
+    ? `<g fill="${opts.snakeBlotches}" opacity="0.62" clip-path="url(#cp-${uid})">
+        <ellipse cx="82" cy="54" rx="8" ry="6"/><ellipse cx="101" cy="53" rx="9" ry="6"/>
+        <ellipse cx="121" cy="54" rx="9" ry="6"/><ellipse cx="141" cy="55" rx="8" ry="5.5"/>
+        <ellipse cx="92" cy="66" rx="7" ry="5"/><ellipse cx="112" cy="67" rx="8" ry="5"/>
+        <ellipse cx="132" cy="66" rx="7" ry="5"/><ellipse cx="152" cy="63" rx="6" ry="4.5"/>
       </g>`
     : '';
+
+  const ocellusMarkup = opts.ocellusRow
+    ? `<g clip-path="url(#cp-${uid})">
+        ${[106, 119, 132, 145, 158, 170]
+          .map(
+            (ox, oi) =>
+              `<circle cx="${ox}" cy="${74 - oi * 1.5}" r="4.2" fill="#ffffff" opacity="0.88"/>
+               <circle cx="${ox}" cy="${74 - oi * 1.5}" r="2.4" fill="#182229"/>`
+          )
+          .join('')}
+      </g>`
+    : '';
+
+  const whiskerPaths = opts.manyWhiskers
+    ? `<g stroke="${opts.stroke}" stroke-width="1.45" fill="none" stroke-linecap="round">
+        <path d="M42 58 Q25 53 14 48"/>
+        <path d="M41 62 Q22 65 11 74"/>
+        <path d="M45 65 Q30 73 21 84"/>
+        <path d="M48 67 Q37 76 31 87"/>
+      </g>`
+    : opts.whiskers
+      ? `<g stroke="${opts.stroke}" stroke-width="1.6" fill="none" stroke-linecap="round">
+          <path d="M46 64 Q30 69 21 81"/>
+          <path d="M49 67 Q36 75 30 86"/>
+        </g>`
+      : '';
 
   return `<svg viewBox="0 0 232 124" xmlns="http://www.w3.org/2000/svg">
     <defs>
@@ -207,9 +276,11 @@ function fishSvg(opts: {
     <!-- Iridescent lateral sheen -->
     <ellipse cx="108" cy="61" rx="52" ry="9" fill="#ffffff" opacity="0.18" clip-path="url(#cp-${uid})"/>
     ${koiPatchMarkup}
+    ${snakeBlotchMarkup}
     ${stripePaths}
     ${scalePattern}
     ${spotCircles}
+    ${ocellusMarkup}
     <!-- Lateral sensory line & sculpted operculum gill plates -->
     <path d="M75 58 Q118 55 164 61" stroke="${opts.stroke}" stroke-width="0.95" stroke-dasharray="2.2 1.8" opacity="0.34" fill="none"/>
     <path d="M68 48 Q76 61 67 75" stroke="${opts.stroke}" stroke-width="1.3" opacity="0.42" fill="none" stroke-linecap="round"/>
@@ -554,6 +625,313 @@ export const SPECIES_CATALOG: SpeciesDef[] = [
       whiskers: true,
       spots: '#fff5ca',
       glow: '#ffd269'
+    })
+  },
+  // ============================================================================
+  // 12 ICONIC VIETNAMESE FRESHWATER FISH SPECIES (from Kamereo Vietnam Guide!)
+  // ============================================================================
+  {
+    id: 'ca-ro-dong',
+    name: 'Cá Rô Đồng (Climbing Perch)',
+    rarity: 'common',
+    zone: 'Shallows & Reeds',
+    times: ['dawn', 'midday', 'golden'],
+    prefersRain: true,
+    minCm: 14,
+    maxCm: 26,
+    quote: 'rạch nước đầu mùa mưa rào',
+    clue: 'Cá dân dã thân cứng ánh đồng xanh rêu, hay lẩn dưới bèo và búp sen sát bờ cạn.',
+    scheduleLabel: 'Shallows & Reeds · Dawn / Midday / Golden · Rain',
+    bodyColor: 0x5c6e3b,
+    bellyColor: 0xd9d2a9,
+    finColor: 0x8f8849,
+    glowStrength: 0,
+    bodyScale: [0.84, 1.02, 0.88],
+    fightStrength: 0.78,
+    svgIllustration: fishSvg({
+      arch: 'tilapia',
+      bodyGrad: ['#47582c', '#828f52', '#e2dcba'],
+      finFill: '#8d874b',
+      stroke: '#2c361b',
+      gillTailSpots: true
+    })
+  },
+  {
+    id: 'ca-ro-phi',
+    name: 'Cá Rô Phi (Nile Tilapia)',
+    rarity: 'common',
+    zone: 'Shallows & Reeds',
+    times: ['dawn', 'midday', 'golden'],
+    minCm: 24,
+    maxCm: 45,
+    quote: 'vây lưng xòe căng dưới nắng hồ',
+    clue: 'Thân cao dẹt bên có vằn sẫm ngang hông và viền vây ánh hồng, bơi khỏe quanh bến thuyền.',
+    scheduleLabel: 'Shallows & Reeds · Dawn / Midday / Golden',
+    bodyColor: 0x5a7078,
+    bellyColor: 0xe3e8ea,
+    finColor: 0xc27b78,
+    stripeColor: 0x33444b,
+    glowStrength: 0,
+    bodyScale: [1.02, 1.24, 0.86],
+    fightStrength: 0.86,
+    svgIllustration: fishSvg({
+      arch: 'tilapia',
+      bodyGrad: ['#42565e', '#82969d', '#edf1f2'],
+      finFill: '#c97d7a',
+      stroke: '#27353b',
+      stripes: '#2d3d44'
+    })
+  },
+  {
+    id: 'ca-dieu-hong',
+    name: 'Cá Diêu Hồng (Red Tilapia)',
+    rarity: 'uncommon',
+    zone: 'Shallows & Reeds',
+    times: ['midday', 'golden', 'dawn'],
+    minCm: 28,
+    maxCm: 50,
+    quote: 'ánh hồng cam rực rỡ giữa làn nước biếc',
+    clue: 'Nổi bật với sắc vảy đỏ cam ánh hồng ngọc trai, thích dạo quanh vùng nước ấm gần đầm sen.',
+    scheduleLabel: 'Shallows & Reeds · Dawn / Midday / Golden',
+    bodyColor: 0xeb5e49,
+    bellyColor: 0xffe5db,
+    finColor: 0xf47960,
+    glowStrength: 0.08,
+    bodyScale: [1.06, 1.26, 0.88],
+    fightStrength: 0.96,
+    svgIllustration: fishSvg({
+      arch: 'tilapia',
+      bodyGrad: ['#d94230', '#f58468', '#ffede6'],
+      finFill: '#f67e63',
+      stroke: '#6e2218'
+    })
+  },
+  {
+    id: 'ca-chep-song',
+    name: 'Cá Chép Sông (Vietnamese River Carp)',
+    rarity: 'uncommon',
+    zone: 'Shallows & Reeds',
+    times: ['dawn', 'midday', 'golden'],
+    minCm: 34,
+    maxCm: 64,
+    quote: 'vảy lớn ánh đồng vàng, vây đuôi đỏ thắm',
+    clue: 'Thân dày săn chắc, vảy lớn óng vàng đồng với đôi râu mép và vây dưới ánh cam đỏ.',
+    scheduleLabel: 'Shallows & Reeds · Dawn / Midday / Golden',
+    bodyColor: 0xb88b3b,
+    bellyColor: 0xf5e8c4,
+    finColor: 0xd95a38,
+    glowStrength: 0.06,
+    bodyScale: [1.18, 1.12, 1.04],
+    fightStrength: 1.12,
+    svgIllustration: fishSvg({
+      arch: 'koi',
+      bodyGrad: ['#8a621e', '#cfa24e', '#f8eed2'],
+      finFill: '#de5e3a',
+      stroke: '#4b330e',
+      whiskers: true
+    })
+  },
+  {
+    id: 'ca-loc-dong',
+    name: 'Cá Lóc Đồng (Striped Snakehead)',
+    rarity: 'uncommon',
+    zone: 'Shallows & Reeds',
+    times: ['dawn', 'golden', 'starlight'],
+    prefersRain: true,
+    minCm: 36,
+    maxCm: 68,
+    quote: 'phục kích chớp nhoáng dưới tán lá sen',
+    clue: 'Thân thuôn dài vằn đốm rằn ri như da trăn, thường đớp mồi mạnh dưới tán bèo và sen.',
+    scheduleLabel: 'Shallows & Reeds · Dawn / Golden / Starlight · Rain',
+    bodyColor: 0x434f3c,
+    bellyColor: 0xdcdac8,
+    finColor: 0x5c694e,
+    glowStrength: 0,
+    bodyScale: [1.28, 0.82, 0.96],
+    fightStrength: 1.28,
+    svgIllustration: fishSvg({
+      arch: 'snakehead',
+      bodyGrad: ['#2d3627', '#667358', '#e5e3d3'],
+      finFill: '#58664b',
+      stroke: '#1e251b',
+      snakeBlotches: '#1f261b'
+    })
+  },
+  {
+    id: 'ca-me-hoa',
+    name: 'Cá Mè Hoa (Bighead Silver Carp)',
+    rarity: 'common',
+    zone: 'Deep Channel',
+    times: ['dawn', 'midday'],
+    minCm: 38,
+    maxCm: 66,
+    quote: 'lướt nhẹ tầng mặt ánh bạc lấp lánh',
+    clue: 'Đầu lớn, vảy nhỏ mịn ánh bạc điểm đốm hoa xám, hay lượn thành đàn ở tầng nước mặt.',
+    scheduleLabel: 'Deep Channel · Dawn / Midday',
+    bodyColor: 0x7b8d99,
+    bellyColor: 0xf2f6f8,
+    finColor: 0x9aaab5,
+    glowStrength: 0,
+    bodyScale: [1.18, 1.12, 0.88],
+    fightStrength: 0.94,
+    svgIllustration: fishSvg({
+      arch: 'koi',
+      bodyGrad: ['#576975', '#9fb0ba', '#f5f8fa'],
+      finFill: '#96a6b0',
+      stroke: '#323f47',
+      spots: '#415059'
+    })
+  },
+  {
+    id: 'ca-basa',
+    name: 'Cá Basa (Mekong Basa Catfish)',
+    rarity: 'uncommon',
+    zone: 'Deep Channel',
+    times: ['midday', 'golden', 'dawn'],
+    minCm: 42,
+    maxCm: 74,
+    quote: 'lưng xanh đá bóng mượt, bụng trắng ngà béo tròn',
+    clue: 'Cá da trơn nổi tiếng miền sông nước với phần bụng trắng phau béo ngậy, bơi ở luồng nước sâu.',
+    scheduleLabel: 'Deep Channel · Dawn / Midday / Golden',
+    bodyColor: 0x4f687a,
+    bellyColor: 0xf6f8fa,
+    finColor: 0x8ea2b0,
+    glowStrength: 0,
+    bodyScale: [1.24, 1.06, 1.06],
+    fightStrength: 1.15,
+    svgIllustration: fishSvg({
+      arch: 'catfish',
+      bodyGrad: ['#3a5263', '#7a93a3', '#f9fbfc'],
+      finFill: '#8ca0ad',
+      stroke: '#263845',
+      whiskers: true
+    })
+  },
+  {
+    id: 'ca-tre-vang',
+    name: 'Cá Trê Vàng (Golden Walking Catfish)',
+    rarity: 'uncommon',
+    zone: 'Shallows & Reeds',
+    times: ['golden', 'starlight', 'dawn'],
+    prefersRain: true,
+    minCm: 32,
+    maxCm: 58,
+    quote: 'tám sợi râu quét đáy bùn đêm mưa',
+    clue: 'Thân dài da trơn óng vàng nghệ với chùm 8 sợi râu mép, cực kỳ sung sức khi trời đổ mưa.',
+    scheduleLabel: 'Shallows & Reeds · Golden / Starlight / Dawn · Rain',
+    bodyColor: 0x9c7632,
+    bellyColor: 0xf0dca8,
+    finColor: 0x8c6930,
+    glowStrength: 0.04,
+    bodyScale: [1.22, 0.78, 0.98],
+    fightStrength: 1.10,
+    svgIllustration: fishSvg({
+      arch: 'eelcat',
+      bodyGrad: ['#6e501c', '#b88e3d', '#f5e5ba'],
+      finFill: '#8f6b2f',
+      stroke: '#3d2c0e',
+      manyWhiskers: true
+    })
+  },
+  {
+    id: 'ca-thac-lac',
+    name: 'Cá Thác Lác Cườm (Spotted Featherback)',
+    rarity: 'rare',
+    zone: 'Deep Channel',
+    times: ['golden', 'starlight', 'dawn'],
+    minCm: 44,
+    maxCm: 76,
+    quote: 'lưng cong ánh bạc điểm hàng cườm ngọc',
+    clue: 'Thân dẹt hình lưỡi dao bạc uốn lượn mềm mại với hàng đốm cườm đen viền trắng độc đáo dọc hông.',
+    scheduleLabel: 'Deep Channel · Golden / Starlight / Dawn',
+    bodyColor: 0x7b8f9c,
+    bellyColor: 0xeef3f6,
+    finColor: 0x9ab0bd,
+    glowStrength: 0.10,
+    bodyScale: [1.30, 1.18, 0.68],
+    fightStrength: 1.32,
+    svgIllustration: fishSvg({
+      arch: 'knifefish',
+      bodyGrad: ['#526673', '#9db1bd', '#f4f7f9'],
+      finFill: '#95aab7',
+      stroke: '#2d3b45',
+      ocellusRow: true
+    })
+  },
+  {
+    id: 'ca-tram-den',
+    name: 'Cá Trắm Đen (Black River Carp)',
+    rarity: 'rare',
+    zone: 'Sanctuary Depths',
+    times: ['dawn', 'golden', 'starlight'],
+    minCm: 58,
+    maxCm: 98,
+    quote: 'thân thoi vảy lớn đen bóng, sức kéo bạt cần',
+    clue: 'Ông vua họ cá chép nước sâu — vảy lớn ánh xám than đen quyền lực và những cú ghì cần dữ dội.',
+    scheduleLabel: 'Sanctuary Depths · Dawn / Golden / Starlight',
+    bodyColor: 0x35424a,
+    bellyColor: 0xbec8cc,
+    finColor: 0x45535c,
+    glowStrength: 0.06,
+    bodyScale: [1.44, 1.04, 1.08],
+    fightStrength: 1.52,
+    svgIllustration: fishSvg({
+      arch: 'koi',
+      bodyGrad: ['#222c33', '#52626b', '#cdd5d9'],
+      finFill: '#414f57',
+      stroke: '#161d22'
+    })
+  },
+  {
+    id: 'ca-lang-duoi-do',
+    name: 'Cá Lăng Đuôi Đỏ (Redtail River Catfish)',
+    rarity: 'rare',
+    zone: 'Waterfall & Stones',
+    times: ['dawn', 'golden', 'starlight'],
+    prefersRain: true,
+    minCm: 52,
+    maxCm: 88,
+    quote: 'đầu bẹt râu dài trấn giữ chân ghềnh thác',
+    clue: 'Đặc sản ghềnh đá chân thác — đầu bẹt, râu dài vươn xa, da trơn xám đồng và đuôi chẻ đỏ cam.',
+    scheduleLabel: 'Waterfall & Stones · Dawn / Golden / Starlight · Rain',
+    bodyColor: 0x545e56,
+    bellyColor: 0xe3dfd2,
+    finColor: 0xd95638,
+    glowStrength: 0.12,
+    bodyScale: [1.36, 0.92, 1.10],
+    fightStrength: 1.46,
+    svgIllustration: fishSvg({
+      arch: 'catfish',
+      bodyGrad: ['#3c453e', '#768075', '#eae7dc'],
+      finFill: '#df5c3d',
+      stroke: '#262c27',
+      manyWhiskers: true
+    })
+  },
+  {
+    id: 'ca-ngat-song',
+    name: 'Cá Ngát Sông (Giant Eeltail Catfish)',
+    rarity: 'rare',
+    zone: 'Sanctuary Depths',
+    times: ['golden', 'starlight'],
+    prefersRain: true,
+    minCm: 50,
+    maxCm: 84,
+    quote: 'đuôi dẹt lướt êm nơi vực sâu tĩnh mịch',
+    clue: 'Loài cá da trơn cỡ lớn vùng vực sâu, có chùm râu mép nhạy bén và đuôi dẹt dài khỏe khoắn.',
+    scheduleLabel: 'Sanctuary Depths · Golden / Starlight · Rain',
+    bodyColor: 0x464e44,
+    bellyColor: 0xd4d2c3,
+    finColor: 0x5f695b,
+    glowStrength: 0.08,
+    bodyScale: [1.34, 0.84, 1.02],
+    fightStrength: 1.38,
+    svgIllustration: fishSvg({
+      arch: 'eelcat',
+      bodyGrad: ['#323830', '#667062', '#dfddd0'],
+      finFill: '#5a6356',
+      stroke: '#1f241e',
+      manyWhiskers: true
     })
   }
 ];

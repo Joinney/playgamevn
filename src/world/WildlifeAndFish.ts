@@ -165,10 +165,10 @@ export class WildlifeAndFish {
   }
 
   private spawnAllFish(): void {
-    // Balanced, lively multi-bay fish population (fast 4-mesh cached rigs across all 4 habitats)
+    // Rich, balanced 24-species fish population across all 4 multi-bay lake habitats!
     const spawnPlan: SpeciesDef[] = [];
     SPECIES_CATALOG.forEach((sp) => {
-      const copies = sp.rarity === 'common' ? 3 : sp.rarity === 'uncommon' ? 2 : sp.rarity === 'rare' ? 2 : 1;
+      const copies = sp.rarity === 'common' ? 2 : sp.rarity === 'uncommon' ? 2 : 1;
       for (let i = 0; i < copies; i++) {
         spawnPlan.push(sp);
       }
