@@ -499,6 +499,81 @@ export class CoveEnvironment {
     return true;
   }
 
+  /**
+   * Resolves boat movement with smooth tangential obstacle sliding & shoreline pushback
+   * so the skiff never glues or dead-locks on dock pilings, islands, or sandbanks!
+   */
+  public resolveBoatMovement(
+    curX: number,
+    curZ: number,
+    nextX: number,
+    nextZ: number,
+    margin = 1.25
+  ): { x: number; z: number; hit: boolean; normalX: number; normalZ: number } {
+    let rx = nextX;
+    let rz = nextZ;
+    let hit = false;
+    let normalX = 0;
+    let normalZ = 0;
+
+    // 1. Push smoothly outside all circular obstacles (tangential wall-sliding!)
+    for (let pass = 0; pass < 2; pass++) {
+      for (const obs of this.obstacles) {
+        const dx = rx - obs.x;
+        const dz = rz - obs.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = obs.r + margin;
+        if (dist < minDist) {
+          const nx = dist > 0.0001 ? dx / dist : 1;
+          const nz = dist > 0.0001 ? dz / dist : 0;
+          rx = obs.x + nx * minDist;
+          rz = obs.z + nz * minDist;
+          hit = true;
+          normalX += nx;
+          normalZ += nz;
+        }
+      }
+    }
+
+    // 2. Slide smoothly along shallow sandbanks / shoreline contours (`bedHeight <= -0.38`)
+    const bedH = this.getBedHeight(rx, rz);
+    if (bedH > -0.38) {
+      hit = true;
+      const eps = 0.45;
+      const gx = this.getBedHeight(rx + eps, rz) - this.getBedHeight(rx - eps, rz);
+      const gz = this.getBedHeight(rx, rz + eps) - this.getBedHeight(rx, rz - eps);
+      const gLen = Math.hypot(gx, gz);
+      if (gLen > 0.0001) {
+        // Deeper water is along (-gx, -gz)
+        const nx = -gx / gLen;
+        const nz = -gz / gLen;
+        normalX += nx;
+        normalZ += nz;
+        for (let step = 1; step <= 5; step++) {
+          const tx = rx + nx * (step * 0.22);
+          const tz = rz + nz * (step * 0.22);
+          if (this.getBedHeight(tx, tz) <= -0.385 && this.isNavigableWater(tx, tz, margin * 0.96)) {
+            rx = tx;
+            rz = tz;
+            break;
+          }
+        }
+      }
+      if (!this.isNavigableWater(rx, rz, margin * 0.95)) {
+        rx = curX;
+        rz = curZ;
+      }
+    }
+
+    const nLen = Math.hypot(normalX, normalZ);
+    if (nLen > 0.0001) {
+      normalX /= nLen;
+      normalZ /= nLen;
+    }
+
+    return { x: rx, z: rz, hit, normalX, normalZ };
+  }
+
   public spawnRipple(x: number, z: number, strength = 0.85, maxAge = 1.6): void {
     this.vfx.spawnDashedRing(x, z, 0.25, 1.1 + strength * 0.9, maxAge, strength * 0.8, 16);
     this.waveSim.addWorldImpulse(x, z, 0.65, -0.22 * strength);
@@ -1115,8 +1190,9 @@ export class CoveEnvironment {
       new THREE.Line(tieRopeGeo, new THREE.LineBasicMaterial({ color: 0xd4be94 }))
     );
 
-    this.obstacles.push({ x: -10.8, z: -7.9, r: 3.6 });
-    this.obstacles.push({ x: -10.2, z: -5.4, r: 2.6 });
+    this.obstacles.push({ x: -10.8, z: -7.9, r: 3.5 });
+    this.obstacles.push({ x: -10.2, z: -5.4, r: 2.4 });
+    this.obstacles.push({ x: -7.65, z: -5.65, r: 1.25 }); // Moored wooden dinghy clearance
   }
 
   /**

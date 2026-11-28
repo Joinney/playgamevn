@@ -25,11 +25,13 @@ import { WaveSimulation } from '../world/WaveSimulation';
 import { LiveFish, WildlifeAndFish } from '../world/WildlifeAndFish';
 
 const SHOWCASE_WAYPOINTS: [number, number][] = [
-  [-4.2, -1.8],
-  [8.4, -7.2],
-  [7.6, 8.5],
-  [-11.8, 6.4],
-  [-6.8, -4.6]
+  [-3.8, -1.2],   // Boathouse Lotus Cove (wide-open clear water!)
+  [7.4, -7.8],    // North-Central Sunny Shallows
+  [19.8, -13.2],  // NE Waterfall Plunge Approach
+  [21.5, 4.2],    // Outer East Channel past Pine Islet
+  [8.6, 13.8],    // SE Sanctuary & Campsite Bay
+  [-5.2, 14.2],   // South Open Bay
+  [-12.8, 5.8]    // West Willow & Lotus Bay
 ];
 
 export class FishingController {
@@ -82,6 +84,12 @@ export class FishingController {
 
   private showcaseWpIdx = 0;
   private showcasePhaseTimer = 0;
+  private aiAvoidSide: 1 | -1 = 1;
+  private aiStuckCheckTimer = 1.25;
+  private aiLastProgressPos = new THREE.Vector2(-1.4, 0.8);
+  private aiUnstuckTimer = 0;
+  private aiUnstuckTurnDir: 1 | -1 = 1;
+  private lastHullHit = false;
 
   private recordedFrames: ReplayFrame[] = [];
   private recordSampleAccum = 0;
@@ -131,6 +139,9 @@ export class FishingController {
       this.env.setReticle(0, 0, false);
     } else if (newMode === 'showcase') {
       this.showcasePhaseTimer = 1.2;
+      this.aiUnstuckTimer = 0;
+      this.aiStuckCheckTimer = 1.25;
+      this.aiLastProgressPos.set(this.skiff.boatGroup.position.x, this.skiff.boatGroup.position.z);
       this.env.setReticle(0, 0, false);
     }
     this.onStateChanged?.();
@@ -527,12 +538,24 @@ export class FishingController {
     const nextX = boat.position.x + dirX * this.forwardVelocity * dt;
     const nextZ = boat.position.z + dirZ * this.forwardVelocity * dt;
 
-    if (this.env.isNavigableWater(nextX, nextZ, 1.25)) {
-      boat.position.x = nextX;
-      boat.position.z = nextZ;
-    } else {
-      this.forwardVelocity *= -0.3;
-      this.skiff.addHullImpulse(-0.12, 0.22, 0);
+    const moveRes = this.env.resolveBoatMovement(
+      boat.position.x,
+      boat.position.z,
+      nextX,
+      nextZ,
+      1.25
+    );
+    boat.position.x = moveRes.x;
+    boat.position.z = moveRes.z;
+    this.lastHullHit = moveRes.hit;
+
+    if (moveRes.hit) {
+      // Dampen only the inward collision velocity component so tangential sliding stays smooth!
+      const intoWall = -(dirX * moveRes.normalX + dirZ * moveRes.normalZ) * this.forwardVelocity;
+      if (intoWall > 0.15) {
+        this.forwardVelocity -= Math.sign(this.forwardVelocity) * intoWall * 0.85;
+        this.skiff.addHullImpulse(-0.08, 0.14, 0);
+      }
     }
 
     // Kelvin V-wake + frothy stern wake plumes synchronized with surge velocity!
@@ -559,31 +582,147 @@ export class FishingController {
     }
   }
 
+  private wrapAngle(a: number): number {
+    let r = a % (Math.PI * 2);
+    if (r > Math.PI) r -= Math.PI * 2;
+    if (r < -Math.PI) r += Math.PI * 2;
+    return r;
+  }
+
+  /**
+   * Multi-ray whisker lookahead steering so Showcase AI curves gracefully around
+   * docks, moored dinghies, islands, piers, and shallow bays!
+   */
+  private computeObstacleFreeHeading(bx: number, bz: number, goalAngle: number): {
+    angle: number;
+    clearAhead: boolean;
+  } {
+    const isRayClear = (ang: number, maxDist: number): boolean => {
+      const sx = Math.sin(ang);
+      const sz = Math.cos(ang);
+      for (const d of [1.8, 3.6, maxDist]) {
+        if (d > maxDist) break;
+        if (!this.env.isNavigableWater(bx + sx * d, bz + sz * d, 1.48)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    if (isRayClear(goalAngle, 6.2)) {
+      return { angle: goalAngle, clearAhead: true };
+    }
+
+    // Test fanned candidate feelers, preferring the committed avoidance side (`aiAvoidSide`) to prevent oscillation!
+    const magnitudes = [0.30, 0.58, 0.88, 1.20, 1.55, 1.95, 2.40, 2.85];
+    for (const mag of magnitudes) {
+      const primary = goalAngle + mag * this.aiAvoidSide;
+      if (isRayClear(primary, 5.6)) {
+        return { angle: primary, clearAhead: mag < 1.0 };
+      }
+      const secondary = goalAngle - mag * this.aiAvoidSide;
+      if (isRayClear(secondary, 5.6)) {
+        this.aiAvoidSide = (this.aiAvoidSide === 1 ? -1 : 1);
+        return { angle: secondary, clearAhead: mag < 1.0 };
+      }
+    }
+
+    // Fallback: steer toward lake center (0, 0)
+    return { angle: Math.atan2(-bx, -bz), clearAhead: false };
+  }
+
+  private pickClearNextWaypoint(bx: number, bz: number): number {
+    for (let step = 1; step <= SHOWCASE_WAYPOINTS.length; step++) {
+      const idx = (this.showcaseWpIdx + step) % SHOWCASE_WAYPOINTS.length;
+      const [wx, wz] = SHOWCASE_WAYPOINTS[idx];
+      const d = Math.hypot(wx - bx, wz - bz);
+      if (d < 4.5) continue;
+      const midX = (bx + wx) * 0.5;
+      const midZ = (bz + wz) * 0.5;
+      if (this.env.isNavigableWater(midX, midZ, 1.6)) {
+        return idx;
+      }
+    }
+    return (this.showcaseWpIdx + 1) % SHOWCASE_WAYPOINTS.length;
+  }
+
   private updateShowcaseAI(dt: number): void {
+    const boat = this.skiff.boatGroup;
+    const bx = boat.position.x;
+    const bz = boat.position.z;
+
     if (this.fishingState === 'idle') {
+      // 1. Active Unstuck Reverse & Turn-Out Recovery Maneuver if wedged against dock/shore!
+      if (this.aiUnstuckTimer > 0) {
+        this.aiUnstuckTimer -= dt;
+        // Back the oars while turning bow out toward open water!
+        this.applyRowSurgePhysics(dt, -0.82, this.aiUnstuckTurnDir);
+        if (this.aiUnstuckTimer <= 0) {
+          this.aiLastProgressPos.set(bx, bz);
+          this.aiStuckCheckTimer = 1.35;
+        }
+        return;
+      }
+
       const [wx, wz] = SHOWCASE_WAYPOINTS[this.showcaseWpIdx];
-      const boat = this.skiff.boatGroup;
-      const dx = wx - boat.position.x;
-      const dz = wz - boat.position.z;
+      const dx = wx - bx;
+      const dz = wz - bz;
       const dist = Math.hypot(dx, dz);
 
-      if (dist > 2.1) {
-        const targetAngle = Math.atan2(dx, dz);
-        let diff = targetAngle - boat.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        const turnCmd = THREE.MathUtils.clamp(diff * 1.4, -1, 1);
-        const throttleCmd = Math.abs(diff) < 1.1 ? 0.78 : 0.2;
+      // 2. Rolling Progress & Head-On Block Detector: never stay stuck in one spot!
+      if (dist > 2.4) {
+        this.aiStuckCheckTimer -= dt;
+        const bowBlocked = !this.env.isNavigableWater(
+          bx + Math.sin(boat.rotation.y) * 1.95,
+          bz + Math.cos(boat.rotation.y) * 1.95,
+          1.28
+        );
+
+        if (this.aiStuckCheckTimer <= 0 || (this.lastHullHit && bowBlocked)) {
+          const moved = Math.hypot(bx - this.aiLastProgressPos.x, bz - this.aiLastProgressPos.y);
+          this.aiLastProgressPos.set(bx, bz);
+          this.aiStuckCheckTimer = 1.35;
+
+          if (moved < 0.52 || (this.lastHullHit && bowBlocked)) {
+            // Probe left (-1.3 rad) vs right (+1.3 rad) to pick whichever side has deeper/clearer open water!
+            const leftAng = boat.rotation.y - 1.3;
+            const rightAng = boat.rotation.y + 1.3;
+            const leftScore = this.env.isNavigableWater(bx + Math.sin(leftAng) * 3.8, bz + Math.cos(leftAng) * 3.8, 1.35) ? 1 : 0;
+            const rightScore = this.env.isNavigableWater(bx + Math.sin(rightAng) * 3.8, bz + Math.cos(rightAng) * 3.8, 1.35) ? 1 : 0;
+            // Note: when reversing (`throttle < 0`), positive `turnCmd` rotates `boat.rotation.y` positively!
+            this.aiUnstuckTurnDir = rightScore >= leftScore ? 1 : -1;
+            this.aiAvoidSide = this.aiUnstuckTurnDir;
+            this.aiUnstuckTimer = 1.45;
+            this.showcaseWpIdx = this.pickClearNextWaypoint(bx, bz);
+            return;
+          }
+        }
+      }
+
+      if (dist > 2.4) {
+        const rawGoalAngle = Math.atan2(dx, dz);
+        const { angle: safeAngle, clearAhead } = this.computeObstacleFreeHeading(bx, bz, rawGoalAngle);
+        const diff = this.wrapAngle(safeAngle - boat.rotation.y);
+        const turnCmd = THREE.MathUtils.clamp(diff * 1.55, -1, 1);
+        // Turn briskly in place when sharply off-heading or avoiding an obstacle; row full power when aligned!
+        const throttleCmd = Math.abs(diff) < 0.85 ? (clearAhead ? 0.82 : 0.58) : Math.abs(diff) < 1.45 ? 0.25 : 0.0;
         this.applyRowSurgePhysics(dt, throttleCmd, turnCmd);
       } else {
         this.applyRowSurgePhysics(dt, 0, 0);
+        this.aiLastProgressPos.set(bx, bz);
+        this.aiStuckCheckTimer = 1.35;
         this.showcasePhaseTimer -= dt;
         if (this.showcasePhaseTimer <= 0) {
-          const castAng = boat.rotation.y + (Math.random() - 0.5) * 0.9;
-          const cx = boat.position.x + Math.sin(castAng) * 5.0;
-          const cz = boat.position.z + Math.cos(castAng) * 5.0;
-          if (this.env.isNavigableWater(cx, cz, 0.5)) {
-            this.startCast(cx, cz);
+          // Cast toward open navigable water!
+          for (let attempt = 0; attempt < 6; attempt++) {
+            const castAng =
+              boat.rotation.y + (attempt === 0 ? (Math.random() - 0.5) * 0.9 : (attempt * 1.05));
+            const cx = bx + Math.sin(castAng) * 5.2;
+            const cz = bz + Math.cos(castAng) * 5.2;
+            if (this.env.isNavigableWater(cx, cz, 0.6)) {
+              this.startCast(cx, cz);
+              break;
+            }
           }
           this.showcaseWpIdx = (this.showcaseWpIdx + 1) % SHOWCASE_WAYPOINTS.length;
           this.showcasePhaseTimer = 1.6;
@@ -591,6 +730,8 @@ export class FishingController {
       }
     } else {
       this.applyRowSurgePhysics(dt, 0, 0);
+      this.aiLastProgressPos.set(bx, bz);
+      this.aiStuckCheckTimer = 1.35;
       if (this.fishingState === 'bite') {
         this.showcasePhaseTimer -= dt;
         if (this.showcasePhaseTimer <= 0) {
