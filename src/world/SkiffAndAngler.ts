@@ -361,7 +361,7 @@ export class SkiffAndAngler {
     this.boatGroup.add(sternSeat);
 
     const creelGroup = new THREE.Group();
-    creelGroup.position.set(-0.25, 0.34, -0.85);
+    creelGroup.position.set(-0.36, 0.34, -0.98);
     const creelMat = new THREE.MeshStandardMaterial({ color: 0xc29258, roughness: 0.86 });
     const creelBody = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.18, 0.32, 12), creelMat);
     creelBody.castShadow = true;
@@ -732,6 +732,13 @@ export class SkiffAndAngler {
     this.catchFishWorld.visible = true;
   }
 
+  private shortestAngleDiff(from: number, to: number): number {
+    let d = (to - from) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
   public getChestHoldWorldPos(): THREE.Vector3 {
     return this.anglerPivot.localToWorld(new THREE.Vector3(0, 0.28, 0.44));
   }
@@ -859,17 +866,74 @@ export class SkiffAndAngler {
     rig.smileOpenMesh.visible = isCelebrating;
     rig.mouthGroup.scale.set(isCelebrating ? 1.18 : 1.0, isCelebrating ? 1.25 : 1.0, 1.0);
 
-    const setMultiSpinePose = (totalYaw: number, totalPitch: number, lerpSpeed: number) => {
+    const setMultiSpinePose = (
+      desiredTotalYaw: number,
+      totalPitch: number,
+      lerpSpeed: number,
+      allowFullBenchSwivel = true
+    ): number => {
       const rate = Math.min(1, dt * lerpSpeed);
-      const pelvisYaw = THREE.MathUtils.clamp(totalYaw * 0.28, -0.52, 0.52);
-      const remYaw = totalYaw - pelvisYaw;
-      rig.pelvisGroup.rotation.y += (pelvisYaw - rig.pelvisGroup.rotation.y) * rate;
-      rig.lumbarSpine.rotation.y += (remYaw * 0.52 - rig.lumbarSpine.rotation.y) * rate;
-      rig.chestGroup.rotation.y += (remYaw * 0.48 - rig.chestGroup.rotation.y) * rate;
+      const curTotalYaw =
+        rig.pelvisGroup.rotation.y + rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
+      const nextTotalYaw =
+        curTotalYaw + this.shortestAngleDiff(curTotalYaw, desiredTotalYaw) * rate;
+
+      // Realistic Human Spine Kinematics:
+      // Human spine only twists ~12-20 deg! For sideways or rear casts (up to 180 deg astern),
+      // the angler swivels his pelvis, thighs, knees & boots all the way around on the bench!
+      const prevPelvisYaw = rig.pelvisGroup.rotation.y;
+      let targetPelvisYaw: number;
+      if (!allowFullBenchSwivel) {
+        targetPelvisYaw = THREE.MathUtils.clamp(nextTotalYaw * 0.35, -0.35, 0.35);
+      } else {
+        const naturalStanceTwist = Math.sin(nextTotalYaw) * 0.20;
+        targetPelvisYaw = nextTotalYaw - naturalStanceTwist;
+      }
+
+      let newPelvisYaw =
+        prevPelvisYaw + this.shortestAngleDiff(prevPelvisYaw, targetPelvisYaw) * Math.min(1, dt * (lerpSpeed * 0.92));
+
+      // Hard anatomical safety limit: spine twist NEVER exceeds +-22 deg (0.38 rad) even mid-turn!
+      if (allowFullBenchSwivel) {
+        const twistErr = this.shortestAngleDiff(newPelvisYaw, nextTotalYaw);
+        if (Math.abs(twistErr) > 0.38) {
+          newPelvisYaw += twistErr - Math.sign(twistErr) * 0.38;
+        }
+      }
+
+      rig.pelvisGroup.rotation.y = newPelvisYaw;
+      const spineTwist = this.shortestAngleDiff(newPelvisYaw, nextTotalYaw);
+      rig.lumbarSpine.rotation.y = spineTwist * 0.52;
+      rig.chestGroup.rotation.y = spineTwist * 0.48;
+
+      // Scoot seat naturally across the 0.40m wooden bench so legs clear the front edge (0 deg),
+      // straddle the thwart cleanly at 90 deg, and drop into the aft footwell when facing 180 deg astern!
+      rig.root.position.z = -0.085 + Math.cos(newPelvisYaw) * 0.055;
 
       const breath = Math.sin(elapsed * 2.15) * 0.014;
       rig.lumbarSpine.rotation.x += (totalPitch * 0.56 - rig.lumbarSpine.rotation.x) * rate;
       rig.chestGroup.rotation.x += (totalPitch * 0.44 + breath - rig.chestGroup.rotation.x) * rate;
+
+      const pelvisSpeed = Math.abs(this.shortestAngleDiff(prevPelvisYaw, newPelvisYaw)) / Math.max(dt, 0.001);
+      return THREE.MathUtils.clamp(pelvisSpeed / 3.0, 0, 1);
+    };
+
+    const applySeatedLegKinematics = (swingActivity: number, braceOrDrive: number) => {
+      // Straddle splay peaks near +-90 deg so one leg sits forward of the bench and one sits aft!
+      const straddle = Math.pow(Math.sin(rig.pelvisGroup.rotation.y), 2.0);
+      const splayAngle = 0.11 + straddle * 0.37;
+      rig.leftHip.rotation.y = -splayAngle;
+      rig.rightHip.rotation.y = splayAngle;
+
+      // Lively alternating knee lift & foot step as the angler swings his legs around on the bench!
+      const stepWave = Math.sin(rig.pelvisGroup.rotation.y * 3.5);
+      const liftL = swingActivity * (0.22 + Math.max(0, stepWave) * 0.16);
+      const liftR = swingActivity * (0.22 + Math.max(0, -stepWave) * 0.16);
+
+      rig.leftHip.rotation.x = -0.10 - liftL + braceOrDrive * 0.4;
+      rig.rightHip.rotation.x = -0.10 - liftR + braceOrDrive * 0.4;
+      rig.leftKnee.rotation.x = 1.24 + liftL * 1.15 - braceOrDrive;
+      rig.rightKnee.rotation.x = 1.24 + liftR * 1.15 - braceOrDrive;
     };
 
     // 3. Mighty Overhead Catch Yank & Mid-Air Wriggling Fish (`leaping`)!
@@ -882,7 +946,9 @@ export class SkiffAndAngler {
         this.rodGroup.visible = true;
         const yankT = leapProgress / 0.45;
         const yankLean = -0.44 * Math.sin(yankT * Math.PI * 0.85);
-        setMultiSpinePose(rig.pelvisGroup.rotation.y, yankLean, 18);
+        const curYaw = rig.pelvisGroup.rotation.y + rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
+        const swingAct = setMultiSpinePose(curYaw, yankLean, 18, true);
+        applySeatedLegKinematics(swingAct, 0.08);
         rig.neckGroup.rotation.x = -0.10;
         rig.headGroup.rotation.x = -0.14;
         rig.headGroup.rotation.y = 0;
@@ -900,7 +966,9 @@ export class SkiffAndAngler {
         }
       } else {
         this.rodGroup.visible = false;
-        setMultiSpinePose(0, 0.12, 12);
+        const curYaw = rig.pelvisGroup.rotation.y + rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
+        const swingAct = setMultiSpinePose(curYaw, 0.12, 12, true);
+        applySeatedLegKinematics(swingAct, 0);
         rig.neckGroup.rotation.x = -0.05;
         rig.headGroup.rotation.x = -0.08;
         rig.headGroup.rotation.y = 0;
@@ -918,7 +986,7 @@ export class SkiffAndAngler {
       }
       this.catchFishWorld.rotation.set(
         Math.sin(leapProgress * Math.PI) * 0.45,
-        this.boatGroup.rotation.y + (1 - leapProgress) * 1.8,
+        this.boatGroup.rotation.y + rig.pelvisGroup.rotation.y + (1 - leapProgress) * 1.8,
         (1 - leapProgress) * 1.1
       );
       return;
@@ -933,11 +1001,12 @@ export class SkiffAndAngler {
 
       this.catchImpactRecoil *= Math.exp(-dt * 5.5);
       const targetPitch = this.catchImpactRecoil * 0.34 - 0.14 * (1 - this.catchImpactRecoil);
-      setMultiSpinePose(0, targetPitch, 12);
+      // Keep facing the comfortable catch direction (whole body stays aligned!)
+      const curYaw = rig.pelvisGroup.rotation.y + rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
+      const swingAct = setMultiSpinePose(curYaw, targetPitch, 12, true);
+      applySeatedLegKinematics(swingAct, -this.catchImpactRecoil * 0.12);
       rig.neckGroup.rotation.set(-0.04, 0, 0);
       rig.headGroup.rotation.set(-0.06, Math.sin(elapsed * 2.4) * 0.06, 0);
-      rig.leftKnee.rotation.x = 1.24 + this.catchImpactRecoil * 0.12;
-      rig.rightKnee.rotation.x = 1.24 + this.catchImpactRecoil * 0.12;
 
       const hoistLift = (1 - this.catchImpactRecoil) * 0.12 - this.catchImpactRecoil * 0.09;
       const bob = Math.sin(elapsed * 5.0) * 0.022;
@@ -954,9 +1023,14 @@ export class SkiffAndAngler {
       if (this.activeCatchRig) {
         animateDetailedFishRig(this.activeCatchRig, elapsed * 14.0, 0.28);
       }
+      const worldFacingYaw =
+        this.boatGroup.rotation.y +
+        rig.pelvisGroup.rotation.y +
+        rig.lumbarSpine.rotation.y +
+        rig.chestGroup.rotation.y;
       this.catchFishWorld.rotation.set(
         0,
-        this.boatGroup.rotation.y + Math.sin(elapsed * 3.2) * 0.12,
+        worldFacingYaw + Math.sin(elapsed * 3.2) * 0.12,
         Math.sin(elapsed * 5.0) * 0.06
       );
       return;
@@ -966,15 +1040,13 @@ export class SkiffAndAngler {
 
     // 5. Biomechanical Forward-Facing Fisherman Rowing (`idle`):
     // Synchronized Multi-Joint Spine + Leg-Drive Knee Flexion + 5-Finger Hand IK Locked to Oars!
+    // (If returning from a rear cast, smoothly swivels legs & hips back around to the bow!)
     if (fishingState === 'idle') {
       this.rodGroup.visible = false;
       this.fishingLineMesh.visible = false;
       this.bobberGroup.visible = false;
       this.gaugeGroup.visible = false;
 
-      // Match torso push/pull phase directly with inboard oar handle travel (-strokeSin):
-      // strokeSin > 0 (handles drawn in near waist) -> lean slightly aft (-0.22 rad)
-      // strokeSin < 0 (handles pushed forward toward bow) -> lean athletically forward (+0.32 rad)
       const handleForwardFactor = -strokeSin;
       const rowLean =
         handleForwardFactor > 0
@@ -983,17 +1055,13 @@ export class SkiffAndAngler {
       const targetTorsoPitch = 0.05 + rowLean * this.oarActivity;
       const targetTorsoYaw = -this.rowTorsoTwist * strokeSin * 0.22 * this.oarActivity;
 
-      setMultiSpinePose(targetTorsoYaw, targetTorsoPitch, 11);
+      const stillSwivelingBack = Math.abs(this.shortestAngleDiff(0, rig.pelvisGroup.rotation.y)) > 0.28;
+      const swingAct = setMultiSpinePose(targetTorsoYaw, targetTorsoPitch, 9.5, stillSwivelingBack);
 
-      // Subtle seated leg-drive knee & hip flexion synced with rowing effort!
       const legDrive = handleForwardFactor * 0.11 * this.oarActivity;
-      rig.leftHip.rotation.x = -0.10 - legDrive * 0.45;
-      rig.rightHip.rotation.x = -0.10 - legDrive * 0.45;
-      rig.leftKnee.rotation.x = 1.24 - legDrive;
-      rig.rightKnee.rotation.x = 1.24 - legDrive;
+      applySeatedLegKinematics(swingAct, legDrive);
       rig.root.position.y = 0.44 + Math.max(0, -strokeCos) * 0.022 * this.oarActivity;
 
-      // Stabilize neck & gaze naturally ahead (plus subtle scenic look-around when resting!)
       const activeTotalPitch = rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
       const idleLookYaw = (1 - this.oarActivity) * Math.sin(elapsed * 0.65) * 0.14 - this.rowTorsoTwist * 0.16 * this.oarActivity;
       rig.neckGroup.rotation.set(-activeTotalPitch * 0.22, idleLookYaw * 0.4, 0);
@@ -1015,7 +1083,7 @@ export class SkiffAndAngler {
     rig.root.position.y = 0.44;
 
     // 6. Active Fishing (`casting`, `waiting`, `bite`, `reeling`):
-    // Full-Body Kinetic-Chain Twist (Pelvis + Lumbar + Chest + Neck) + Pump-and-Crank Fight!
+    // Full 360-Degree Bench Swivel (Pelvis + Legs + Spine) + Pump-and-Crank Fight!
     const localTarget = this.boatGroup.worldToLocal(bobberWorldPos.clone());
     const targetYaw = Math.atan2(localTarget.x, localTarget.z);
     let castTwist = 0;
@@ -1028,12 +1096,12 @@ export class SkiffAndAngler {
         const ease = Math.sin(w * Math.PI * 0.5);
         castSweepPitch = -ease * 0.85;
         castBodyPitch = -ease * 0.28;
-        castTwist = -ease * 0.28;
+        castTwist = -ease * 0.24;
       } else {
         const f = (this.castWhipProgress - 0.3) / 0.7;
         castSweepPitch = -0.85 * Math.pow(1 - f, 2.2) + Math.sin(f * Math.PI) * 0.36;
         castBodyPitch = -0.28 * (1 - f) + Math.sin(f * Math.PI) * 0.26;
-        castTwist = -0.28 * (1 - f) + Math.sin(f * Math.PI * 0.5) * 0.12;
+        castTwist = -0.24 * (1 - f) + Math.sin(f * Math.PI * 0.5) * 0.10;
       }
     }
 
@@ -1043,12 +1111,6 @@ export class SkiffAndAngler {
     }
 
     const desiredYaw = targetYaw + castTwist;
-    let curTotalYaw = rig.pelvisGroup.rotation.y + rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
-    let diff = desiredYaw - curTotalYaw;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    curTotalYaw += diff * Math.min(1, dt * 11);
-
     let targetBodyPitch = 0.05;
     if (fishingState === 'casting') {
       targetBodyPitch = castBodyPitch;
@@ -1058,17 +1120,20 @@ export class SkiffAndAngler {
       targetBodyPitch = -(0.16 + pumpHeave * 0.26) * Math.max(0.5, rodBend) + this.fishSurgeIntensity * 0.18;
     }
 
-    setMultiSpinePose(curTotalYaw, targetBodyPitch, 14);
+    const swingAct = setMultiSpinePose(desiredYaw, targetBodyPitch, 11.5, true);
 
-    // Brace legs dynamically against the boat floorboards when fighting a hooked fish!
+    // Brace legs dynamically against the boat floorboards (forward or aft!) when fighting a hooked fish!
     const reelBrace = fishingState === 'reeling' ? pumpHeave * 0.10 : 0;
-    rig.leftHip.rotation.x = -0.10 + reelBrace * 0.4;
-    rig.rightHip.rotation.x = -0.10 + reelBrace * 0.4;
-    rig.leftKnee.rotation.x = 1.24 - reelBrace;
-    rig.rightKnee.rotation.x = 1.24 - reelBrace;
+    applySeatedLegKinematics(swingAct, reelBrace);
 
     const activeSpinPitch = rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
-    const residualHeadYaw = THREE.MathUtils.clamp(diff * 0.35, -0.38, 0.38);
+    const curFacingYaw =
+      rig.pelvisGroup.rotation.y + rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
+    const residualHeadYaw = THREE.MathUtils.clamp(
+      this.shortestAngleDiff(curFacingYaw, targetYaw) * 0.65,
+      -0.38,
+      0.38
+    );
     rig.neckGroup.rotation.set(-activeSpinPitch * 0.20 + 0.03, residualHeadYaw * 0.45, 0);
     rig.headGroup.rotation.set(-activeSpinPitch * 0.22 + 0.04, residualHeadYaw * 0.55, 0);
 

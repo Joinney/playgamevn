@@ -690,8 +690,19 @@ export class WildlifeAndFish {
     // Slow down gently when floating on back or curiously greeting the nearby angler!
     const swimSpeedMul = (1.0 - this.otterRollBlend * 0.62) * (nearPlayer ? 0.55 : 1.0);
     this.otterAngle += dt * 0.2 * swimSpeedMul;
-    const nextOx = -3.5 + Math.sin(this.otterAngle) * 7.8;
-    const nextOz = -1.2 + Math.sin(this.otterAngle * 2) * 4.5;
+    let nextOx = -3.5 + Math.sin(this.otterAngle) * 7.8;
+    let nextOz = -1.2 + Math.sin(this.otterAngle * 2) * 4.5;
+    if (boatPos) {
+      const bdx = nextOx - boatPos.x;
+      const bdz = nextOz - boatPos.z;
+      const bDist = Math.hypot(bdx, bdz);
+      if (bDist < 2.35) {
+        const inv = bDist > 0.001 ? 1 / bDist : 1;
+        const push = 2.35 - bDist;
+        nextOx += (bDist > 0.001 ? bdx * inv : 1) * push;
+        nextOz += (bDist > 0.001 ? bdz * inv : 0) * push;
+      }
+    }
     const dx = nextOx - oRoot.position.x;
     const dz = nextOz - oRoot.position.z;
 
