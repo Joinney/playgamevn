@@ -528,22 +528,21 @@ function createExactMessengerHeadAndNeckGeo(
           const templeIndent = gauss2(absTheta - 0.86, ry - 0.012, 0.22, 0.024);
           rx -= templeIndent * 0.0045;
 
-          // 3. Defined Zygomatic Cheekbone Ridge (`|theta| ~ 0.58, ry ~ -0.015`) + Buccal Cheek Taper Below!
-          const malarPeak = gauss2(absTheta - 0.58, ry + 0.015, 0.22, 0.016);
-          const buccalHollow = gauss2(absTheta - 0.68, ry + 0.040, 0.26, 0.020);
-          rx += malarPeak * 0.0072 - buccalHollow * 0.0046;
-          rz += malarPeak * 0.0056 * (cosT > 0 ? 1 : 0);
+          // 3. Defined Zygomatic Cheekbone + Youthful Cute Apple-Cheek Fullness!
+          const malarPeak = gauss2(absTheta - 0.56, ry + 0.015, 0.24, 0.018);
+          const buccalHollow = gauss2(absTheta - 0.70, ry + 0.042, 0.25, 0.018);
+          rx += malarPeak * 0.0076 - buccalHollow * 0.0018;
+          rz += malarPeak * 0.0062 * (cosT > 0 ? 1 : 0);
 
-          // 4. Crisp Angular Jaw Taper + Sharp `Gonion` Jaw Corner Below Ear (`step_57_shot_2.png` & `step_70_shot_2.png`!)
+          // 4. Crisp Angular Jaw Taper + Clean `Gonion` Jaw Corner Below Ear (`step_57_shot_2.png` & `step_70_shot_2.png`!)
           if (sinPhi < 0.12) {
             const jawT = THREE.MathUtils.clamp((0.12 - sinPhi) / 0.94, 0, 1);
-            const frontTaper = cosT > 0 ? safePow(cosT, 1.15) * 0.21 : 0.12;
-            rx *= 1.0 - safePow(jawT, 1.22) * (0.15 + frontTaper);
+            const frontTaper = cosT > 0 ? safePow(cosT, 1.22) * 0.19 : 0.12;
+            rx *= 1.0 - safePow(jawT, 1.26) * (0.14 + frontTaper);
 
-            // Sharp angular `gonion` jaw corner (`|theta| ~ 1.12, ry ~ -0.044`, `step_57_shot_2.png`!)
             const gonionCorner = gauss2(absTheta - 1.12, ry + 0.044, 0.24, 0.016);
-            rx += gonionCorner * 0.0080;
-            ry -= gonionCorner * 0.0070;
+            rx += gonionCorner * 0.0072;
+            ry -= gonionCorner * 0.0058;
           }
 
           // 5. Chiseled Muzzle Lip Plane, Labiomental Fold & Flat-Planed Chin (`step_57_shot_2.png` & `step_70_shot_2.png`!)
@@ -569,15 +568,15 @@ function createExactMessengerHeadAndNeckGeo(
               noseProfile = safePow(underT, 0.76);
             }
             const bridgeHalfW = THREE.MathUtils.lerp(
-              0.088,
-              0.154,
+              0.082,
+              0.142,
               THREE.MathUtils.clamp((0.019 - ry) / 0.038, 0, 1)
             );
             const tent = Math.max(0, 1.0 - absTheta / bridgeHalfW);
             if (tent > 0) {
               const ridgeSharp = safePow(tent, 0.94);
-              rz += noseProfile * ridgeSharp * 0.0275;
-              ry += noseProfile * ridgeSharp * 0.0050;
+              rz += noseProfile * ridgeSharp * 0.0255;
+              ry += noseProfile * ridgeSharp * 0.0064; // Cute perky upturned button-wedge nose tip!
               onNoseMask = THREE.MathUtils.smoothstep(tent, 0.02, 0.28) * THREE.MathUtils.smoothstep(noseProfile, 0.05, 0.30);
             }
           }
@@ -1761,9 +1760,9 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   const root = new THREE.Group();
   root.position.set(0, 0.44, -0.09);
 
-  // --- Exact Color-Sampled `messenger.abeto.co` Cel Palette (`step_57_shot_2`, `step_40`, `step_38`, `step_55`) ---
-  const skinMat = createMessengerCelMaterial(0xe3c6c5, 0xa88e98);
-  const headSkinMat = createMessengerCelMaterial(0xe3c6c5, 0xa68c96, undefined, THREE.FrontSide, true);
+  // --- Warm Rosy-Peach `messenger.abeto.co` Cel Palette ---
+  const skinMat = createMessengerCelMaterial(0xe8ccc9, 0xb1959e);
+  const headSkinMat = createMessengerCelMaterial(0xe8ccc9, 0xaf939c, undefined, THREE.FrontSide, true);
   const hairMat = createMessengerCelMaterial(0x474354, 0x343140);
   const hairTieRedMat = createMessengerCelMaterial(0xb4323d, 0x82222b);
   const shirtGraphicMat = createMessengerCelMaterial(0xffffff, 0xb6c4ce, createExactMessengerShirtTexture());
@@ -1849,65 +1848,102 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     headGroup.add(earGroup);
   });
 
-  // --- EXACT `messenger.abeto.co` RECESSED ORBITAL EYES, UPPER CREASE & OVERHANGING BROWS (`step_239_shot_3.png` & `step_57_shot_2.png`!) ---
-  const eyelidCreaseMat = new THREE.MeshBasicMaterial({ color: 0x86727b });
+  // --- CUTE EXPRESSIVE `messenger.abeto.co` EYES, SPARKLE CATCHLIGHTS, SOFT ARCHED BROWS & CHEEK BLUSH ---
+  const eyelidCreaseMat = new THREE.MeshBasicMaterial({ color: 0x8e7880 });
+  const eyeSparkleMat = new THREE.MeshBasicMaterial({ color: 0xfff9f5 });
+
+  // Soft radial peach-rose blush texture for the apples of her cheeks
+  const blushCanvas = document.createElement('canvas');
+  blushCanvas.width = 64;
+  blushCanvas.height = 64;
+  const bCtx = blushCanvas.getContext('2d')!;
+  const bGrad = bCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  bGrad.addColorStop(0, 'rgba(232, 126, 138, 0.36)');
+  bGrad.addColorStop(0.55, 'rgba(232, 126, 138, 0.14)');
+  bGrad.addColorStop(1, 'rgba(232, 126, 138, 0)');
+  bCtx.fillStyle = bGrad;
+  bCtx.fillRect(0, 0, 64, 64);
+  const blushMat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(blushCanvas),
+    transparent: true,
+    depthWrite: false
+  });
+
   const buildExactMessengerEyeAndBrow = (side: -1 | 1): { eyelid: THREE.Mesh; brow: THREE.Mesh } => {
     const eyeRoot = new THREE.Group();
-    // Recessed cleanly inside the 3D orbital socket (`z = 0.1038`) beneath the projecting brow shelf (`z = 0.1140`)!
-    eyeRoot.position.set(side * 0.0475, 0.004, 0.1038);
+    // Recessed cleanly inside the 3D orbital socket beneath the brow shelf!
+    eyeRoot.position.set(side * 0.0475, 0.0045, 0.1042);
     eyeRoot.rotation.y = side * 0.23;
     headGroup.add(eyeRoot);
 
-    // Bold matte-black (`#141318`) expressive half-oval iris/pupil tucked right under the winged lash bar!
-    const darkEyeGeo = new THREE.SphereGeometry(0.0142, 14, 10);
-    darkEyeGeo.scale(1.06, 0.92, 0.38);
+    // Rounder, brighter, expressive dark almond-oval iris (`#141318`)!
+    const darkEyeGeo = new THREE.SphereGeometry(0.0154, 16, 12);
+    darkEyeGeo.scale(1.04, 1.05, 0.38);
     const darkEye = new THREE.Mesh(darkEyeGeo, sharedPureBlackEyeMat);
-    darkEye.position.set(0, -0.0018, 0.0028);
+    darkEye.position.set(0, -0.0012, 0.0028);
     eyeRoot.add(darkEye);
 
-    // Crisp bold horizontal-winged upper ink lash bar (`step_239_shot_3.png` & `step_57_shot_2.png`!)
+    // Delicate upper-inner anime catchlight sparkle + tiny lower-outer pinpoint glint!
+    const mainSparkle = new THREE.Mesh(new THREE.SphereGeometry(0.0033, 8, 6), eyeSparkleMat);
+    mainSparkle.scale.set(1.0, 1.12, 0.35);
+    mainSparkle.position.set(-side * 0.0044, 0.0032, 0.0086);
+    eyeRoot.add(mainSparkle);
+
+    const miniSparkle = new THREE.Mesh(new THREE.SphereGeometry(0.0016, 6, 5), eyeSparkleMat);
+    miniSparkle.scale.set(1.0, 1.0, 0.35);
+    miniSparkle.position.set(side * 0.0052, -0.0052, 0.0082);
+    eyeRoot.add(miniSparkle);
+
+    // Cute gently-arched upper lash bar with a perky upturned outer cat-lash flick!
     const lashCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(-0.0205, 0.0038, 0.0018),
-      new THREE.Vector3(0.0, 0.0080, 0.0062),
-      new THREE.Vector3(0.0205, 0.0046, 0.0018)
+      new THREE.Vector3(-side * 0.0195, 0.0028, 0.0016),
+      new THREE.Vector3(0.0, 0.0102, 0.0066),
+      new THREE.Vector3(side * 0.0218, 0.0068, 0.0016)
     );
     const lashBar = new THREE.Mesh(
-      new THREE.TubeGeometry(lashCurve, 10, 0.0034, 6, false),
+      new THREE.TubeGeometry(lashCurve, 10, 0.0033, 6, false),
       sharedPureBlackEyeMat
     );
     eyeRoot.add(lashBar);
 
-    // Signature `messenger.abeto.co` subtle mauve-grey upper-eyelid fold crease line (`step_239_shot_3.png`!)
+    // Subtle mauve-grey upper-eyelid fold crease line
     const creaseCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(-0.0185, 0.0108, 0.0018),
-      new THREE.Vector3(0.0, 0.0145, 0.0058),
-      new THREE.Vector3(0.0185, 0.0112, 0.0018)
+      new THREE.Vector3(-side * 0.0175, 0.0112, 0.0016),
+      new THREE.Vector3(0.0, 0.0165, 0.0056),
+      new THREE.Vector3(side * 0.0185, 0.0132, 0.0016)
     );
     const creaseLine = new THREE.Mesh(
-      new THREE.TubeGeometry(creaseCurve, 8, 0.0018, 5, false),
+      new THREE.TubeGeometry(creaseCurve, 8, 0.0016, 5, false),
       eyelidCreaseMat
     );
     eyeRoot.add(creaseLine);
 
+    // Soft warm peach-rose cheek blush oval on the apple of the cheek below the outer eye!
+    const blushPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.022), blushMat);
+    blushPlane.position.set(side * 0.011, -0.021, 0.0065);
+    blushPlane.rotation.y = side * 0.14;
+    blushPlane.rotation.x = -0.08;
+    eyeRoot.add(blushPlane);
+
     // Blinkable peach upper eyelid (`step_38.png` closed-eye blink — hidden when eyes are wide open!)
-    const eyelidGeo = new THREE.SphereGeometry(0.0175, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    eyelidGeo.scale(1.24, 0.82, 0.46);
+    const eyelidGeo = new THREE.SphereGeometry(0.0185, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58);
+    eyelidGeo.scale(1.22, 0.88, 0.46);
     const eyelid = new THREE.Mesh(eyelidGeo, skinMat);
     eyelid.rotation.x = -1.25;
     eyelid.visible = false;
     eyeRoot.add(eyelid);
 
-    // Thick, Expressive Charcoal Eyebrow sitting atop the projecting supraorbital brow ridge (`z = 0.1140`)!
+    // Soft, Friendly Gently-Arched Eyebrow (lifted higher with zero frowning scowl!)
     const browCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(-side * 0.023, -0.0105, 0.0032),
-      new THREE.Vector3(0.0, -0.0072, 0.0082),
-      new THREE.Vector3(side * 0.026, -0.0088, -0.0020)
+      new THREE.Vector3(-side * 0.021, -0.0042, 0.0032),
+      new THREE.Vector3(0.0, -0.0012, 0.0082),
+      new THREE.Vector3(side * 0.024, -0.0052, -0.0018)
     );
-    const browGeo = new THREE.TubeGeometry(browCurve, 8, 0.0065, 6, false);
-    browGeo.scale(1.0, 0.80, 0.58);
+    const browGeo = new THREE.TubeGeometry(browCurve, 8, 0.0048, 6, false);
+    browGeo.scale(1.0, 0.78, 0.56);
     const brow = new THREE.Mesh(browGeo, sharedBrowInkMat);
     // Keep `brow.position.y = 0.036` for 100% compatibility with `SkiffAndAngler.ts`!
-    brow.position.set(side * 0.048, 0.036, 0.1140);
+    brow.position.set(side * 0.048, 0.036, 0.1142);
     brow.rotation.y = side * 0.22;
     headGroup.add(brow);
 
@@ -1917,18 +1953,18 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   const leftEyeParts = buildExactMessengerEyeAndBrow(-1);
   const rightEyeParts = buildExactMessengerEyeAndBrow(1);
 
-  // --- Calm Crisp Horizontal Ink Mouth Stroke seated flush on sculpted lip plane (`step_57_shot_2.png`!) ---
+  // --- Sweet, Gentle Upturned Micro-Smile (`◡`) seated flush on the sculpted lip plane! ---
   const mouthGroup = new THREE.Group();
-  mouthGroup.position.set(0, -0.0465, 0.1072);
+  mouthGroup.position.set(0, -0.0455, 0.1075);
   headGroup.add(mouthGroup);
 
   const mouthCurve = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(-0.018, -0.0008, 0.0006),
-    new THREE.Vector3(0.0, 0.0005, 0.0040),
-    new THREE.Vector3(0.018, -0.0004, 0.0006)
+    new THREE.Vector3(-0.0150, 0.0022, 0.0010),
+    new THREE.Vector3(0.0, -0.0016, 0.0044),
+    new THREE.Vector3(0.0150, 0.0024, 0.0010)
   );
   const mouthLine = new THREE.Mesh(
-    new THREE.TubeGeometry(mouthCurve, 8, 0.0025, 5, false),
+    new THREE.TubeGeometry(mouthCurve, 8, 0.0022, 5, false),
     sharedPureBlackEyeMat
   );
   mouthGroup.add(mouthLine);
