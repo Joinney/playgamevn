@@ -94,6 +94,14 @@ window.addEventListener('keydown', (e) => {
     controller.toggleMute();
     return;
   }
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    controller.onKeyDown('Space');
+    return;
+  }
   if (e.code === 'KeyE') {
     if (!ui.isJournalOpen()) {
       const msg = controller.toggleEmbarkDisembark();

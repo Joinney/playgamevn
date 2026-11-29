@@ -265,7 +265,8 @@ export class UIManager {
     this.btnModeEl.addEventListener('click', () => {
       this.controller.setMode(this.controller.mode === 'showcase' ? 'play' : 'showcase');
     });
-    this.btnEmbarkEl.addEventListener('click', () => {
+    this.btnEmbarkEl.addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement)?.blur();
       const msg = this.controller.toggleEmbarkDisembark();
       if (msg) this.showEnvironmentToast(msg);
     });
@@ -317,6 +318,13 @@ export class UIManager {
         btn.classList.add('active');
         this.renderJournalContents();
       });
+    });
+
+    // Prevent any button from retaining DOM focus after click or focus
+    // so pressing the Space key to jump NEVER activates a focused HUD button!
+    this.root.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+      b.addEventListener('focus', () => b.blur());
+      b.addEventListener('click', () => b.blur());
     });
   }
 
