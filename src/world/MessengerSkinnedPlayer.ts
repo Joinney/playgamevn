@@ -92,6 +92,7 @@ export class MessengerSkinnedPlayer {
   private client = new CustomDracoClient();
   private material!: THREE.Material;
   private skinMaterial!: THREE.Material;
+  private eyeMaterial!: THREE.Material;
 
   public baseMesh!: THREE.SkinnedMesh;
   public hairMeshes: THREE.SkinnedMesh[] = [];
@@ -99,12 +100,11 @@ export class MessengerSkinnedPlayer {
   public bottomMeshes: THREE.SkinnedMesh[] = [];
   public shoesMeshes: THREE.SkinnedMesh[] = [];
 
-  // Flush curved 2D-canvas anime face decal (hugs head curvature with zero protrusion!)
-  private faceGroup: THREE.Group | null = null;
-  private faceCanvas: HTMLCanvasElement | null = null;
-  private faceCtx: CanvasRenderingContext2D | null = null;
-  private faceTex: THREE.CanvasTexture | null = null;
-  private lastFaceKey = '';
+  // Native UV-mapped animated anime eye texture (renders directly on base.drc's exact eye triangles!)
+  private eyeCanvas: HTMLCanvasElement | null = null;
+  private eyeCtx: CanvasRenderingContext2D | null = null;
+  private eyeTex: THREE.CanvasTexture | null = null;
+  private lastEyeKey = '';
   private blinkTimer = 2.2;
   private blinkProgress = 0;
 
@@ -200,11 +200,11 @@ export class MessengerSkinnedPlayer {
               d[i + 1] = 26;
               d[i + 2] = 18;
             } else {
-              // Skin pixels -> warm sunlit Vietnamese golden-honey skin tone!
-              const baseLum = THREE.MathUtils.clamp(lum, 0.48, 0.92);
-              const sr = THREE.MathUtils.clamp(baseLum * 1.06, 0, 1);
-              const sg = THREE.MathUtils.clamp(baseLum * 0.85, 0, 1);
-              const sb = THREE.MathUtils.clamp(baseLum * 0.64, 0, 1);
+              // Skin pixels -> bright, warm, natural Vietnamese golden-peach skin tone!
+              const baseLum = THREE.MathUtils.clamp(lum, 0.58, 0.96);
+              const sr = THREE.MathUtils.clamp(baseLum * 1.05, 0, 1);
+              const sg = THREE.MathUtils.clamp(baseLum * 0.87, 0, 1);
+              const sb = THREE.MathUtils.clamp(baseLum * 0.70, 0, 1);
               d[i] = Math.round(sr * 255);
               d[i + 1] = Math.round(sg * 255);
               d[i + 2] = Math.round(sb * 255);
@@ -223,7 +223,7 @@ export class MessengerSkinnedPlayer {
       t.colorSpace = THREE.SRGBColorSpace;
     });
 
-    // Rich 3-step anime toon gradient with proper shadow depth
+    // Rich 3-step anime toon gradient with bright warm shadow floor for skin (never dark olive!)
     const makeToonGradient = (steps: number[]): THREE.DataTexture => {
       const data = new Uint8Array(steps.length * 4);
       steps.forEach((v, idx) => {
@@ -239,21 +239,34 @@ export class MessengerSkinnedPlayer {
       return tex;
     };
 
-    const outfitGrad = makeToonGradient([126, 194, 255]);
-    const skinGrad = makeToonGradient([158, 214, 255]);
+    const outfitGrad = makeToonGradient([138, 200, 255]);
+    const skinGrad = makeToonGradient([196, 228, 255]);
 
     this.material = new THREE.MeshToonMaterial({
       map: atlasTex,
       gradientMap: outfitGrad,
-      color: new THREE.Color(0.90, 0.90, 0.92),
+      color: new THREE.Color(0.92, 0.92, 0.94),
       side: THREE.DoubleSide
     });
 
-    // Natural warm Vietnamese golden-honey skin + dark brown eyes
+    // Bright, warm, healthy Vietnamese skin with subtle warm subsurface bounce so shadows stay luminous
     this.skinMaterial = new THREE.MeshToonMaterial({
       map: skinAtlasTex,
       gradientMap: skinGrad,
-      color: new THREE.Color(1.0, 0.97, 0.93),
+      color: new THREE.Color(1.0, 0.96, 0.92),
+      emissive: new THREE.Color(0x4a2a18),
+      emissiveIntensity: 0.16,
+      side: THREE.DoubleSide
+    });
+
+    // Native animated eye canvas material (shares exact skinGrad & subsurface lighting for seamless blinks!)
+    this.initNativeEyeTexture();
+    this.eyeMaterial = new THREE.MeshToonMaterial({
+      map: this.eyeTex,
+      gradientMap: skinGrad,
+      color: new THREE.Color(1.0, 0.98, 0.96),
+      emissive: new THREE.Color(0x3a2418),
+      emissiveIntensity: 0.16,
       side: THREE.DoubleSide
     });
 
@@ -293,7 +306,7 @@ export class MessengerSkinnedPlayer {
     const bindAccessory = (
       geo: THREE.BufferGeometry,
       visible = true,
-      mat: THREE.Material = this.material
+      mat: THREE.Material | THREE.Material[] = this.material
     ): THREE.SkinnedMesh => {
       geo.computeVertexNormals();
       const sm = new THREE.SkinnedMesh(geo, mat);
@@ -308,16 +321,45 @@ export class MessengerSkinnedPlayer {
       return sm;
     };
 
-    // 4. Load Base Body (head, hands, calves) with luminous warm skin material
+    // 4. Load Base Body (head, hands, calves) & split eye triangles (uv.y > 1.05) into native eye material group!
     const baseGeo = await this.client.load('/assets/avatar/accessories/base.drc');
     if (baseGeo) {
-      this.baseMesh = bindAccessory(baseGeo, true, this.skinMaterial);
-    }
+      const uvAttr = baseGeo.attributes.uv;
+      const idxAttr = baseGeo.index;
+      if (uvAttr && idxAttr) {
+        const bodyIndices: number[] = [];
+        const eyeIndices: number[] = [];
+        const arr = idxAttr.array;
+        for (let t = 0; t < arr.length; t += 3) {
+          const i0 = arr[t], i1 = arr[t + 1], i2 = arr[t + 2];
+          const isEye = uvAttr.getY(i0) > 1.05 || uvAttr.getY(i1) > 1.05 || uvAttr.getY(i2) > 1.05;
+          if (isEye) {
+            eyeIndices.push(i0, i1, i2);
+          } else {
+            bodyIndices.push(i0, i1, i2);
+          }
+        }
+        // Shift eye UVs from [1..2] down to [0..1] for clean 1:1 mapping on eyeCanvasTex!
+        for (let v = 0; v < uvAttr.count; v++) {
+          const y = uvAttr.getY(v);
+          if (y > 1.05) {
+            uvAttr.setY(v, y - 1.0);
+          }
+        }
+        uvAttr.needsUpdate = true;
 
-    // 4b. Attach expressive animated 3D anime face directly to this.root (synced to bone_5 every frame
-    // so it NEVER inherits hidden accessory visibility!)
-    if (this.bones[5]) {
-      this.buildExpressiveFace();
+        const mergedIndices = new Uint32Array(bodyIndices.length + eyeIndices.length);
+        mergedIndices.set(bodyIndices, 0);
+        mergedIndices.set(eyeIndices, bodyIndices.length);
+        baseGeo.setIndex(new THREE.BufferAttribute(mergedIndices, 1));
+        baseGeo.clearGroups();
+        baseGeo.addGroup(0, bodyIndices.length, 0);
+        baseGeo.addGroup(bodyIndices.length, eyeIndices.length, 1);
+
+        this.baseMesh = bindAccessory(baseGeo, true, [this.skinMaterial, this.eyeMaterial]);
+      } else {
+        this.baseMesh = bindAccessory(baseGeo, true, this.skinMaterial);
+      }
     }
 
     // 5. Load Hairs (1..7)
@@ -511,203 +553,136 @@ export class MessengerSkinnedPlayer {
   }
 
   /**
-   * Builds a thin, curved, skin-hugging 256x256 CanvasTexture anime expression decal
-   * calibrated to the exact cylindrical front curvature of base.drc's head (r = 0.1055).
-   * Zero protrusion from any camera angle while delivering crisp blinking, smiles, blush & emotes!
+   * Initializes the native 128x128 CanvasTexture mapped directly onto base.drc's exact eye UVs!
+   * Zero floating/protruding geometry — 100% flush with exact lighting, shadows & huge anime eye shape!
    */
-  private buildExpressiveFace(): void {
-    const face = new THREE.Group();
-    face.name = 'MessengerExpressiveFace';
-    this.root.add(face);
-    this.faceGroup = face;
-
+  private initNativeEyeTexture(): void {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 192;
+    canvas.width = 128;
+    canvas.height = 128;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    this.faceCanvas = canvas;
-    this.faceCtx = ctx;
+    this.eyeCanvas = canvas;
+    this.eyeCtx = ctx;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    this.faceTex = tex;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    this.eyeTex = tex;
 
-    // Tapered open-ended cylinder arc hugging base.drc's exact eye-to-mouth taper (0.114 top -> 0.123 bottom)
-    // so expressions sit cleanly 1-2mm outside the skin without clipping behind the nose/mouth OR protruding!
-    const arcGeo = new THREE.CylinderGeometry(0.114, 0.123, 0.090, 24, 1, true, -0.60, 1.20);
-    const arcMat = new THREE.MeshBasicMaterial({
-      map: tex,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2
-    });
-    const facePatch = new THREE.Mesh(arcGeo, arcMat);
-    facePatch.position.set(0, 0.036, 0.002);
-    face.add(facePatch);
-
-    this.redrawFaceCanvas('idle', 0);
+    this.redrawEyeCanvas('idle', 0);
   }
 
-  private redrawFaceCanvas(
+  private redrawEyeCanvas(
     expression: 'idle' | 'happy' | 'focused' | 'surprised',
     blinkStep: number
   ): void {
-    const ctx = this.faceCtx;
-    const canvas = this.faceCanvas;
-    if (!ctx || !canvas || !this.faceTex) return;
+    const ctx = this.eyeCtx;
+    const canvas = this.eyeCanvas;
+    if (!ctx || !canvas || !this.eyeTex) return;
 
     const w = canvas.width;
     const h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
 
-    // Matching warm sunlit Vietnamese golden-honey skin color for seamless eyelid/mouth masking
-    const skinFill = '#dfb185';
-    const ink = '#241612';
-    const lipInk = '#7a2e2c';
-    const mouthPink = '#e25a6a';
+    // Warm Vietnamese skin tone matching skinAtlasTex seamlessly
+    const skinTone = '#e8bd96';
+    const lashInk = '#20130e';
 
-    const leftEyeX = w * 0.31;
-    const rightEyeX = w * 0.69;
-    const eyeY = h * 0.38;
-    const mouthY = h * 0.80;
+    // 1. Crisp white sclera background
+    ctx.fillStyle = '#fdfbfa';
+    ctx.fillRect(0, 0, w, h);
 
-    // 1. Soft rosy anime blush on both cheeks
-    const blushAlpha = expression === 'happy' ? 0.56 : expression === 'surprised' ? 0.44 : 0.34;
-    const drawBlush = (cx: number, cy: number) => {
-      const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 24);
-      grad.addColorStop(0, `rgba(255, 128, 152, ${blushAlpha})`);
-      grad.addColorStop(1, 'rgba(255, 128, 152, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, 26, 14, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (expression === 'happy') {
-        ctx.strokeStyle = 'rgba(255, 105, 138, 0.65)';
-        ctx.lineWidth = 2.2;
-        ctx.lineCap = 'round';
-        for (let k = -1; k <= 1; k++) {
-          ctx.beginPath();
-          ctx.moveTo(cx + k * 7 - 3, cy + 5);
-          ctx.lineTo(cx + k * 7 + 3, cy - 5);
-          ctx.stroke();
-        }
-      }
-    };
-    drawBlush(w * 0.21, h * 0.62);
-    drawBlush(w * 0.79, h * 0.62);
-
-    // 2. Eyes & Eyelids (flush curved overlay!)
-    if (expression === 'happy') {
-      // Joyful ^ ^ anime eyes (clean skin cover over base eyes + crisp dark ^ ^ arcs!)
-      for (const ex of [leftEyeX, rightEyeX]) {
-        ctx.fillStyle = skinFill;
-        ctx.beginPath();
-        ctx.ellipse(ex, eyeY, 27, 22, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 5.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(ex, eyeY + 8, 17, Math.PI * 1.15, Math.PI * 1.85);
-        ctx.stroke();
-      }
-    } else if (blinkStep > 0) {
-      // Natural smooth blinking eyelid sweep
-      const closeFrac = blinkStep / 3;
-      for (const ex of [leftEyeX, rightEyeX]) {
-        const lidH = 42 * closeFrac;
-        ctx.fillStyle = skinFill;
-        ctx.beginPath();
-        ctx.ellipse(ex, eyeY - 20 + lidH * 0.5, 27, lidH * 0.55, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Crisp dark curved eyelash line along the bottom of the closing lid
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 4.2;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(ex, eyeY - 22 + lidH, 18, Math.PI * 0.15, Math.PI * 0.85);
-        ctx.stroke();
-      }
-    } else if (expression === 'surprised') {
-      // Sparkling white star-highlights on both eyes
-      ctx.fillStyle = '#ffffff';
-      for (const ex of [leftEyeX, rightEyeX]) {
-        ctx.beginPath();
-        ctx.arc(ex + 6, eyeY - 6, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 3. Expressive eyebrows (only draw angled/raised accents on focused/surprised)
-    if (expression === 'focused') {
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 4.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(leftEyeX - 16, eyeY - 26);
-      ctx.lineTo(leftEyeX + 16, eyeY - 18);
-      ctx.moveTo(rightEyeX + 16, eyeY - 26);
-      ctx.lineTo(rightEyeX - 16, eyeY - 18);
-      ctx.stroke();
-    }
-
-    // 4. Expressive Mouth (cleanly masks neutral flat line with skinFill, then draws real expression!)
-    ctx.fillStyle = skinFill;
-    ctx.beginPath();
-    ctx.ellipse(w * 0.5, mouthY, 22, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // Subtle upper sclera shadow for anime depth
+    const scleraGrad = ctx.createLinearGradient(0, 14, 0, 52);
+    scleraGrad.addColorStop(0, 'rgba(140, 130, 145, 0.28)');
+    scleraGrad.addColorStop(1, 'rgba(140, 130, 145, 0)');
+    ctx.fillStyle = scleraGrad;
+    ctx.fillRect(0, 0, w, 52);
 
     if (expression === 'happy') {
-      // Big cheerful open anime laugh mouth
-      ctx.fillStyle = mouthPink;
-      ctx.strokeStyle = lipInk;
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(w * 0.5, mouthY - 4, 15, 0.08 * Math.PI, 0.92 * Math.PI);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else if (expression === 'surprised') {
-      // Cute surprised 'O' mouth
-      ctx.fillStyle = mouthPink;
-      ctx.strokeStyle = lipInk;
-      ctx.lineWidth = 3.0;
-      ctx.beginPath();
-      ctx.ellipse(w * 0.5, mouthY, 8.5, 11, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (expression === 'focused') {
-      // Confident determined grin
-      ctx.strokeStyle = lipInk;
-      ctx.lineWidth = 3.6;
+      // Joyful ^ ^ smiling eyes: full skin fill + bold dark curved happy eye arc!
+      ctx.fillStyle = skinTone;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = lashInk;
+      ctx.lineWidth = 10;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(w * 0.5 - 12, mouthY + 1);
-      ctx.quadraticCurveTo(w * 0.5, mouthY - 3, w * 0.5 + 13, mouthY - 5);
+      ctx.arc(w * 0.50, h * 0.62, 34, Math.PI * 1.16, Math.PI * 1.84);
       ctx.stroke();
     } else {
-      // Gentle warm everyday anime smile
-      ctx.strokeStyle = lipInk;
-      ctx.lineWidth = 3.4;
-      ctx.lineCap = 'round';
+      // 2. Big, rich Vietnamese dark-brown/black anime iris (centered at u~0.44, y~0.48)
+      const ix = w * 0.44;
+      const iy = h * 0.48;
+      const rx = expression === 'surprised' ? 23 : 27;
+      const ry = expression === 'surprised' ? 27 : 31;
+
+      // Deep espresso outer iris
+      const irisGrad = ctx.createLinearGradient(ix, iy - ry, ix, iy + ry);
+      irisGrad.addColorStop(0, '#1c100b');
+      irisGrad.addColorStop(0.55, '#331c12');
+      irisGrad.addColorStop(1, '#613824');
+      ctx.fillStyle = irisGrad;
       ctx.beginPath();
-      ctx.arc(w * 0.5, mouthY - 8, 13, 0.22 * Math.PI, 0.78 * Math.PI);
-      ctx.stroke();
+      ctx.ellipse(ix, iy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dark pupil core
+      ctx.fillStyle = '#120a07';
+      ctx.beginPath();
+      ctx.ellipse(ix, iy, rx * 0.50, ry * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glossy anime catchlights (makes eyes look alive & sparkling!)
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(ix - 8, iy - 11, 7.5, 9, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(ix + 10, iy + 12, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (expression === 'surprised') {
+        // Extra bright sparkle on fish bite / water splash
+        ctx.beginPath();
+        ctx.arc(ix + 9, iy - 12, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 3. Upper eyelid (blink sweep OR focused slightly lowered lid!)
+      const lidRatio =
+        blinkStep > 0
+          ? blinkStep / 4
+          : expression === 'focused'
+            ? 0.28
+            : 0;
+
+      if (lidRatio > 0.01) {
+        const lidBottomY = 16 + lidRatio * 88;
+        ctx.fillStyle = skinTone;
+        ctx.fillRect(0, 0, w, lidBottomY);
+
+        // Crisp dark anime eyelash curve along the eyelid edge
+        ctx.strokeStyle = lashInk;
+        ctx.lineWidth = 8.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(8, lidBottomY - 3);
+        ctx.quadraticCurveTo(w * 0.50, lidBottomY + (blinkStep >= 4 ? 10 : -4), w - 8, lidBottomY - 2);
+        ctx.stroke();
+      }
     }
 
-    this.faceTex.needsUpdate = true;
+    this.eyeTex.needsUpdate = true;
   }
 
   private updateFaceExpression(
     dt: number,
     expression: 'idle' | 'happy' | 'focused' | 'surprised'
   ): void {
-    if (!this.faceGroup) return;
+    if (!this.eyeTex) return;
 
     // Natural periodic eye blinking every 2.2 - 4.4s
     this.blinkTimer -= dt;
@@ -719,14 +694,15 @@ export class MessengerSkinnedPlayer {
       }
     }
 
-    const blinkStep = expression === 'happy' || expression === 'surprised'
-      ? 0
-      : Math.round(Math.sin(this.blinkProgress) * 3);
+    const blinkStep =
+      expression === 'happy' || expression === 'surprised'
+        ? 0
+        : Math.round(Math.sin(this.blinkProgress) * 4);
 
     const key = `${expression}_${blinkStep}`;
-    if (key !== this.lastFaceKey) {
-      this.lastFaceKey = key;
-      this.redrawFaceCanvas(expression, blinkStep);
+    if (key !== this.lastEyeKey) {
+      this.lastEyeKey = key;
+      this.redrawEyeCanvas(expression, blinkStep);
     }
   }
 
@@ -1149,14 +1125,6 @@ export class MessengerSkinnedPlayer {
       if (!isFishing && this.mixer) {
         this.mixer.update(dt);
       }
-    }
-
-    // Sync expressive 3D face (child of always-visible this.root) to bone_5 (head bone) every frame!
-    if (this.faceGroup && this.bones[5]) {
-      this.root.updateMatrixWorld(true);
-      const invRoot = this.root.matrixWorld.clone().invert();
-      const headLocalMat = invRoot.multiply(this.bones[5].matrixWorld);
-      headLocalMat.decompose(this.faceGroup.position, this.faceGroup.quaternion, this.faceGroup.scale);
     }
   }
 }
