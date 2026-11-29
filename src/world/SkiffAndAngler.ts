@@ -99,6 +99,8 @@ export class SkiffAndAngler {
   public isClimbing = false;
   public climbPhase = 0;
   public mantleProgress = 0;
+  public fallTime = 0;
+  public landRecoveryProgress = 0;
   public jumpHeight = 0;
   public jumpRatio = 0;
   public jumpLandRecoil = 0;
@@ -2380,10 +2382,16 @@ export class SkiffAndAngler {
       0,
       0,
       0,
-      this.isClimbing || this.mantleProgress > 0 ? 'focused' : 'idle',
+      this.fallTime > 0.24
+        ? 'surprised'
+        : this.isClimbing || this.mantleProgress > 0 || this.landRecoveryProgress > 0
+          ? 'focused'
+          : 'idle',
       this.isClimbing,
       this.climbPhase,
-      this.mantleProgress
+      this.mantleProgress,
+      this.fallTime,
+      this.landRecoveryProgress
     );
   }
 }

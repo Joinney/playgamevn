@@ -79,6 +79,10 @@ export class FishingController {
   private jumpOffset = 0;
   private isCharJumping = false;
   private jumpCooldown = 0;
+  private fallTime = 0;
+  private fallPeakY = 0;
+  private landRecoveryTimer = 0;
+  private landRecoveryDuration = 0.48;
   private idleTimer = 0;
   private prevStepCos = 1;
   private prevSwimCycle = 0;
@@ -347,13 +351,19 @@ export class FishingController {
     const curMode = this.skiff.locomotionMode;
     if (curMode !== 'onFoot' && curMode !== 'wading') return false;
     if (this.fishingState !== 'idle') return false;
+    if (this.skiff.isClimbing || this.isMantling) return false;
     if (this.isCharJumping || this.jumpCooldown > 0) return false;
 
     this.isCharJumping = true;
-    this.charJumpVy = 4.25; // 4.25 m/s gives ~0.66m jump arc with g=13.6 m/s^2, ~0.63s airtime matching messenger.abeto.co!
+    this.charJumpVy = 3.95; // Crisp takeoff with graceful gravity so high-ledge jumps read clearly!
     this.jumpOffset = 0.001;
+    this.fallTime = 0;
+    this.fallPeakY = this.skiff.playerWorldPos.y;
+    this.landRecoveryTimer = 0;
+    this.skiff.landRecoveryProgress = 0;
     this.jumpCooldown = 0.15;
     this.skiff.isJumping = true;
+    this.skiff.fallTime = 0;
     this.skiff.jumpHeight = 0;
     this.skiff.jumpRatio = 0;
 
@@ -870,12 +880,12 @@ export class FishingController {
       boat.rotation.y
     );
     const surf = this.env.sampleWalkableSurface(resolved.x, resolved.z, pos.y);
-    const newMode: LocomotionMode =
+    const groundMode: LocomotionMode =
       surf.waterDepth >= 0.54 ? 'swimming' : surf.waterDepth > 0.06 ? 'wading' : 'onFoot';
 
     // Sample left & right sneaker stance offsets (`+-0.11m`) on sloped banks so neither shoe clips uphill grass!
     let footClearHeight = surf.height;
-    if (newMode === 'onFoot' && surf.surface !== 'wood') {
+    if (groundMode === 'onFoot' && surf.surface !== 'wood') {
       const rightVecX = Math.cos(this.skiff.playerYaw) * 0.11;
       const rightVecZ = -Math.sin(this.skiff.playerYaw) * 0.11;
       const surfL = this.env.sampleWalkableSurface(resolved.x - rightVecX, resolved.z - rightVecZ, pos.y);
@@ -887,44 +897,105 @@ export class FishingController {
       this.jumpCooldown -= dt;
     }
 
-    if (this.isCharJumping) {
-      this.charJumpVy -= 13.5 * dt; // Gravity
-      this.jumpOffset += this.charJumpVy * dt;
+    // Update high-drop landing crouch recovery timer
+    if (this.landRecoveryTimer > 0) {
+      this.landRecoveryTimer = Math.max(0, this.landRecoveryTimer - dt);
+      this.skiff.landRecoveryProgress =
+        this.landRecoveryTimer > 0 ? 1 - this.landRecoveryTimer / this.landRecoveryDuration : 0;
+      if (this.skiff.landRecoveryProgress < 0.55) {
+        this.charVelX *= Math.max(0, 1 - dt * 8.5);
+        this.charVelZ *= Math.max(0, 1 - dt * 8.5);
+      }
+    } else {
+      this.skiff.landRecoveryProgress = 0;
+    }
 
-      if (this.jumpOffset <= 0) {
+    const targetY = groundMode === 'swimming' ? 0 : footClearHeight;
+    let nextY = pos.y;
+
+    // Stepping off a high rock/cliff automatically enters controlled airborne free-fall!
+    if (!this.isCharJumping && pos.y > targetY + 0.24) {
+      this.isCharJumping = true;
+      this.fallPeakY = pos.y;
+      this.charJumpVy = 0.22;
+      this.fallTime = 0.08;
+      this.landRecoveryTimer = 0;
+      this.skiff.landRecoveryProgress = 0;
+    }
+
+    let landedDropHeight = 0;
+    if (this.isCharJumping) {
+      this.fallPeakY = Math.max(this.fallPeakY, pos.y);
+      // Graceful rising gravity (10.8) & slow readable falling speed (capped at -3.4 m/s!)
+      // so jumping off a high rock/waterfall shows the full mid-air falling animation clearly!
+      if (this.charJumpVy > 0) {
+        this.charJumpVy -= 10.8 * dt;
+      } else {
+        this.charJumpVy = Math.max(-3.4, this.charJumpVy - 6.8 * dt);
+      }
+      nextY = pos.y + this.charJumpVy * dt;
+
+      if (this.charJumpVy < -0.25) {
+        this.fallTime += dt;
+      }
+
+      if (nextY <= targetY) {
         // Touchdown landing!
+        nextY = targetY;
+        landedDropHeight = Math.max(0, this.fallPeakY - targetY);
         this.jumpOffset = 0;
         this.charJumpVy = 0;
         this.isCharJumping = false;
+        this.fallTime = 0;
         this.skiff.isJumping = false;
+        this.skiff.fallTime = 0;
         this.skiff.jumpHeight = 0;
         this.skiff.jumpRatio = 1.0;
         this.skiff.jumpLandRecoil = 1.0;
 
-        const surfLand = this.env.sampleWalkableSurface(resolved.x, resolved.z, pos.y);
-        this.sound.playFootstep(surfLand.surface === 'wood' ? 'wood' : 'sand', false);
-        this.vfx.spawnDashedRing(resolved.x, resolved.z, 0.32, 1.65, 0.45, 0.65, 14);
+        if (groundMode !== 'swimming') {
+          const isHighDrop = landedDropHeight > 1.05;
+          this.sound.playFootstep(surf.surface === 'wood' ? 'wood' : 'sand', false);
+          this.vfx.spawnDashedRing(
+            resolved.x,
+            resolved.z,
+            isHighDrop ? 0.45 : 0.32,
+            isHighDrop ? 2.35 : 1.65,
+            isHighDrop ? 0.65 : 0.45,
+            isHighDrop ? 0.85 : 0.65,
+            14
+          );
+          if (isHighDrop) {
+            this.landRecoveryTimer = this.landRecoveryDuration;
+            this.skiff.landRecoveryProgress = 0.001;
+          }
+        }
       } else {
+        this.jumpOffset = Math.max(0, nextY - targetY);
         this.skiff.isJumping = true;
+        this.skiff.fallTime = this.fallTime;
         this.skiff.jumpHeight = this.jumpOffset;
-        const estApex = 0.66;
+        const estApex = Math.max(0.68, this.fallPeakY - targetY);
         this.skiff.jumpRatio =
           this.charJumpVy > 0
             ? THREE.MathUtils.clamp((this.jumpOffset / estApex) * 0.5, 0, 0.5)
             : THREE.MathUtils.clamp(0.5 + (1.0 - this.jumpOffset / estApex) * 0.5, 0.5, 1.0);
       }
     } else {
+      nextY = pos.y + (targetY - pos.y) * Math.min(1, dt * 16.0);
+      this.jumpOffset = 0;
+      this.fallTime = 0;
       this.skiff.isJumping = false;
+      this.skiff.fallTime = 0;
       this.skiff.jumpHeight = 0;
     }
 
-    const targetY = newMode === 'swimming' ? 0 : footClearHeight;
-    const yLerp = newMode === 'swimming' ? 10.0 : 18.0;
-    const baseGroundY = pos.y - (this.isCharJumping ? this.jumpOffset : 0);
-    const newY = baseGroundY + (targetY - baseGroundY) * Math.min(1, dt * yLerp);
+    // Stay in airborne 'onFoot' mode while high above water — only splash into 'swimming' upon hitting the surface!
+    const newMode: LocomotionMode =
+      this.isCharJumping && nextY > 0.22 ? 'onFoot' : groundMode;
 
-    pos.set(resolved.x, newY + this.jumpOffset, resolved.z);
-    this.skiff.waterDepth = surf.waterDepth;
+    pos.set(resolved.x, nextY, resolved.z);
+    this.skiff.waterDepth = newMode === 'onFoot' && nextY > 0.22 ? 0 : surf.waterDepth;
 
     // Track standing still duration for organic idle breathing & fidget animations (`messenger.abeto.co`)
     if (!hasMoveInput && !this.isCharJumping && actualSpeed < 0.10 && this.fishingState === 'idle') {
@@ -940,9 +1011,11 @@ export class FishingController {
         this.isCharJumping = false;
         this.jumpOffset = 0;
         this.charJumpVy = 0;
+        this.fallTime = 0;
         this.skiff.isJumping = false;
+        this.skiff.fallTime = 0;
         this.skiff.jumpHeight = 0;
-        const jumpedFromHeight = prevY > 0.42;
+        const jumpedFromHeight = prevY > 0.42 || landedDropHeight > 0.42;
         this.vfx.spawnSplashShards(
           pos.x,
           pos.z,

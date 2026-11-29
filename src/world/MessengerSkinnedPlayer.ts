@@ -725,7 +725,9 @@ export class MessengerSkinnedPlayer {
     expression: 'idle' | 'happy' | 'focused' | 'surprised' = 'idle',
     isClimbing = false,
     climbPhase = 0,
-    mantleProgress = 0
+    mantleProgress = 0,
+    fallTime = 0,
+    landRecoveryProgress = 0
   ): void {
     if (!this.isReady || this.bones.length < 22) return;
 
@@ -1042,6 +1044,8 @@ export class MessengerSkinnedPlayer {
       this.root.position.set(0, 0, 0);
       this.root.rotation.set(0, 0, 0);
       const isMantling = mantleProgress > 0;
+      const isHighFalling = isJumping && fallTime > 0.16;
+      const isLandRecovering = !isJumping && landRecoveryProgress > 0;
 
       if (isMantling) {
         // REALISTIC 3-PHASE CLIFF / BOULDER MANTLE (`vượt mép đá`):
@@ -1353,6 +1357,168 @@ export class MessengerSkinnedPlayer {
           this.bones[9].rotation.set(0.12, 0.0, 0.45);
           this.bones[13].rotation.set(0.12, 0.0, -0.45);
         }
+      } else if (isHighFalling) {
+        // HIGH-ALTITUDE FREE-FALL POSE (`rơi từ trên cao xuống`):
+        // Arms raised & windmilling for mid-air balance, staggered legs bracing for landing, head looking down!
+        if (this.mixer) {
+          this.mixer.stopAllAction();
+          this.currentAction = null;
+          this.currentActionName = '';
+        }
+
+        const ft = Math.max(0, fallTime - 0.16);
+        const blend = Math.min(1, ft / 0.18);
+        const e = blend * blend * (3 - 2 * blend);
+        const windWave = Math.sin(ft * 6.2);
+        const windCos = Math.cos(ft * 6.2);
+
+        this.root.position.set(0, 0.04 * e, 0);
+        this.root.rotation.set(
+          (-0.08 + windWave * 0.06) * e,
+          0,
+          Math.sin(ft * 4.4) * 0.09 * e
+        );
+
+        if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
+        if (this.restQuaternions[0]) {
+          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), windWave * 0.10 * e);
+          this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelv);
+        }
+
+        // Chest arched slightly, head looking down toward the landing spot
+        this.bones[1].rotation.set(-0.06 * e, windWave * 0.08 * e, 0);
+        this.bones[2].rotation.set(-0.05 * e, 0, 0);
+        this.bones[3].rotation.set(0.04 * e, 0, 0);
+        this.bones[4].rotation.set(0.14 * e, 0, 0);
+        this.bones[5].rotation.set(0.24 * e, 0, 0);
+
+        if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
+        if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
+
+        // Staggered mid-air legs: one knee tucked higher, other leg reaching down to meet ground
+        ([1, -1] as const).forEach((side) => {
+          const hipIdx = side > 0 ? 14 : 18;
+          const kneeIdx = side > 0 ? 15 : 19;
+          const ankleIdx = side > 0 ? 16 : 20;
+          const toeIdx = side > 0 ? 17 : 21;
+
+          const legPedal = side > 0 ? windWave : -windWave;
+          const hipFlex = (-0.52 + legPedal * 0.26 - (side > 0 ? 0.18 : -0.10)) * e;
+          const kneeFlex = (0.86 + legPedal * 0.28 + (side > 0 ? 0.22 : -0.14)) * e;
+          const hipSplay = -side * 0.14 * e;
+
+          if (this.restQuaternions[hipIdx]) {
+            const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ'));
+            this.bones[hipIdx].quaternion.copy(this.restQuaternions[hipIdx]).multiply(qHip);
+          }
+          if (this.restQuaternions[kneeIdx]) {
+            const qKnee = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), kneeFlex);
+            this.bones[kneeIdx].quaternion.copy(this.restQuaternions[kneeIdx]).multiply(qKnee);
+          }
+          if (this.restQuaternions[ankleIdx]) {
+            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.22 * e);
+            this.bones[ankleIdx].quaternion.copy(this.restQuaternions[ankleIdx]).multiply(qAnkle);
+          }
+          if (this.restQuaternions[toeIdx]) {
+            this.bones[toeIdx].quaternion.copy(this.restQuaternions[toeIdx]);
+          }
+        });
+
+        // Arms raised outward & windmilling smoothly in the air for realistic balance!
+        this.root.updateMatrixWorld(true);
+        ([1, -1] as const).forEach((side) => {
+          const shoulder = side > 0 ? this.bones[7] : this.bones[11];
+          const elbow = side > 0 ? this.bones[8] : this.bones[12];
+          const wrist = side > 0 ? this.bones[9] : this.bones[13];
+
+          const armCycle = side > 0 ? windCos : -windCos;
+          const handLocal = new THREE.Vector3(
+            side * (0.46 + windWave * 0.06 * side),
+            1.42 + armCycle * 0.14,
+            0.14 + Math.sin(ft * 6.2 + (side > 0 ? 0.8 : -0.8)) * 0.10
+          );
+          const handWorld = this.root.localToWorld(handLocal);
+          const fallPole = new THREE.Vector3(side * 0.65, -0.35, -0.55);
+          this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, fallPole, 0.03);
+          wrist.rotation.set(0.22, 0, side * 0.28);
+        });
+      } else if (isLandRecovering) {
+        // HIGH-DROP LANDING IMPACT CROUCH & STAND-UP RECOVERY (`tiếp đất nhún gối`):
+        // Phase 1 (0..0.38): Deep impact absorption crouch (knees bend, torso leans forward, arms steady)
+        // Phase 2 (0.38..1.0): Smooth elastic stand-up back to upright idle!
+        if (this.mixer) {
+          this.mixer.stopAllAction();
+          this.currentAction = null;
+          this.currentActionName = '';
+        }
+
+        const lr = THREE.MathUtils.clamp(landRecoveryProgress, 0, 1);
+        let c = 0;
+        if (lr < 0.36) {
+          c = Math.sin((lr / 0.36) * Math.PI * 0.5);
+        } else {
+          const u = (lr - 0.36) / 0.64;
+          c = 1 - u * u * (3 - 2 * u);
+        }
+
+        this.root.position.set(0, -0.24 * c, 0.03 * c);
+        this.root.rotation.set(0.46 * c, 0, 0);
+
+        if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
+        if (this.restQuaternions[0]) this.bones[0].quaternion.copy(this.restQuaternions[0]);
+
+        this.bones[1].rotation.set(0.14 * c, 0, 0);
+        this.bones[2].rotation.set(0.10 * c, 0, 0);
+        this.bones[3].rotation.set(0.06 * c, 0, 0);
+        this.bones[4].rotation.set(-0.14 * c, 0, 0);
+        this.bones[5].rotation.set(-0.18 * c, 0, 0);
+
+        if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
+        if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
+
+        ([1, -1] as const).forEach((side) => {
+          const hipIdx = side > 0 ? 14 : 18;
+          const kneeIdx = side > 0 ? 15 : 19;
+          const ankleIdx = side > 0 ? 16 : 20;
+          const toeIdx = side > 0 ? 17 : 21;
+
+          const hipFlex = -1.16 * c;
+          const kneeFlex = 1.48 * c;
+          const hipSplay = -side * 0.16 * c;
+
+          if (this.restQuaternions[hipIdx]) {
+            const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ'));
+            this.bones[hipIdx].quaternion.copy(this.restQuaternions[hipIdx]).multiply(qHip);
+          }
+          if (this.restQuaternions[kneeIdx]) {
+            const qKnee = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), kneeFlex);
+            this.bones[kneeIdx].quaternion.copy(this.restQuaternions[kneeIdx]).multiply(qKnee);
+          }
+          if (this.restQuaternions[ankleIdx]) {
+            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.34 * c);
+            this.bones[ankleIdx].quaternion.copy(this.restQuaternions[ankleIdx]).multiply(qAnkle);
+          }
+          if (this.restQuaternions[toeIdx]) {
+            this.bones[toeIdx].quaternion.copy(this.restQuaternions[toeIdx]);
+          }
+        });
+
+        this.root.updateMatrixWorld(true);
+        ([1, -1] as const).forEach((side) => {
+          const shoulder = side > 0 ? this.bones[7] : this.bones[11];
+          const elbow = side > 0 ? this.bones[8] : this.bones[12];
+          const wrist = side > 0 ? this.bones[9] : this.bones[13];
+
+          const handLocal = new THREE.Vector3(
+            side * THREE.MathUtils.lerp(0.21, 0.34, c),
+            THREE.MathUtils.lerp(0.78, 0.58, c),
+            THREE.MathUtils.lerp(0.04, 0.24, c)
+          );
+          const handWorld = this.root.localToWorld(handLocal);
+          const landPole = new THREE.Vector3(side * 0.65, -0.25, -0.55);
+          this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, landPole, 0.03);
+          wrist.rotation.set(-0.20 * c, 0, side * 0.15 * c);
+        });
       } else if (isJumping) {
         this.fadeToAction('air', 0.12);
         this.afkTimer = 0;
@@ -1385,7 +1551,7 @@ export class MessengerSkinnedPlayer {
         }
       }
 
-      if (!isFishing && !isClimbing && !isMantling && this.mixer) {
+      if (!isFishing && !isClimbing && !isMantling && !isHighFalling && !isLandRecovering && this.mixer) {
         this.mixer.update(dt);
       }
     }
