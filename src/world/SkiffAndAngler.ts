@@ -101,6 +101,7 @@ export class SkiffAndAngler {
   public mantleProgress = 0;
   public fallTime = 0;
   public landRecoveryProgress = 0;
+  public sitBlend = 0;
   public jumpHeight = 0;
   public jumpRatio = 0;
   public jumpLandRecoil = 0;
@@ -2391,7 +2392,8 @@ export class SkiffAndAngler {
       this.climbPhase,
       this.mantleProgress,
       this.fallTime,
-      this.landRecoveryProgress
+      this.landRecoveryProgress,
+      this.sitBlend
     );
   }
 }

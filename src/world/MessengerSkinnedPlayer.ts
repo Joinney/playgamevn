@@ -103,6 +103,7 @@ export class MessengerSkinnedPlayer {
   // Native UV-mapped animated anime eye texture (renders directly on base.drc's exact eye triangles!)
   private eyeCanvas: HTMLCanvasElement | null = null;
   private eyeCtx: CanvasRenderingContext2D | null = null;
+  private sitElapsed = 0;
   private eyeTex: THREE.CanvasTexture | null = null;
   private lastEyeKey = '';
   private blinkTimer = 2.2;
@@ -727,7 +728,8 @@ export class MessengerSkinnedPlayer {
     climbPhase = 0,
     mantleProgress = 0,
     fallTime = 0,
-    landRecoveryProgress = 0
+    landRecoveryProgress = 0,
+    sitBlend = 0
   ): void {
     if (!this.isReady || this.bones.length < 22) return;
 
@@ -1046,6 +1048,7 @@ export class MessengerSkinnedPlayer {
       const isMantling = mantleProgress > 0;
       const isHighFalling = isJumping && fallTime > 0.12;
       const isLandRecovering = !isJumping && landRecoveryProgress > 0;
+      const isSitting = !isJumping && sitBlend > 0.01;
 
       if (isMantling) {
         // REALISTIC 3-PHASE CLIFF / BOULDER MANTLE (`vượt mép đá`):
@@ -1519,6 +1522,87 @@ export class MessengerSkinnedPlayer {
           this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, landPole, 0.03);
           wrist.rotation.set(-0.20 * c, 0, side * 0.15 * c);
         });
+      } else if (isSitting) {
+        // COZY OUTDOOR SITTING POSE (`phím F — ngồi nghỉ`):
+        // Smooth transition from standing -> relaxed seated pose on grass/rock/dock with subtle breathing & gaze!
+        if (this.mixer) {
+          this.mixer.stopAllAction();
+          this.currentAction = null;
+          this.currentActionName = '';
+        }
+
+        this.sitElapsed += dt;
+        const s = sitBlend * sitBlend * (3 - 2 * sitBlend);
+        const breath = Math.sin(this.sitElapsed * 1.9);
+        const gazeYaw = Math.sin(this.sitElapsed * 0.72) * 0.18 * s;
+
+        this.root.position.set(0, -0.58 * s, 0.04 * s);
+        this.root.rotation.set((-0.10 + breath * 0.015) * s, 0, 0);
+
+        if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
+        if (this.restQuaternions[0]) this.bones[0].quaternion.copy(this.restQuaternions[0]);
+
+        // Relaxed slight chest lean-back + gentle breathing + scenic head look-around
+        this.bones[1].rotation.set((0.06 + breath * 0.015) * s, 0, 0);
+        this.bones[2].rotation.set((0.05 + breath * 0.012) * s, gazeYaw * 0.25, 0);
+        this.bones[3].rotation.set(0.03 * s, gazeYaw * 0.25, 0);
+        this.bones[4].rotation.set(0.04 * s, gazeYaw * 0.45, 0);
+        this.bones[5].rotation.set((0.06 - breath * 0.01) * s, gazeYaw * 0.55, 0);
+
+        if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
+        if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
+
+        // Natural asymmetric outdoor sit:
+        // Right leg bent upright with foot planted; left leg comfortably angled forward!
+        ([1, -1] as const).forEach((side) => {
+          const hipIdx = side > 0 ? 14 : 18;
+          const kneeIdx = side > 0 ? 15 : 19;
+          const ankleIdx = side > 0 ? 16 : 20;
+          const toeIdx = side > 0 ? 17 : 21;
+
+          const hipFlex = (side > 0 ? -1.32 : -1.42) * s;
+          const kneeFlex = (side > 0 ? 1.54 : 1.12) * s;
+          const hipSplay = (side > 0 ? -0.22 : 0.28) * s;
+          const ankleFlex = (side > 0 ? -0.22 : 0.16) * s;
+
+          if (this.restQuaternions[hipIdx]) {
+            const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ'));
+            this.bones[hipIdx].quaternion.copy(this.restQuaternions[hipIdx]).multiply(qHip);
+          }
+          if (this.restQuaternions[kneeIdx]) {
+            const qKnee = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), kneeFlex);
+            this.bones[kneeIdx].quaternion.copy(this.restQuaternions[kneeIdx]).multiply(qKnee);
+          }
+          if (this.restQuaternions[ankleIdx]) {
+            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), ankleFlex);
+            this.bones[ankleIdx].quaternion.copy(this.restQuaternions[ankleIdx]).multiply(qAnkle);
+          }
+          if (this.restQuaternions[toeIdx]) {
+            this.bones[toeIdx].quaternion.copy(this.restQuaternions[toeIdx]);
+          }
+        });
+
+        // Right arm rests casually on bent right knee; left hand props gently on ground/rock beside hip!
+        this.root.updateMatrixWorld(true);
+        ([1, -1] as const).forEach((side) => {
+          const shoulder = side > 0 ? this.bones[7] : this.bones[11];
+          const elbow = side > 0 ? this.bones[8] : this.bones[12];
+          const wrist = side > 0 ? this.bones[9] : this.bones[13];
+
+          const targetX = side > 0 ? 0.20 : -0.34;
+          const targetY = side > 0 ? 0.94 + breath * 0.01 : 0.62;
+          const targetZ = side > 0 ? 0.34 : -0.06;
+
+          const handLocal = new THREE.Vector3(
+            THREE.MathUtils.lerp(side * 0.21, targetX, s),
+            THREE.MathUtils.lerp(0.78, targetY, s),
+            THREE.MathUtils.lerp(0.04, targetZ, s)
+          );
+          const handWorld = this.root.localToWorld(handLocal);
+          const sitPole = new THREE.Vector3(side * 0.65, -0.30, -0.55);
+          this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, sitPole, 0.03);
+          wrist.rotation.set(side > 0 ? 0.14 * s : -0.68 * s, 0, side * 0.12 * s);
+        });
       } else if (isJumping) {
         this.fadeToAction('air', 0.12);
         this.afkTimer = 0;
@@ -1551,7 +1635,7 @@ export class MessengerSkinnedPlayer {
         }
       }
 
-      if (!isFishing && !isClimbing && !isMantling && !isHighFalling && !isLandRecovering && this.mixer) {
+      if (!isFishing && !isClimbing && !isMantling && !isHighFalling && !isLandRecovering && !isSitting && this.mixer) {
         this.mixer.update(dt);
       }
     }

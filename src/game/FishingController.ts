@@ -83,6 +83,7 @@ export class FishingController {
   private fallPeakY = 0;
   private landRecoveryTimer = 0;
   private landRecoveryDuration = 0.48;
+  private isSitting = false;
   private idleTimer = 0;
   private prevStepCos = 1;
   private prevSwimCycle = 0;
@@ -363,6 +364,7 @@ export class FishingController {
     if (this.skiff.isClimbing || this.isMantling) return false;
     if (this.isCharJumping || this.jumpCooldown > 0) return false;
 
+    this.isSitting = false;
     this.isCharJumping = true;
     this.charJumpVy = 3.95; // Crisp takeoff with graceful gravity so high-ledge jumps read clearly!
     this.jumpOffset = 0.001;
@@ -381,6 +383,26 @@ export class FishingController {
     this.sound.playFootstep(surf.surface === 'wood' ? 'wood' : 'sand', true);
     this.vfx.spawnDashedRing(pos.x, pos.z, 0.24, 1.25, 0.42, 0.58, 12);
     return true;
+  }
+
+  /**
+   * Toggle cozy ground/rock/dock sitting pose (`F` key) when on foot.
+   */
+  public toggleSit(): string | null {
+    if (this.mode !== 'play') return null;
+    if (this.skiff.locomotionMode !== 'onFoot') return null;
+    if (this.fishingState !== 'idle') return null;
+    if (this.skiff.isClimbing || this.isMantling || this.isCharJumping) return null;
+
+    this.isSitting = !this.isSitting;
+    if (this.isSitting) {
+      this.charVelX = 0;
+      this.charVelZ = 0;
+      this.sound.playFootstep('sand', false);
+      return 'Đang ngồi nghỉ · Nhấn F hoặc WASD để đứng dậy';
+    }
+    this.sound.playFootstep('sand', false);
+    return null;
   }
 
   public onKeyUp(code: string): void {
@@ -656,6 +678,19 @@ export class FishingController {
 
     const isSprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const hasMoveInput = Math.abs(inFwd) > 0.05 || Math.abs(inRight) > 0.05;
+
+    if (
+      this.isSitting &&
+      (hasMoveInput || this.fishingState !== 'idle' || this.skiff.locomotionMode !== 'onFoot')
+    ) {
+      this.isSitting = false;
+    }
+    const targetSit = this.isSitting ? 1 : 0;
+    const sitRate = this.isSitting ? 4.2 : 5.5;
+    this.skiff.sitBlend += (targetSit - this.skiff.sitBlend) * Math.min(1, dt * sitRate);
+    if (Math.abs(targetSit - this.skiff.sitBlend) < 0.008) {
+      this.skiff.sitBlend = targetSit;
+    }
 
     if (
       hasMoveInput &&

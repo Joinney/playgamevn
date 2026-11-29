@@ -109,6 +109,13 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (e.code === 'KeyF') {
+    if (!ui.isJournalOpen()) {
+      const msg = controller.toggleSit();
+      if (msg) ui.showEnvironmentToast(msg);
+    }
+    return;
+  }
   if (e.code === 'Equal' || e.code === 'NumpadAdd') {
     targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * 0.88, MIN_ZOOM, MAX_ZOOM);
     return;
