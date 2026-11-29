@@ -150,6 +150,7 @@ export class CoveEnvironment {
   private campfireFlames: THREE.Mesh[] = [];
   private mooredDinghy?: THREE.Group;
   private boathouseWindowMat: THREE.MeshBasicMaterial;
+  private worldCircleColliders: VillageCircleCollider[] = [];
   private villageBoxColliders: VillageBoxCollider[] = [];
   private villageCircleColliders: VillageCircleCollider[] = [];
   private villageWindowMaterials: THREE.MeshBasicMaterial[] = [];
@@ -816,34 +817,40 @@ export class CoveEnvironment {
       }
     }
 
-    // 3b. Vietnamese Village Houses, Park Benches, Pavilion Pillars & Trees Colliders
-    for (const box of this.villageBoxColliders) {
-      const dx = rx - box.cx;
-      const dz = rz - box.cz;
-      const cosY = Math.cos(-box.yaw);
-      const sinY = Math.sin(-box.yaw);
-      const lx = dx * cosY - dz * sinY;
-      const lz = dx * sinY + dz * cosY;
-      const ex = box.hx + charRadius;
-      const ez = box.hz + charRadius;
-      if (Math.abs(lx) < ex && Math.abs(lz) < ez) {
-        const penX = ex - Math.abs(lx);
-        const penZ = ez - Math.abs(lz);
-        let nlx = lx;
-        let nlz = lz;
-        if (penX < penZ) {
-          nlx = lx >= 0 ? ex : -ex;
-        } else {
-          nlz = lz >= 0 ? ez : -ez;
+    // 3b. Solid Physics Colliders for ALL Village Houses (OBB), Park Benches, Pavilion Pillars,
+    //     Park Trees, Streetlamps, Shoreline Rocks & Forest Tree Trunks (2 iterations for tight corners!)
+    for (let iter = 0; iter < 2; iter++) {
+      for (const box of this.villageBoxColliders) {
+        const dx = rx - box.cx;
+        const dz = rz - box.cz;
+        const cosY = Math.cos(box.yaw);
+        const sinY = Math.sin(box.yaw);
+        // Exact inverse of Three.js rotation.y: world -> box local
+        const lx = dx * cosY - dz * sinY;
+        const lz = dx * sinY + dz * cosY;
+        const ex = box.hx + charRadius;
+        const ez = box.hz + charRadius;
+        if (Math.abs(lx) < ex && Math.abs(lz) < ez) {
+          const penX = ex - Math.abs(lx);
+          const penZ = ez - Math.abs(lz);
+          let nlx = lx;
+          let nlz = lz;
+          if (penX < penZ) {
+            nlx = lx >= 0 ? ex : -ex;
+          } else {
+            nlz = lz >= 0 ? ez : -ez;
+          }
+          // Exact Three.js rotation.y: box local -> world
+          rx = box.cx + nlx * cosY + nlz * sinY;
+          rz = box.cz - nlx * sinY + nlz * cosY;
         }
-        const cosFwd = Math.cos(box.yaw);
-        const sinFwd = Math.sin(box.yaw);
-        rx = box.cx + nlx * cosFwd - nlz * sinFwd;
-        rz = box.cz + nlx * sinFwd + nlz * cosFwd;
       }
-    }
-    for (const c of this.villageCircleColliders) {
-      pushCircle(c.x, c.z, c.r);
+      for (const c of this.villageCircleColliders) {
+        pushCircle(c.x, c.z, c.r);
+      }
+      for (const c of this.worldCircleColliders) {
+        pushCircle(c.x, c.z, c.r);
+      }
     }
 
     // 4. Expanded Walkable Perimeter:
@@ -1167,6 +1174,9 @@ export class CoveEnvironment {
       rock.castShadow = true;
       rock.receiveShadow = true;
       floraRoot.add(rock);
+      if (scaleX > 0.72) {
+        this.worldCircleColliders.push({ x: rx, z: rz, r: scaleX * 0.72 });
+      }
     }
 
     // Batch static cattails, driftwood logs & shoreline stones into minimal draw calls
@@ -1196,6 +1206,8 @@ export class CoveEnvironment {
       if (Math.abs(ang + 0.66) < 0.22) continue;
       const variant = treeCycle[t % treeCycle.length];
       const inland = variant === 'bamboo-grove' ? 1.8 + (t % 2) * 1.2 : 3.2 + (t % 5) * 2.5;
+      // Keep the South/SW/SE Vietnamese promenade, village & park pathways clear of random forest trees
+      if (ang > 0.36 && ang < 2.30 && inland > 3.0) continue;
       const [tx, tz] = this.getShoreWorldPoint(ang, inland);
       const ty = Math.max(0.18, this.getBedHeight(tx, tz));
 
@@ -1210,6 +1222,7 @@ export class CoveEnvironment {
       tree.position.set(tx, ty - 0.12, tz);
       tree.rotation.y = (t * 1.37) % (Math.PI * 2);
       foliageMassRoot.add(tree);
+      this.worldCircleColliders.push({ x: tx, z: tz, r: variant === 'bamboo-grove' ? 0.65 : 0.52 });
     }
 
     // 5. Lush Botanical Shrubs, Wild-Rose Bushes, Hydrangeas, Cosmos, Ferns & Stemmed Flowerbeds along grassy banks!
