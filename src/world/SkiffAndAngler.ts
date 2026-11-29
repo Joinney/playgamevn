@@ -276,8 +276,8 @@ export class SkiffAndAngler {
       rig.rightKnee.rotation.set(1.24, 0, 0);
       rig.leftAnkle.rotation.set(-1.14, 0, 0);
       rig.rightAnkle.rotation.set(-1.14, 0, 0);
-      rig.satchelGroup.position.y = -0.118;
-      rig.satchelGroup.rotation.z = 0.10;
+      rig.satchelGroup.position.y = -0.145;
+      rig.satchelGroup.rotation.z = 0.08;
     } else {
       if (rig.root.parent !== this.onFootGroup) {
         this.onFootGroup.add(rig.root);
@@ -1010,9 +1010,15 @@ export class SkiffAndAngler {
     const isAlertBite = fishingState === 'bite';
     const blinkAmt = this.blinkProgress > 0 ? Math.sin(this.blinkProgress) : 0;
     const happySquint = isCelebrating ? 0.35 : 0;
-    const lidRot = THREE.MathUtils.lerp(-0.92, 0.06, Math.max(blinkAmt, happySquint));
-    rig.leftEyelid.rotation.x = lidRot;
-    rig.rightEyelid.rotation.x = lidRot;
+    const closeAmt = Math.max(blinkAmt, happySquint);
+    const showLid = closeAmt > 0.05;
+    rig.leftEyelid.visible = showLid;
+    rig.rightEyelid.visible = showLid;
+    if (showLid) {
+      const lidRot = THREE.MathUtils.lerp(-1.18, 0.08, closeAmt);
+      rig.leftEyelid.rotation.x = lidRot;
+      rig.rightEyelid.rotation.x = lidRot;
+    }
 
     rig.leftBrow.position.y = isAlertBite ? 0.042 : isCelebrating ? 0.040 : 0.036;
     rig.rightBrow.position.y = rig.leftBrow.position.y;
@@ -1950,8 +1956,8 @@ export class SkiffAndAngler {
     rig.root.position.set(0, 0.518 - stanceSink + strideBounce + idleBobY, 0);
 
     // Subtle yellow hip-pouch secondary bounce & swing (`step_156_shot_10.png` & `step_239.png`)
-    rig.satchelGroup.position.y = -0.118 + Math.sin(ph * 2.0 - 0.55) * (0.008 + jogAmt * 0.014) * moveAmt;
-    rig.satchelGroup.rotation.z = 0.10 + Math.max(0, -Math.cos(ph * 2.0 - 0.4)) * (0.08 + jogAmt * 0.16) * moveAmt;
+    rig.satchelGroup.position.y = -0.145 + Math.sin(ph * 2.0 - 0.55) * (0.008 + jogAmt * 0.014) * moveAmt;
+    rig.satchelGroup.rotation.z = 0.08 + Math.max(0, -Math.cos(ph * 2.0 - 0.4)) * (0.08 + jogAmt * 0.15) * moveAmt;
 
     // Pelvic counter-yaw & subtle hip sway
     const pelvisYaw = -sinP * (0.11 + jogAmt * 0.06) * moveAmt;
@@ -1994,15 +2000,15 @@ export class SkiffAndAngler {
       const backSwing = Math.max(0, -sArm);
       const wadeOut = wadeRatio * 0.055 * moveAmt;
 
-      // Idle target (`moveAmt == 0`): `(side * 0.242, -0.280, 0.046)` -> dist = 0.450m (~21 deg natural elbow relax!)
-      const idleHx = side * 0.242;
-      const idleHy = -0.280 + breath * 0.22;
-      const idleHz = 0.046;
+      // Idle target (`moveAmt == 0`): relaxed ~15 deg A-pose (`step_40.png` & `step_70_shot_2.png`) passing cleanly behind the front-left hip pouch!
+      const idleHx = side * 0.222;
+      const idleHy = -0.286 + breath * 0.20;
+      const idleHz = 0.036;
 
       // Walk (`jogAmt == 0`): relaxed low pendulum swing (`step_185_shot_3.png` & `step_185_shot_6.png`)
-      const walkHx = side * (0.238 + wadeOut - foreSwing * 0.022 + backSwing * 0.008);
-      const walkHy = -0.268 + wadeRatio * 0.065 + foreSwing * 0.082 + backSwing * 0.042;
-      const walkHz = 0.048 + foreSwing * 0.175 - backSwing * 0.185;
+      const walkHx = side * (0.226 + wadeOut - foreSwing * 0.018 + backSwing * 0.008);
+      const walkHy = -0.272 + wadeRatio * 0.065 + foreSwing * 0.085 + backSwing * 0.042;
+      const walkHz = 0.038 + foreSwing * 0.180 - backSwing * 0.185;
 
       // Run (`jogAmt == 1`): crisp ~90 deg bent-elbow pump forward to chest & straight back (`step_239.png`!)
       const runHx = side * (0.214 + wadeOut - foreSwing * 0.018 + backSwing * 0.014);

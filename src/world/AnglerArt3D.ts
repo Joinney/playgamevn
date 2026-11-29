@@ -298,32 +298,34 @@ function createExactMessengerShirtTexture(): THREE.CanvasTexture {
   // Centered slightly toward the right/center front (`u = 0.495`)
   ctx.fillStyle = offWhite;
   ctx.beginPath();
-  ctx.moveTo(W * 0.495, H * 0.71);
-  ctx.lineTo(W * 0.585, H + 4);
-  ctx.lineTo(W * 0.405, H + 4);
+  ctx.moveTo(W * 0.492, H * 0.72);
+  ctx.lineTo(W * 0.582, H + 4);
+  ctx.lineTo(W * 0.402, H + 4);
   ctx.closePath();
   ctx.fill();
 
-  // 4. Small Off-White Diamond near center-left chest (`step_57_shot_2.png` & `step_40.png`!)
-  const dCx = W * 0.518;
-  const dCy = H * 0.485;
+  // 4. Signature Small Off-White Diamond peeking out right below the yellow chest strap (`step_57_shot_2.png` & `step_40.png`!)
+  const dCx = W * 0.492;
+  const dCy = H * 0.555;
   ctx.beginPath();
-  ctx.moveTo(dCx, dCy - H * 0.040);
-  ctx.lineTo(dCx + W * 0.020, dCy);
-  ctx.lineTo(dCx, dCy + H * 0.040);
-  ctx.lineTo(dCx - W * 0.020, dCy);
+  ctx.moveTo(dCx, dCy - H * 0.044);
+  ctx.lineTo(dCx + W * 0.024, dCy);
+  ctx.lineTo(dCx, dCy + H * 0.044);
+  ctx.lineTo(dCx - W * 0.024, dCy);
   ctx.closePath();
   ctx.fill();
 
-  // 5. Crisp Hand-Drawn Interior Armpit / Sleeve-Crease Ink Ticks (`step_57_shot_2.png` & `step_55.png`!)
+  // 5. Crisp Hand-Drawn Collar Rim, Interior Armpit & Hem Drape Ink Ticks (`step_57_shot_2.png`, `step_239_shot_3.png`!)
   ctx.strokeStyle = ink;
   ctx.lineWidth = 3.8;
   ctx.lineCap = 'round';
   [
-    [0.33, 0.36, 0.36, 0.50], // Right front armpit crease tick
-    [0.67, 0.36, 0.64, 0.50], // Left front armpit crease tick
-    [0.16, 0.36, 0.14, 0.50], // Right back armpit crease tick (`step_55.png`)
-    [0.84, 0.36, 0.86, 0.50]  // Left back armpit crease tick (`step_55.png`)
+    [0.34, 0.34, 0.37, 0.49], // Right front armpit crease tick
+    [0.66, 0.34, 0.63, 0.49], // Left front armpit crease tick
+    [0.16, 0.35, 0.14, 0.49], // Right back armpit crease tick (`step_55.png`)
+    [0.84, 0.35, 0.86, 0.49], // Left back armpit crease tick (`step_55.png`)
+    [0.39, 0.84, 0.405, 0.97], // Subtle front-right hem fold (`step_57_shot_2.png`)
+    [0.61, 0.85, 0.595, 0.97]  // Subtle front-left hem fold
   ].forEach(([x0, y0, x1, y1]) => {
     ctx.beginPath();
     ctx.moveTo(W * x0, H * y0);
@@ -331,9 +333,10 @@ function createExactMessengerShirtTexture(): THREE.CanvasTexture {
     ctx.stroke();
   });
 
-  // Crisp bottom hem ink line
+  // Crisp crew-neck collar ink rim (`step_239_shot_3.png`) & bottom hem ink border (`step_40.png`)
   ctx.fillStyle = ink;
-  ctx.fillRect(0, H - 5, W, 5);
+  ctx.fillRect(0, 0, W, 4);
+  ctx.fillRect(0, H - 7, W, 7);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -353,30 +356,42 @@ function createExactCargoShortsTexture(): THREE.CanvasTexture {
   c.height = S;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#91987d';
+  // Authentic `messenger.abeto.co` warm olive-sage matte tone (`step_40.png` & `step_70_shot_2.png`)
+  ctx.fillStyle = '#8f967c';
   ctx.fillRect(0, 0, S, S);
 
   const ink = '#1d1f24';
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 3.6;
+  ctx.lineWidth = 3.8;
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
-  // Center front seam & angled front pleat lines (`step_40.png`!)
+  // Top waist/pelvis zone (`canvas y = 0 .. 0.40*S` when `uv.y = 1.0 .. 0.60`):
+  // Crisp J-shaped front fly seam + subtle front waist pleat ticks (`step_40.png` & `step_38.png`!)
   ctx.beginPath();
-  ctx.moveTo(S * 0.50, S * 0.06);
-  ctx.lineTo(S * 0.50, S * 0.44);
-  ctx.moveTo(S * 0.455, S * 0.30);
-  ctx.lineTo(S * 0.478, S * 0.58);
-  ctx.moveTo(S * 0.545, S * 0.30);
-  ctx.lineTo(S * 0.522, S * 0.58);
-  // Center back rise line (`step_55.png`)
-  ctx.moveTo(S * 0.002, S * 0.08);
-  ctx.lineTo(S * 0.002, S * 0.46);
+  ctx.moveTo(S * 0.50, S * 0.04);
+  ctx.lineTo(S * 0.50, S * 0.34);
+  ctx.quadraticCurveTo(S * 0.525, S * 0.36, S * 0.538, S * 0.32);
+  // Subtle left & right front waist pleat ticks (stay strictly in waist band so legs stay clean!)
+  ctx.moveTo(S * 0.41, S * 0.05);
+  ctx.lineTo(S * 0.425, S * 0.24);
+  ctx.moveTo(S * 0.59, S * 0.05);
+  ctx.lineTo(S * 0.575, S * 0.24);
+  // Center back rise seam (`step_55.png`)
+  ctx.moveTo(S * 0.002, S * 0.05);
+  ctx.lineTo(S * 0.002, S * 0.35);
   ctx.stroke();
 
-  // Crisp bottom cuff ink trim
+  // Single subtle lower-leg inner drape tick near the front-inner hem (`canvas y = 0.62*S .. 0.90*S`)
+  ctx.lineWidth = 3.0;
+  ctx.beginPath();
+  ctx.moveTo(S * 0.46, S * 0.68);
+  ctx.lineTo(S * 0.47, S * 0.91);
+  ctx.stroke();
+
+  // Crisp bottom leg cuff ink trim (`canvas y = S - 7 .. S`, mapped only to leg bottom `uv.y = 0`!)
   ctx.fillStyle = ink;
-  ctx.fillRect(0, S - 6, S, 6);
+  ctx.fillRect(0, S - 7, S, 7);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -624,41 +639,39 @@ function createExactMessengerHairMassGeo(): THREE.BufferGeometry {
     let lockStep = 0.0;
 
     if (absT <= 0.94) {
-      // --- Thick, Low-Hanging Asymmetric Layered Forehead Bangs (`step_57_shot_2.png` & `step_40.png`!) ---
-      // Hangs right down near the top of the thick eyebrows (`y ~ +0.030..+0.038`)!
-      yBot = 0.033;
+      // --- Sharp, Chunky Polygonal V-Notched Forehead Bangs (`step_239_shot_3.png` & `step_57_shot_2.png`!) ---
+      yBot = 0.030;
 
-      // 1. Sharp upward triangular notch above her RIGHT-inner eyebrow (`theta ~ -0.24`, viewer's LEFT in `step_57_shot_2.png`!)
-      const rightBrowNotch = gauss1(theta + 0.24, 0.11);
-      // 2. Smaller secondary notch above her LEFT-outer eyebrow (`theta ~ +0.58`, viewer's RIGHT in `step_57_shot_2.png`!)
-      const leftOuterNotch = gauss1(theta - 0.58, 0.10);
-      yBot += rightBrowNotch * 0.026 + leftOuterNotch * 0.018;
+      // 1. Sharp triangular V-part above her RIGHT-inner eyebrow (`theta ~ -0.22`, `step_239_shot_3.png`!)
+      const rightBrowNotch = Math.max(0, 1.0 - Math.abs(theta + 0.22) / 0.14);
+      // 2. Crisp secondary triangular V-notch above her LEFT-outer eyebrow (`theta ~ +0.54`, `step_239_shot_3.png`!)
+      const leftOuterNotch = Math.max(0, 1.0 - Math.abs(theta - 0.54) / 0.12);
+      yBot += rightBrowNotch * 0.031 + leftOuterNotch * 0.022;
 
-      // Chunky central-left bang slab (`theta in [-0.08..+0.42]`) & right temple lock (`theta in [-0.85..-0.42]`)
-      const centerSlab = gauss1(theta - 0.18, 0.22);
-      const rightSlab = gauss1(theta + 0.62, 0.18);
-      yBot -= centerSlab * 0.006 + rightSlab * 0.004;
-      lockStep = centerSlab * 0.0085 + rightSlab * 0.0065 - rightBrowNotch * 0.005;
+      // Chunky central-left bang lock (`theta in [-0.06..+0.42]`) & pointed right temple lock (`theta in [-0.88..-0.40]`)
+      const centerSlab = gauss1(theta - 0.16, 0.20);
+      const rightSlab = gauss1(theta + 0.64, 0.17);
+      yBot -= centerSlab * 0.009 + rightSlab * 0.008;
+      lockStep = centerSlab * 0.0105 + rightSlab * 0.0085 - rightBrowNotch * 0.006;
     } else if (absT <= 1.36) {
-      // --- Iconic Forward-Curving Temple / Sideburn Hooks in Front of Ears (`step_57_shot_3.png`!) ---
+      // --- Iconic Forward-Curving Pointed Temple / Sideburn Locks in Front of Ears (`step_239_shot_3.png`!) ---
       const st = (absT - 0.94) / 0.42;
       const hook = Math.sin(st * Math.PI);
-      yBot = 0.034 - hook * 0.064; // Drops down to `y = -0.030` right in front of the ear!
-      lockStep = hook * 0.0065;
+      yBot = 0.032 - hook * 0.070; // Reaches cleanly down to jaw/cheek level in front of the ear!
+      lockStep = hook * 0.0080;
     } else if (absT <= 1.82) {
       // --- Clean Arch Over the Angular Ear (`step_57_shot_3.png` & `step_57_shot_1.png`!) ---
       const et = (absT - 1.36) / 0.46;
       const arch = Math.sin(et * Math.PI);
       yBot = 0.016 + arch * 0.022 - et * 0.068;
     } else {
-      // --- Angular Flared Short Nape Bob (`step_55.png` & `step_57_shot_3.png`!) ---
+      // --- Angular Flared Short Nape Bob (`step_40.png`, `step_70_shot_2.png` & `step_55.png`!) ---
       const bt = (absT - 1.82) / (Math.PI - 1.82);
       const smoothBack = THREE.MathUtils.smoothstep(bt, 0, 1);
-      // Notice in `step_55.png`: two symmetrical angular side-bob flares (`bt ~ 0.35`) + neat nape bottom!
-      const sideBobFlare = gauss1(bt - 0.32, 0.26);
-      yBot = THREE.MathUtils.lerp(-0.052, -0.088, smoothBack) - sideBobFlare * 0.008;
-      flareR = smoothBack * 0.014 + sideBobFlare * 0.012;
-      lockStep = Math.cos((theta - Math.PI) * 5.0) * 0.0025 * smoothBack;
+      const sideBobFlare = gauss1(bt - 0.30, 0.25);
+      yBot = THREE.MathUtils.lerp(-0.052, -0.092, smoothBack) - sideBobFlare * 0.012;
+      flareR = smoothBack * 0.018 + sideBobFlare * 0.018;
+      lockStep = Math.cos((theta - Math.PI) * 5.0) * 0.003 * smoothBack;
     }
 
     return { yBot, flareR, lockStep };
@@ -736,15 +749,15 @@ function createFacetedSpaceBunGeo(): THREE.BufferGeometry {
     const nx = pos.getX(i);
     const ny = pos.getY(i);
     const nz = pos.getZ(i);
-    const rootTaper = ny < 0 ? 1.0 - safePow(-ny, 1.4) * 0.20 : 1.0;
-    pos.setXYZ(i, nx * 0.062 * rootTaper, ny * 0.050, nz * 0.062 * rootTaper);
+    const rootTaper = ny < 0 ? 1.0 - safePow(-ny, 1.4) * 0.18 : 1.0;
+    pos.setXYZ(i, nx * 0.068 * rootTaper, ny * 0.056, nz * 0.068 * rootTaper);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
 /**
- * Evaluates the Relaxed Boxy `messenger.abeto.co` T-Shirt Torso Surface (`t = 0` hem `y = -0.156` -> `t = 1` collar `y = +0.214`)
+ * Evaluates the Relaxed Boxy `messenger.abeto.co` T-Shirt Torso Surface (`t = 0` hem `y = -0.158` -> `t = 1` collar `y = +0.214`)
  */
 function evalBoxyTShirtTorso(u: number, t: number): { x: number; y: number; z: number } {
   const theta = (u - 0.5) * Math.PI * 2;
@@ -752,15 +765,16 @@ function evalBoxyTShirtTorso(u: number, t: number): { x: number; y: number; z: n
   const cosT = Math.cos(theta);
   const absSin = Math.abs(sinT);
 
-  const yBottom = -0.156;
+  const yBottom = -0.158;
   const yTop = 0.214;
 
   let y = THREE.MathUtils.lerp(yBottom, yTop, t);
   if (t > 0.84) {
     const st = (t - 0.84) / 0.16;
-    y -= (1.0 - st * 0.35) * absSin * 0.016;
+    y -= (1.0 - st * 0.35) * absSin * 0.014;
     if (cosT > 0) {
-      y -= safePow(st, 1.3) * safePow(cosT, 1.5) * 0.018;
+      // Crew-neck front scoop (`step_239_shot_3.png` & `step_57_shot_2.png`)
+      y -= safePow(st, 1.25) * safePow(cosT, 1.4) * 0.024;
     }
   }
 
@@ -768,13 +782,13 @@ function evalBoxyTShirtTorso(u: number, t: number): { x: number; y: number; z: n
   let hd: number;
   if (t < 0.84) {
     const wt = t / 0.84;
-    hw = THREE.MathUtils.lerp(0.162, 0.144, wt);
-    hd = THREE.MathUtils.lerp(0.114, 0.096, wt);
+    hw = THREE.MathUtils.lerp(0.166, 0.146, wt);
+    hd = THREE.MathUtils.lerp(0.116, 0.096, wt);
   } else {
     const ct = (t - 0.84) / 0.16;
     const smoothCollar = safePow(ct, 1.15);
-    hw = THREE.MathUtils.lerp(0.144, 0.054, smoothCollar);
-    hd = THREE.MathUtils.lerp(0.096, 0.052, smoothCollar);
+    hw = THREE.MathUtils.lerp(0.146, 0.059, smoothCollar);
+    hd = THREE.MathUtils.lerp(0.096, 0.055, smoothCollar);
   }
 
   // Subtle boxy streetwear hem folds (`step_57_shot_2.png` & `step_55.png`)
@@ -897,23 +911,25 @@ function createUnifiedTShirtWithSleevesGeo(
     const yAxisPerp = new THREE.Vector3().crossVectors(armAxis, zAxisPerp).normalize();
 
     const sleeveSteps = 10;
-    const cuffArmDist = 0.146; // Wide boxy skate-tee short sleeve ending mid-bicep (`step_185_shot_6.png` & `step_239.png`)!
+    const cuffArmDist = 0.168; // Crisp straight-cut `messenger.abeto.co` skate-tee short sleeve (`step_40.png` & `step_239_shot_3.png`)!
     const cuffCenterTarget = shPos.clone().addScaledVector(armAxis, cuffArmDist);
     let prevRingVerts = rootRingIndices;
 
     for (let step = 1; step <= sleeveSteps; step++) {
       const isCuffTurn = step >= sleeveSteps - 1;
+      // Crisp sharp cuff corner at `axialT = 1.0` (only inner lip `step === sleeveSteps` steps slightly inward -> ZERO bulbous puff!)
       const axialT = isCuffTurn
-        ? 1.0 - ((step - (sleeveSteps - 2)) / 2) * 0.12
+        ? step === sleeveSteps
+          ? 0.96
+          : 1.0
         : step / (sleeveSteps - 2);
 
-      // Smoothly align sleeve centerline onto exact `shPos + d * armAxis` bicep axis -> 100% concentric clearance!
       const ringCenter = center0.clone().lerp(cuffCenterTarget, axialT);
       const cuffRadius = isCuffTurn
         ? step === sleeveSteps
-          ? 0.035
-          : 0.058
-        : THREE.MathUtils.lerp(0.053, 0.060, axialT);
+          ? 0.033
+          : 0.055
+        : THREE.MathUtils.lerp(0.048, 0.055, axialT);
 
       const curRingVerts: number[] = [];
       for (let k = 0; k < ringCount; k++) {
@@ -925,9 +941,9 @@ function createUnifiedTShirtWithSleevesGeo(
         const circleOffset = zAxisPerp
           .clone()
           .multiplyScalar(Math.cos(ang) * cuffRadius)
-          .addScaledVector(yAxisPerp, Math.sin(ang) * cuffRadius * 1.04);
+          .addScaledVector(yAxisPerp, Math.sin(ang) * cuffRadius * 1.02);
 
-        const roundBlend = isCuffTurn ? 1.0 : THREE.MathUtils.smoothstep(axialT, 0.0, 0.58);
+        const roundBlend = isCuffTurn ? 1.0 : Math.min(1.0, axialT * 1.25);
         const blendedRel = rel0
           .clone()
           .sub(armAxis.clone().multiplyScalar(rel0.dot(armAxis) * roundBlend))
@@ -977,15 +993,15 @@ function createUnifiedTShirtWithSleevesGeo(
  */
 function createExactCrossbodyStrapGeo(): THREE.BufferGeometry {
   const uvWaypoints: [number, number, number][] = [
-    [0.29, 0.92, 0.007], // Top of right shoulder (`-X`)
-    [0.39, 0.78, 0.006], // Upper-right front chest
-    [0.51, 0.55, 0.006], // Mid-front chest
-    [0.64, 0.30, 0.007], // Lower-left front ribs
-    [0.74, 0.12, 0.011], // Front top of yellow hip pouch (`+X`)
-    [0.77, 0.11, 0.011], // Rear top of yellow hip pouch (`+X`)
-    [0.90, 0.36, 0.006], // Lower-left back
-    [1.02, 0.60, 0.006], // Mid-back diagonal (`step_55.png`)
-    [1.15, 0.82, 0.006]  // Upper-right back shoulder
+    [0.29, 0.93, 0.008], // Top of right shoulder (`-X`)
+    [0.39, 0.78, 0.007], // Upper-right front chest
+    [0.50, 0.56, 0.007], // Mid-front chest
+    [0.62, 0.30, 0.009], // Lower-left front ribs
+    [0.69, 0.06, 0.022], // Front-top corner of plump yellow hip pouch (`+X`, `step_40.png` & `step_70_shot_2.png`)
+    [0.75, 0.06, 0.020], // Rear-top corner of plump yellow hip pouch (`+X`, V-strap join!)
+    [0.89, 0.35, 0.007], // Lower-left back
+    [1.02, 0.60, 0.007], // Mid-back diagonal (`step_55.png`)
+    [1.15, 0.82, 0.007]  // Upper-right back shoulder
   ];
 
   const pathPts = uvWaypoints.map(([uw, tw, lift]) => {
@@ -1004,10 +1020,10 @@ function createExactCrossbodyStrapGeo(): THREE.BufferGeometry {
   });
 
   const curve = new THREE.CatmullRomCurve3(pathPts, true, 'centripetal', 0.5);
-  const segs = 60;
+  const segs = 64;
   const profSegs = 8;
-  const halfW = 0.0145;
-  const halfT = 0.0036;
+  const halfW = 0.0165;
+  const halfT = 0.0042;
 
   const positions: number[] = [];
   const indices: number[] = [];
@@ -1051,16 +1067,23 @@ function createExactCrossbodyStrapGeo(): THREE.BufferGeometry {
 }
 
 function createCompactMessengerPouchGeo(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(1, 16, 12);
+  const geo = new THREE.SphereGeometry(1, 18, 14);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const nx = pos.getX(i);
     const ny = pos.getY(i);
     const nz = pos.getZ(i);
-    const sx = Math.sign(nx) * safePow(Math.abs(nx), 0.68);
-    const sy = Math.sign(ny) * safePow(Math.abs(ny), 0.72);
-    const sz = Math.sign(nz) * safePow(Math.abs(nz), 0.70);
-    pos.setXYZ(i, sx * 0.025 - ny * ny * 0.004, sy * 0.068, sz * 0.052 * (1.0 - ny * 0.12));
+    const sx = Math.sign(nx) * safePow(Math.abs(nx), 0.66);
+    const sy = Math.sign(ny) * safePow(Math.abs(ny), 0.70);
+    const sz = Math.sign(nz) * safePow(Math.abs(nz), 0.68);
+    // Plump rounded-trapezoid mustard messenger bag (`step_40.png`, `step_70_shot_2.png` & `step_239.png`!)
+    const bottomFlare = 1.0 - ny * 0.16;
+    pos.setXYZ(
+      i,
+      sx * 0.036 * (1.0 - ny * 0.10) - ny * ny * 0.004,
+      sy * 0.086,
+      sz * 0.066 * bottomFlare
+    );
   }
   geo.computeVertexNormals();
   return geo;
@@ -1083,8 +1106,8 @@ function createUnifiedArmAndPaddleHandGeo(
   const radSegs = 24; // `ir = 0` at `+X`, `6` at `+Y`, `12` at `-X`, `18` at `-Y`
   const lenSegs = 28;
   const wristZ = upperArmLen + forearmLen;
-  const zStart = 0.096; // Starts cleanly in the 100%-shoulder-weighted outer half of the short sleeve!
-  const handLen = 0.072;
+  const zStart = 0.105; // Starts cleanly inside the longer `0.170m` short sleeve!
+  const handLen = 0.086;
 
   const positions: number[] = [];
   const skinIndices: number[] = [];
@@ -1118,19 +1141,19 @@ function createUnifiedArmAndPaddleHandGeo(
         ry = THREE.MathUtils.lerp(0.0325, 0.0290, ut);
       } else {
         const ft = (z - upperArmLen) / forearmLen;
-        const muscle = gauss1(ft - 0.22, 0.25) * 0.0028;
-        rx = THREE.MathUtils.lerp(0.0285, 0.0225, safePow(ft, 0.85)) + muscle;
-        ry = THREE.MathUtils.lerp(0.0290, 0.0185, safePow(ft, 0.85)) + muscle;
+        const muscle = gauss1(ft - 0.22, 0.25) * 0.0032;
+        rx = THREE.MathUtils.lerp(0.0295, 0.0240, safePow(ft, 0.85)) + muscle;
+        ry = THREE.MathUtils.lerp(0.0300, 0.0205, safePow(ft, 0.85)) + muscle;
       }
     } else {
-      // Stylized `messenger.abeto.co` Unified Paddle Hand (`il = 20..28`, `step_40.png` & `step_55.png`!)
-      const ht = (il - 19) / (lenSegs - 19); // 0 = wrist -> 1 = closed fingertip edge!
-      const tipCap = ht > 0.82 ? Math.cos(((ht - 0.82) / 0.18) * Math.PI * 0.49) : 1.0;
-      const palmSwell = Math.sin(THREE.MathUtils.clamp(ht / 0.75, 0, 1) * Math.PI) * 0.0065;
-      rx = (THREE.MathUtils.lerp(0.0225, 0.0215, ht) + palmSwell) * tipCap;
-      ry = THREE.MathUtils.lerp(0.0185, 0.0105, safePow(ht, 0.75)) * tipCap;
-      // Gentle inward finger-paddle curl (`-Y`) so hand cups naturally around oar/rod or at her side!
-      yCurve = -safePow(ht, 1.8) * 0.018;
+      // Bold Expressive `messenger.abeto.co` Stylized Hand (`il = 20..28`, `step_40.png` & `step_70_shot_2.png`!)
+      const ht = (il - 19) / (lenSegs - 19); // 0 = wrist -> 1 = rounded-blocky fingertip edge!
+      const tipCap = ht > 0.80 ? Math.cos(((ht - 0.80) / 0.20) * Math.PI * 0.48) : 1.0;
+      const palmSwell = Math.sin(THREE.MathUtils.clamp(ht / 0.78, 0, 1) * Math.PI) * 0.0095;
+      rx = (THREE.MathUtils.lerp(0.0245, 0.0255, ht) + palmSwell) * tipCap;
+      ry = THREE.MathUtils.lerp(0.0210, 0.0138, safePow(ht, 0.72)) * tipCap;
+      // Natural semi-curled anime finger posture (`-Y`, `step_40.png` & `step_70_shot_2.png`)!
+      yCurve = -safePow(ht, 1.75) * 0.021;
       z = wristZ + ht * handLen;
     }
 
@@ -1206,13 +1229,13 @@ function createUnifiedArmAndPaddleHandGeo(
   const tAxisV = new THREE.Vector3().crossVectors(thumbAxis, tAxisU).normalize();
 
   const thumbSteps = 5;
-  const thumbLen = 0.036;
+  const thumbLen = 0.044;
   let prevThumbRing = thumbRootRing;
 
   for (let step = 1; step <= thumbSteps; step++) {
     const st = step / thumbSteps;
     const tipClose = step === thumbSteps ? 0.04 : st > 0.7 ? Math.cos(((st - 0.7) / 0.3) * Math.PI * 0.45) : 1.0;
-    const tRad = THREE.MathUtils.lerp(0.0092, 0.0072, st) * tipClose;
+    const tRad = THREE.MathUtils.lerp(0.0115, 0.0090, st) * tipClose;
     const tCenter = tCenter0
       .clone()
       .addScaledVector(thumbAxis, st * thumbLen)
@@ -1284,7 +1307,8 @@ function createExactCargoShortsGeo(
       const sinT = Math.sin(theta);
       const cosT = Math.cos(theta);
       positions.push(hw * sinT, y, cz + hd * cosT);
-      uvs.push(u, t * 0.42);
+      // Note: CanvasTexture has `flipY = true`, so `v = 1.0` maps to `canvas y = 0` (top waist)!
+      uvs.push(u, 1.0 - t * 0.38);
 
       const legInf =
         THREE.MathUtils.smoothstep(t, 0.42, 0.95) * THREE.MathUtils.smoothstep(Math.abs(sinT), 0.25, 0.85);
@@ -1344,7 +1368,7 @@ function createExactCargoShortsGeo(
         const px = cx + rx * boxySin;
         const py = cy + ry * boxyCos;
         positions.push(px, py, cz);
-        uvs.push(u, 0.40 + lt * 0.60);
+        uvs.push(u, 1.0 - (0.42 + lt * 0.58));
 
         const wHip = THREE.MathUtils.smoothstep(lt, 0.0, 0.15);
         skinIndices.push(0, boneIdx, 0, 0);
@@ -1535,12 +1559,12 @@ function buildChunkyMessengerSneakerGroup(
     const yBase = -0.022 + toeSpring * 0.65;
 
     let yTop: number;
-    if (s < 0.40) {
-      const collarCurve = Math.sin(THREE.MathUtils.clamp(s / 0.40, 0.1, 1) * Math.PI * 0.85);
-      yTop = 0.030 + collarCurve * 0.008;
+    if (s < 0.42) {
+      const collarCurve = Math.sin(THREE.MathUtils.clamp(s / 0.42, 0.1, 1) * Math.PI * 0.85);
+      yTop = 0.036 + collarCurve * 0.009;
     } else {
-      const vt = (s - 0.40) / 0.60;
-      yTop = THREE.MathUtils.lerp(0.030, -0.004, safePow(vt, 0.78)) + gauss1(vt - 0.55, 0.30) * 0.012;
+      const vt = (s - 0.42) / 0.58;
+      yTop = THREE.MathUtils.lerp(0.034, -0.002, safePow(vt, 0.78)) + gauss1(vt - 0.55, 0.30) * 0.013;
     }
 
     const topWidthTaper = s < 0.44 ? 0.84 : 0.90;
@@ -1581,39 +1605,51 @@ function buildChunkyMessengerSneakerGroup(
   addInkOutline(upperMesh, 0.0032);
   shoe.add(upperMesh);
 
-  // C. Chunky Forefoot / Ankle Strap (`step_38.png` & `step_70_shot_2.png`)
+  // C. Chunky Velcro Forefoot / Ankle Strap + Layered Grey Toe-Cap (`step_38.png`, `step_70_shot_2.png`, `step_94_shot_2.png`)
   const strapCurve = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(-0.055, -0.012, 0.044),
-    new THREE.Vector3(0.0, 0.028, 0.048),
-    new THREE.Vector3(0.055, -0.012, 0.044)
+    new THREE.Vector3(-0.056, -0.006, 0.040),
+    new THREE.Vector3(0.0, 0.031, 0.046),
+    new THREE.Vector3(0.056, -0.006, 0.040)
   );
-  const strapGeo = new THREE.TubeGeometry(strapCurve, 10, 0.0115, 6, false);
-  strapGeo.scale(1.0, 0.52, 2.2);
+  const strapGeo = new THREE.TubeGeometry(strapCurve, 10, 0.0125, 6, false);
+  strapGeo.scale(1.0, 0.56, 2.35);
   const strapMesh = new THREE.Mesh(strapGeo, sneakerWhiteMat);
-  addInkOutline(strapMesh, 0.0026);
+  addInkOutline(strapMesh, 0.0028);
   shoe.add(strapMesh);
+
+  const toeCapMat = createMessengerCelMaterial(0xd7dbd3, 0xa8afa7);
+  const toeCapCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(-0.046, -0.016, 0.082),
+    new THREE.Vector3(0.0, 0.008, 0.126),
+    new THREE.Vector3(0.046, -0.016, 0.082)
+  );
+  const toeCapGeo = new THREE.TubeGeometry(toeCapCurve, 10, 0.012, 6, false);
+  toeCapGeo.scale(1.0, 0.62, 1.55);
+  const toeCapMesh = new THREE.Mesh(toeCapGeo, toeCapMat);
+  addInkOutline(toeCapMesh, 0.0024);
+  shoe.add(toeCapMesh);
 
   // D. Wide Padded Sneaker Tongue + Bold Crimson-Red Rectangular Tongue Label (`step_38.png`!)
   const tongueGroup = new THREE.Group();
-  tongueGroup.position.set(-side * 0.0015, 0.039, 0.028);
-  tongueGroup.rotation.x = -0.28;
+  tongueGroup.position.set(-side * 0.0015, 0.043, 0.026);
+  tongueGroup.rotation.x = -0.26;
   shoe.add(tongueGroup);
 
-  const tongueGeo = new THREE.BoxGeometry(0.064, 0.054, 0.018);
+  const tongueGeo = new THREE.BoxGeometry(0.066, 0.056, 0.020);
   const tongueMesh = new THREE.Mesh(tongueGeo, sneakerWhiteMat);
-  addInkOutline(tongueMesh, 0.0026);
+  addInkOutline(tongueMesh, 0.0028);
   tongueGroup.add(tongueMesh);
 
-  const badgeGeo = new THREE.BoxGeometry(0.044, 0.028, 0.008);
+  const badgeGeo = new THREE.BoxGeometry(0.046, 0.030, 0.010);
   const badgeMesh = new THREE.Mesh(badgeGeo, redBadgeMat);
-  badgeMesh.position.set(0, 0.006, 0.008);
-  addInkOutline(badgeMesh, 0.0020);
+  badgeMesh.position.set(0, 0.007, 0.008);
+  addInkOutline(badgeMesh, 0.0022);
   tongueGroup.add(badgeMesh);
 
   // E. Seafoam-Teal Heel-Counter Tab (`step_94_shot_2.png`!)
-  const heelTab = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.036, 0.016), sneakerTealMat);
-  heelTab.position.set(0, 0.006, -0.066);
-  addInkOutline(heelTab, 0.0022);
+  const heelTab = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.042, 0.018), sneakerTealMat);
+  heelTab.position.set(0, 0.008, -0.066);
+  addInkOutline(heelTab, 0.0024);
   shoe.add(heelTab);
 
   return shoe;
@@ -1713,51 +1749,64 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     headGroup.add(earGroup);
   });
 
-  // --- EXACT `messenger.abeto.co` SOLID DARK ALMOND EYES & THICK FLAT BROWS (`step_57_shot_2.png` & `step_40.png`!) ---
-  // ZERO white sclera, ZERO white glint dot — pure solid matte-black lash + half-moon pupil!
+  // --- EXACT `messenger.abeto.co` EXPRESSIVE DARK ALMOND EYES, UPPER CREASE & THICK BROWS (`step_239_shot_3.png` & `step_57_shot_2.png`!) ---
+  const eyelidCreaseMat = new THREE.MeshBasicMaterial({ color: 0x8d7982 });
   const buildExactMessengerEyeAndBrow = (side: -1 | 1): { eyelid: THREE.Mesh; brow: THREE.Mesh } => {
     const eyeRoot = new THREE.Group();
-    eyeRoot.position.set(side * 0.048, 0.005, 0.106);
+    eyeRoot.position.set(side * 0.048, 0.004, 0.1095);
     eyeRoot.rotation.y = side * 0.24;
     headGroup.add(eyeRoot);
 
-    // Solid matte-black (`#141318`) compact half-round / almond eye body tucked directly under lash bar!
-    const darkEyeGeo = new THREE.SphereGeometry(0.0125, 12, 10);
-    darkEyeGeo.scale(1.08, 0.86, 0.36);
+    // Bold matte-black (`#141318`) expressive half-oval iris/pupil tucked right under the winged lash bar!
+    const darkEyeGeo = new THREE.SphereGeometry(0.0142, 14, 10);
+    darkEyeGeo.scale(1.06, 0.92, 0.38);
     const darkEye = new THREE.Mesh(darkEyeGeo, sharedPureBlackEyeMat);
-    darkEye.position.set(0, -0.0015, 0.002);
+    darkEye.position.set(0, -0.0018, 0.0028);
     eyeRoot.add(darkEye);
 
-    // Crisp bold horizontal-winged upper ink lash bar (`step_57_shot_2.png` & `step_40.png`!)
+    // Crisp bold horizontal-winged upper ink lash bar (`step_239_shot_3.png` & `step_57_shot_2.png`!)
     const lashCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(-0.0185, 0.0035, 0.0015),
-      new THREE.Vector3(0.0, 0.0072, 0.0052),
-      new THREE.Vector3(0.0185, 0.0042, 0.0015)
+      new THREE.Vector3(-0.0205, 0.0038, 0.0018),
+      new THREE.Vector3(0.0, 0.0080, 0.0062),
+      new THREE.Vector3(0.0205, 0.0046, 0.0018)
     );
     const lashBar = new THREE.Mesh(
-      new THREE.TubeGeometry(lashCurve, 8, 0.0030, 5, false),
+      new THREE.TubeGeometry(lashCurve, 10, 0.0034, 6, false),
       sharedPureBlackEyeMat
     );
     eyeRoot.add(lashBar);
 
-    // Blinkable peach upper eyelid (`step_38.png` closed-eye blink!)
-    const eyelidGeo = new THREE.SphereGeometry(0.0165, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    eyelidGeo.scale(1.22, 0.78, 0.45);
+    // Signature `messenger.abeto.co` subtle mauve-grey upper-eyelid fold crease line (`step_239_shot_3.png`!)
+    const creaseCurve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(-0.0185, 0.0108, 0.0012),
+      new THREE.Vector3(0.0, 0.0145, 0.0052),
+      new THREE.Vector3(0.0185, 0.0112, 0.0012)
+    );
+    const creaseLine = new THREE.Mesh(
+      new THREE.TubeGeometry(creaseCurve, 8, 0.0017, 5, false),
+      eyelidCreaseMat
+    );
+    eyeRoot.add(creaseLine);
+
+    // Blinkable peach upper eyelid (`step_38.png` closed-eye blink — hidden when eyes are wide open!)
+    const eyelidGeo = new THREE.SphereGeometry(0.0175, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    eyelidGeo.scale(1.24, 0.82, 0.46);
     const eyelid = new THREE.Mesh(eyelidGeo, skinMat);
-    eyelid.rotation.x = -0.92;
+    eyelid.rotation.x = -1.25;
+    eyelid.visible = false;
     eyeRoot.add(eyelid);
 
-    // Thick, Flat, Low-Set Charcoal Eyebrow (`step_57_shot_2.png` & `step_40.png` — calm deadpan angle!)
+    // Thick, Expressive, Low-Set Charcoal Eyebrow (`step_239_shot_3.png` & `step_57_shot_2.png`!)
     const browCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(-side * 0.022, -0.0115, 0.0025),
-      new THREE.Vector3(0.0, -0.0085, 0.0068),
-      new THREE.Vector3(side * 0.024, -0.0095, -0.0025)
+      new THREE.Vector3(-side * 0.023, -0.0105, 0.0032),
+      new THREE.Vector3(0.0, -0.0072, 0.0078),
+      new THREE.Vector3(side * 0.026, -0.0088, -0.0020)
     );
-    const browGeo = new THREE.TubeGeometry(browCurve, 8, 0.0056, 6, false);
-    browGeo.scale(1.0, 0.78, 0.55);
+    const browGeo = new THREE.TubeGeometry(browCurve, 8, 0.0064, 6, false);
+    browGeo.scale(1.0, 0.80, 0.58);
     const brow = new THREE.Mesh(browGeo, sharedBrowInkMat);
-    // Keep `brow.position.y = 0.036` for 100% compatibility with `SkiffAndAngler.ts` line 862!
-    brow.position.set(side * 0.048, 0.036, 0.110);
+    // Keep `brow.position.y = 0.036` for 100% compatibility with `SkiffAndAngler.ts`!
+    brow.position.set(side * 0.048, 0.036, 0.1115);
     brow.rotation.y = side * 0.22;
     headGroup.add(brow);
 
@@ -1767,18 +1816,18 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   const leftEyeParts = buildExactMessengerEyeAndBrow(-1);
   const rightEyeParts = buildExactMessengerEyeAndBrow(1);
 
-  // --- Calm Short Horizontal Ink Mouth Stroke (`step_57_shot_2.png` & `step_40.png`!) ---
+  // --- Calm Crisp Horizontal Ink Mouth Stroke (`step_239_shot_3.png` & `step_57_shot_2.png`!) ---
   const mouthGroup = new THREE.Group();
-  mouthGroup.position.set(0, -0.048, 0.109);
+  mouthGroup.position.set(0, -0.047, 0.1115);
   headGroup.add(mouthGroup);
 
   const mouthCurve = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(-0.016, -0.0008, 0.0005),
-    new THREE.Vector3(0.0, 0.0004, 0.0035),
-    new THREE.Vector3(0.016, -0.0004, 0.0005)
+    new THREE.Vector3(-0.018, -0.0008, 0.0006),
+    new THREE.Vector3(0.0, 0.0005, 0.0040),
+    new THREE.Vector3(0.018, -0.0004, 0.0006)
   );
   const mouthLine = new THREE.Mesh(
-    new THREE.TubeGeometry(mouthCurve, 6, 0.0022, 5, false),
+    new THREE.TubeGeometry(mouthCurve, 8, 0.0025, 5, false),
     sharedPureBlackEyeMat
   );
   mouthGroup.add(mouthLine);
@@ -1807,18 +1856,18 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
 
   ([-1, 1] as const).forEach((side) => {
     const bunGroup = new THREE.Group();
-    // Positioned high-back behind the ear axis at ~42 deg outward/upward (`step_55.png` & `step_57_shot_3.png`!)
-    bunGroup.position.set(side * 0.098, 0.076, -0.052);
-    bunGroup.rotation.z = -side * 0.76;
-    bunGroup.rotation.x = -0.32;
+    // Positioned high-back behind the ear axis at ~44 deg outward/upward (`step_239_shot_3.png` & `step_70_shot_2.png`!)
+    bunGroup.position.set(side * 0.100, 0.074, -0.048);
+    bunGroup.rotation.z = -side * 0.78;
+    bunGroup.rotation.x = -0.34;
     headGroup.add(bunGroup);
 
-    // Flat faceted crimson-red hair tie band (`#b4323d`, `step_57_shot_2.png` & `step_55.png`)
-    const tieGeo = new THREE.CylinderGeometry(0.048, 0.046, 0.015, 9);
+    // Wide, prominent faceted crimson-red hair scrunchie band (`#b4323d`, `step_239_shot_3.png` & `step_57_shot_2.png`)
+    const tieGeo = new THREE.CylinderGeometry(0.054, 0.051, 0.022, 9);
     const hairTie = new THREE.Mesh(computeCrispFacetNormals(tieGeo), hairTieRedMat);
-    hairTie.position.set(0, 0.005, 0);
+    hairTie.position.set(0, 0.006, 0);
     const tieOutline = new THREE.Mesh(
-      buildWeldedOutlineGeometry(tieGeo, 0.0024, 1, 1, 1, false),
+      buildWeldedOutlineGeometry(tieGeo, 0.0028, 1, 1, 1, false),
       sharedInkOutlineMat
     );
     hairTie.add(tieOutline);
@@ -1826,9 +1875,9 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
 
     // Large faceted octagonal space bun (`step_55.png` & `step_57_shot_3.png`!)
     const bunBaseGeo = createFacetedSpaceBunGeo();
-    const bunOutlineGeo = buildWeldedOutlineGeometry(bunBaseGeo, 0.0034, 1, 1, 1, false);
+    const bunOutlineGeo = buildWeldedOutlineGeometry(bunBaseGeo, 0.0035, 1, 1, 1, false);
     const bunMesh = new THREE.Mesh(computeCrispFacetNormals(bunBaseGeo), hairMat);
-    bunMesh.position.set(0, 0.036, 0);
+    bunMesh.position.set(0, 0.042, 0);
     bunMesh.castShadow = true;
     bunMesh.add(new THREE.Mesh(bunOutlineGeo, sharedInkOutlineMat));
     bunGroup.add(bunMesh);
@@ -1927,14 +1976,15 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   chestGroup.add(strapMesh);
 
   const satchelGroup = new THREE.Group();
-  satchelGroup.position.set(0.166, -0.118, 0.022);
-  satchelGroup.rotation.z = 0.10;
-  satchelGroup.rotation.y = 0.08;
+  // Sits low & slightly forward on her front-left hip (`step_40.png` & `step_70_shot_2.png`) so the left arm hangs freely behind it!
+  satchelGroup.position.set(0.156, -0.145, 0.052);
+  satchelGroup.rotation.z = 0.08;
+  satchelGroup.rotation.y = 0.30;
   chestGroup.add(satchelGroup);
 
   const satchelBody = new THREE.Mesh(createCompactMessengerPouchGeo(), yellowBagMat);
   satchelBody.castShadow = true;
-  addInkOutline(satchelBody, 0.0032);
+  addInkOutline(satchelBody, 0.0034);
   satchelGroup.add(satchelBody);
 
   // ============================================================================
@@ -1961,15 +2011,15 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     const hipBone = new THREE.Bone();
     hip.add(hipBone);
 
-    // Flat rectangular outer-thigh cargo pocket + top flap with crisp ink outline (`step_70_shot_2.png` & `step_94_shot_2.png`!)
-    const pocketBody = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.082, 0.112), cargoShortsMat);
-    pocketBody.position.set(side * 0.082, -0.004, 0.145);
-    addInkOutline(pocketBody, 0.0026);
+    // Chunky gusseted outer-thigh cargo pocket + TRUE TOP FLAP (`z = 0.098` is UP toward hip when standing, `y` is front-to-back!)
+    const pocketBody = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.098, 0.114), cargoShortsMat);
+    pocketBody.position.set(side * 0.082, 0.002, 0.146);
+    addInkOutline(pocketBody, 0.0028);
     hip.add(pocketBody);
 
-    const pocketFlap = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.026, 0.118), cargoShortsMat);
-    pocketFlap.position.set(side * 0.085, 0.028, 0.145);
-    addInkOutline(pocketFlap, 0.0024);
+    const pocketFlap = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.104, 0.032), cargoShortsMat);
+    pocketFlap.position.set(side * 0.085, 0.002, 0.102);
+    addInkOutline(pocketFlap, 0.0026);
     hip.add(pocketFlap);
 
     const knee = new THREE.Group();

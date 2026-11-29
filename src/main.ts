@@ -349,16 +349,25 @@ function animate(): void {
     controller.mode === 'showcase' ? Math.sin(elapsed * 0.18) * 0.12 : 0;
   const totalYaw = currentOrbitYaw + showcaseAzimuth;
 
-  const horizDist = Math.cos(currentOrbitPitch) * effectiveDist;
-  const vertDist = Math.sin(currentOrbitPitch) * effectiveDist;
+  // When zoomed in close (< 0.68), smoothly glide into `messenger.abeto.co`'s ~22 deg street-level portrait framing!
+  const closePortraitBlend = THREE.MathUtils.clamp((0.68 - currentUserZoom) / 0.46, 0, 1);
+  const portraitLiftY = closePortraitBlend * (skiff.locomotionMode === 'boating' ? 0.50 : 0.60);
+  const effectivePitch = THREE.MathUtils.lerp(
+    currentOrbitPitch,
+    Math.min(currentOrbitPitch, 0.36),
+    closePortraitBlend * 0.85
+  );
+
+  const horizDist = Math.cos(effectivePitch) * effectiveDist;
+  const vertDist = Math.sin(effectivePitch) * effectiveDist;
 
   desiredCamPos.set(
     camLookTarget.x + Math.sin(totalYaw) * horizDist,
-    camLookTarget.y + vertDist,
+    camLookTarget.y + portraitLiftY * 0.55 + vertDist,
     camLookTarget.z + Math.cos(totalYaw) * horizDist
   );
   camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.2));
-  camera.lookAt(camLookTarget.x, camLookTarget.y - 0.15, camLookTarget.z - 0.6);
+  camera.lookAt(camLookTarget.x, camLookTarget.y - 0.15 + portraitLiftY, camLookTarget.z - 0.6 * (1 - closePortraitBlend * 0.88));
 
   // 1. Step GPU 2D Shallow-Water Wave PDE Simulation
   waveSim.step(renderer, dt);
