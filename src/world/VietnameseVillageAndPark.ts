@@ -214,6 +214,23 @@ export function buildVietnameseVillageAndPark(
 
   const sidewalkTex = createVietnameseSidewalkTexture();
   const terracottaTex = createTerracottaTileTexture();
+  const parkGrassTex = createRealisticGrassTexture();
+  parkGrassTex.repeat.set(16, 10);
+
+  // Lush textured grass lawn strictly on the dry South/SW/SE park & village terrace (never touches lake seabed!)
+  const lawnGeo = new THREE.PlaneGeometry(88, 36, 1, 1);
+  lawnGeo.rotateX(-Math.PI / 2);
+  const lawnMat = new THREE.MeshStandardMaterial({
+    map: parkGrassTex,
+    roughness: 0.92,
+    metalness: 0.02,
+    polygonOffset: true,
+    polygonOffsetFactor: -1
+  });
+  const lawnMesh = new THREE.Mesh(lawnGeo, lawnMat);
+  lawnMesh.position.set(6, 1.495, 45);
+  lawnMesh.receiveShadow = true;
+  group.add(lawnMesh);
 
   // Shared materials
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xd9d4c9, roughness: 0.85 });

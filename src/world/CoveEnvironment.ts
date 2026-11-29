@@ -24,8 +24,7 @@ import {
 import {
   VillageBoxCollider,
   VillageCircleCollider,
-  buildVietnameseVillageAndPark,
-  createRealisticGrassTexture
+  buildVietnameseVillageAndPark
 } from './VietnameseVillageAndPark';
 
 interface ObstacleCircle {
@@ -1053,11 +1052,9 @@ export class CoveEnvironment {
     geo.computeVertexNormals();
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 
-    const grassTex = createRealisticGrassTexture();
     const mat = new THREE.MeshStandardMaterial({
-      map: grassTex,
       vertexColors: true,
-      roughness: 0.92,
+      roughness: 0.9,
       metalness: 0.02
     });
     applyUnderwaterCaustics(mat, this.underwaterUniforms, 0.0, 0.0);
