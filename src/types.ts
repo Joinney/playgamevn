@@ -66,11 +66,61 @@ export interface SpeciesRecord {
   bestCm: number;
 }
 
+export interface WardrobeItemDef {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface WardrobeSelection {
+  hairIndex: number;
+  topIndex: number;
+  bottomIndex: number;
+  shoesIndex: number;
+}
+
+export const HAIR_CATALOG: WardrobeItemDef[] = [
+  { id: 'twin-buns', name: 'Twin Space Buns' },
+  { id: 'short-pixie', name: 'Tousled Short Pixie' },
+  { id: 'baseball-cap', name: 'Street Snapback Cap' },
+  { id: 'winter-beanie', name: 'Knit Beanie' },
+  { id: 'rounded-bob', name: 'Chic Jawline Bob' },
+  { id: 'dj-headphones', name: 'Studio Headphones' }
+];
+
+export const TOP_CATALOG: WardrobeItemDef[] = [
+  { id: 'diagonal-skate-tee', name: 'Cyan Diagonal Tee & Yellow Bag' },
+  { id: 'track-jacket-cream', name: 'Cream Track Jacket' },
+  { id: 'oversized-hoodie', name: 'Charcoal Street Hoodie' },
+  { id: 'sage-camp-shirt', name: 'Sage Adventure Shirt' },
+  { id: 'sunset-striped-tee', name: 'Sunset Striped Tee & Pouch' },
+  { id: 'brick-windbreaker', name: 'Brick Windbreaker' }
+];
+
+export const BOTTOM_CATALOG: WardrobeItemDef[] = [
+  { id: 'cargo-shorts-olive', name: 'Olive Pleated Cargo Shorts' },
+  { id: 'baggy-jeans-indigo', name: 'Indigo Baggy Denim' },
+  { id: 'charcoal-joggers', name: 'Sporty Charcoal Joggers' },
+  { id: 'brick-shorts', name: 'Brick Red Wide Shorts' },
+  { id: 'sandy-chinos', name: 'Sandy Beige Cuffed Chinos' },
+  { id: 'slate-culottes', name: 'Slate Blue Culotte Skirt' }
+];
+
+export const SHOES_CATALOG: WardrobeItemDef[] = [
+  { id: 'chunky-skate-teal', name: 'Chunky Skate Sneakers (Teal Sole)' },
+  { id: 'retro-red-hightops', name: 'Retro Red High-Tops' },
+  { id: 'stealth-black-lows', name: 'Stealth Black Low-Tops' },
+  { id: 'street-yellow-trainers', name: 'Yellow Street High-Tops' },
+  { id: 'tan-hiking-boots', name: 'Trail Outdoor Boots' },
+  { id: 'mint-clean-runners', name: 'Clean Mint White Runners' }
+];
+
 export interface SaveState {
   totalCaught: number;
   records: Record<string, SpeciesRecord>;
   equippedLure: LureId;
   equippedColorway: SkiffColorwayId;
+  wardrobe: WardrobeSelection;
   muted: boolean;
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WardrobeSelection } from '../types';
 
 export interface DetailedAnglerRig {
   /** Root seated on the wooden center thwart (`y = 0.44, z = -0.09`) */
@@ -38,6 +39,9 @@ export interface DetailedAnglerRig {
 
   upperArmLen: number;
   forearmLen: number;
+
+  /** Wardrobe costume/outfit customizer matching `messenger.abeto.co` */
+  setWardrobe: (selection: WardrobeSelection) => void;
 }
 
 const INK_COLOR = 0x1d1f24;
@@ -92,6 +96,8 @@ function createMessengerCelMaterial(
 
   const uCelLit = { value: new THREE.Color(litHex) };
   const uCelShadow = { value: new THREE.Color(shadowHex) };
+  mat.userData.uCelLit = uCelLit;
+  mat.userData.uCelShadow = uCelShadow;
 
   mat.customProgramCacheKey = () =>
     `messenger-abeto-exact-cel-v4-${map ? 'tex' : 'solid'}-${useCavityAttribute ? 'cav' : 'std'}`;
@@ -136,6 +142,14 @@ function createMessengerCelMaterial(
   };
 
   return mat;
+}
+
+function setCelColors(mat: THREE.Material, litHex: number, shadowHex: number): void {
+  const m = mat as THREE.MeshStandardMaterial;
+  if (m.userData?.uCelLit && m.userData?.uCelShadow) {
+    m.userData.uCelLit.value.setHex(litHex);
+    m.userData.uCelShadow.value.setHex(shadowHex);
+  }
 }
 
 /**
@@ -272,75 +286,185 @@ function computeCrispFacetNormals(geo: THREE.BufferGeometry): THREE.BufferGeomet
 // ============================================================================
 
 /**
- * Exact `messenger.abeto.co` Color-Block T-Shirt Texture (`512x512`):
- * Verified directly against `step_57_shot_2.png`, `step_40.png` (front) and `step_55.png` (back)!
- * - `u = 0.50` is Front Center (`+Z`)
- * - `u = 0.75` is Character's Left Side / Left Sleeve (`+X`, OFF-WHITE `#ebebe5`)
- * - `u = 0.25` is Character's Right Side / Right Sleeve (`-X`, CYAN-TEAL `#29a9d1`)
- * - `u = 0.00 / 1.00` is Back Center (`-Z`)
- * - `v = 1.0` (`canvas y = 0`) is Crew-Neck Collar (NO black collar line!); `v = 0.0` (`canvas y = H`) is Bottom Hem!
+ * Creates 1:1 `messenger.abeto.co` T-shirt / Top textures for each wardrobe selection:
+ * 0: Cyan diagonal block tee (default)
+ * 1: Cream track jacket with athletic teal arm stripes & red patch
+ * 2: Oversized charcoal streetwear hoodie with kangaroo pouch & strings
+ * 3: Sage adventure camping shirt with chest utility flap pockets
+ * 4: Sunset gold & off-white striped casual tee
+ * 5: Brick red color-block windbreaker
  */
-function createExactMessengerShirtTexture(): THREE.CanvasTexture {
+function createMessengerShirtTexture(topIndex: number): THREE.CanvasTexture {
   const W = 512;
   const H = 512;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const ctx = c.getContext('2d')!;
-
-  const cyan = '#29a9d1';
-  const offWhite = '#ebebe4';
   const ink = '#1d1f24';
 
-  // 1. Base fill: Iconic `messenger.abeto.co` Cyan-Teal (`#29a9d1`) covering right sleeve, right torso & lower front/back!
-  ctx.fillStyle = cyan;
-  ctx.fillRect(0, 0, W, H);
+  if (topIndex === 0) {
+    const cyan = '#29a9d1';
+    const offWhite = '#ebebe4';
+    ctx.fillStyle = cyan;
+    ctx.fillRect(0, 0, W, H);
 
-  // 2. Off-White (`#ebebe4`) Upper-Left Diagonal Block (`step_40.png` front & `step_55.png` back!):
-  // - Front (`u = 0.50 -> 0.75`): starts right at center-front neckline (`u = 0.505, y = 0`),
-  //   angles cleanly down-right to the left side under the armpit/ribcage (`u = 0.73, y = 0.62*H`),
-  // - Wraps under the left sleeve (`u = 0.73..0.80, y = 0.62*H`),
-  // - Back (`u = 0.80 -> 1.00`, `step_55.png`!): angles steeply up across the left shoulder blade
-  //   to center-back neckline (`u = 1.00, y = 0`), leaving the entire lower & right back CYAN!
-  ctx.fillStyle = offWhite;
-  ctx.beginPath();
-  ctx.moveTo(W * 0.505, 0);
-  ctx.lineTo(W, 0);
-  ctx.lineTo(W * 0.85, H * 0.56);
-  ctx.lineTo(W * 0.66, H * 0.58);
-  ctx.closePath();
-  ctx.fill();
+    ctx.fillStyle = offWhite;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.505, 0);
+    ctx.lineTo(W, 0);
+    ctx.lineTo(W * 0.85, H * 0.56);
+    ctx.lineTo(W * 0.66, H * 0.58);
+    ctx.closePath();
+    ctx.fill();
 
-  // 3. Bold Off-White Upward Triangle rising from the bottom front hem (`step_57_shot_2.png` & `step_40.png`!)
-  // Centered slightly toward the right/center front (`u = 0.495`)
-  ctx.fillStyle = offWhite;
-  ctx.beginPath();
-  ctx.moveTo(W * 0.492, H * 0.72);
-  ctx.lineTo(W * 0.582, H + 4);
-  ctx.lineTo(W * 0.402, H + 4);
-  ctx.closePath();
-  ctx.fill();
+    ctx.fillStyle = offWhite;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.492, H * 0.72);
+    ctx.lineTo(W * 0.582, H + 4);
+    ctx.lineTo(W * 0.402, H + 4);
+    ctx.closePath();
+    ctx.fill();
 
-  // 4. Signature Small Off-White Diamond peeking out right below the yellow chest strap (`step_57_shot_2.png` & `step_40.png`!)
-  const dCx = W * 0.492;
-  const dCy = H * 0.555;
-  ctx.beginPath();
-  ctx.moveTo(dCx, dCy - H * 0.044);
-  ctx.lineTo(dCx + W * 0.024, dCy);
-  ctx.lineTo(dCx, dCy + H * 0.044);
-  ctx.lineTo(dCx - W * 0.024, dCy);
-  ctx.closePath();
-  ctx.fill();
+    const dCx = W * 0.492;
+    const dCy = H * 0.555;
+    ctx.beginPath();
+    ctx.moveTo(dCx, dCy - H * 0.044);
+    ctx.lineTo(dCx + W * 0.024, dCy);
+    ctx.lineTo(dCx, dCy + H * 0.044);
+    ctx.lineTo(dCx - W * 0.024, dCy);
+    ctx.closePath();
+    ctx.fill();
+  } else if (topIndex === 1) {
+    ctx.fillStyle = '#eae7de';
+    ctx.fillRect(0, 0, W, H);
 
-  // 5. Subtle short armpit-crease ink ticks right at the sleeve fold (`step_57_shot_2.png` & `step_40.png`)
+    ctx.fillStyle = '#2ba898';
+    ctx.fillRect(0, 0, W, 14);
+    ctx.fillRect(0, H - 18, W, 18);
+
+    ctx.fillRect(W * 0.22, 0, W * 0.05, H);
+    ctx.fillRect(W * 0.73, 0, W * 0.05, H);
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.50, 0);
+    ctx.lineTo(W * 0.50, H);
+    ctx.stroke();
+
+    ctx.fillStyle = '#d43838';
+    ctx.fillRect(W * 0.59, H * 0.28, W * 0.065, H * 0.055);
+  } else if (topIndex === 2) {
+    ctx.fillStyle = '#32353e';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = '#2b2d35';
+    ctx.beginPath();
+    ctx.moveTo(W * 0.40, H * 0.88);
+    ctx.lineTo(W * 0.42, H * 0.60);
+    ctx.lineTo(W * 0.58, H * 0.60);
+    ctx.lineTo(W * 0.60, H * 0.88);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#1a1b1f';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.40, H * 0.86);
+    ctx.lineTo(W * 0.42, H * 0.62);
+    ctx.moveTo(W * 0.60, H * 0.86);
+    ctx.lineTo(W * 0.58, H * 0.62);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ebebe4';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.47, 8);
+    ctx.lineTo(W * 0.47, H * 0.28);
+    ctx.moveTo(W * 0.53, 8);
+    ctx.lineTo(W * 0.53, H * 0.28);
+    ctx.stroke();
+  } else if (topIndex === 3) {
+    ctx.fillStyle = '#4e7052';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = '#3e5b42';
+    ctx.beginPath();
+    ctx.moveTo(W * 0.50, 0);
+    ctx.lineTo(W * 0.42, H * 0.18);
+    ctx.lineTo(W * 0.50, H * 0.22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(W * 0.50, 0);
+    ctx.lineTo(W * 0.58, H * 0.18);
+    ctx.lineTo(W * 0.50, H * 0.22);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#446247';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.fillRect(W * 0.38, H * 0.30, W * 0.09, H * 0.11);
+    ctx.strokeRect(W * 0.38, H * 0.30, W * 0.09, H * 0.11);
+    ctx.fillRect(W * 0.53, H * 0.30, W * 0.09, H * 0.11);
+    ctx.strokeRect(W * 0.53, H * 0.30, W * 0.09, H * 0.11);
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.50, H * 0.22);
+    ctx.lineTo(W * 0.50, H);
+    ctx.stroke();
+    ctx.fillStyle = '#8f6838';
+    [0.28, 0.46, 0.64, 0.82].forEach((py) => {
+      ctx.beginPath();
+      ctx.arc(W * 0.50, H * py, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (topIndex === 4) {
+    ctx.fillStyle = '#f3b236';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = '#f4f5ee';
+    [0.18, 0.36, 0.54, 0.72].forEach((py) => {
+      ctx.fillRect(0, H * py, W, H * 0.08);
+    });
+  } else {
+    ctx.fillStyle = '#b43939';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = '#ebebe4';
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.24);
+    ctx.lineTo(W * 0.50, H * 0.38);
+    ctx.lineTo(W, H * 0.24);
+    ctx.lineTo(W, H * 0.36);
+    ctx.lineTo(W * 0.50, H * 0.50);
+    ctx.lineTo(0, H * 0.36);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.50, 0);
+    ctx.lineTo(W * 0.50, H);
+    ctx.stroke();
+  }
+
   ctx.strokeStyle = ink;
   ctx.lineWidth = 3.2;
   ctx.lineCap = 'round';
   [
-    [0.305, 0.36, 0.322, 0.43], // Right armpit crease tick
-    [0.695, 0.36, 0.678, 0.43], // Left armpit crease tick
-    [0.175, 0.36, 0.160, 0.44], // Right back armpit tick
-    [0.825, 0.36, 0.840, 0.44]  // Left back armpit tick
+    [0.305, 0.36, 0.322, 0.43],
+    [0.695, 0.36, 0.678, 0.43],
+    [0.175, 0.36, 0.160, 0.44],
+    [0.825, 0.36, 0.840, 0.44]
   ].forEach(([x0, y0, x1, y1]) => {
     ctx.beginPath();
     ctx.moveTo(W * x0, H * y0);
@@ -348,7 +472,6 @@ function createExactMessengerShirtTexture(): THREE.CanvasTexture {
     ctx.stroke();
   });
 
-  // Crisp crew-neck collar ink rim (`step_239_shot_3.png`) & bottom hem ink border (`step_40.png`)
   ctx.fillStyle = ink;
   ctx.fillRect(0, 0, W, 4);
   ctx.fillRect(0, H - 7, W, 7);
@@ -360,51 +483,145 @@ function createExactMessengerShirtTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createExactMessengerShirtTexture(): THREE.CanvasTexture {
+  return createMessengerShirtTexture(0);
+}
+
 /**
- * Exact `messenger.abeto.co` Olive-Khaki Cargo Shorts Texture (`512x512`):
- * Features the crisp ink center seam + two angled front pleat/crotch ink lines seen in `step_40.png` & `step_55.png`!
+ * Creates 1:1 `messenger.abeto.co` Bottoms textures:
+ * 0: Olive-Khaki Pleated Cargo Shorts (default)
+ * 1: Indigo Baggy Denim Jeans
+ * 2: Sporty Charcoal Joggers with white athletic stripes
+ * 3: Brick Red Wide Summer Shorts
+ * 4: Sandy Beige Cuffed Chinos
+ * 5: Slate Blue Culotte Skirt
  */
-function createExactCargoShortsTexture(): THREE.CanvasTexture {
+function createMessengerBottomTexture(bottomIndex: number): THREE.CanvasTexture {
   const S = 512;
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
   const ctx = c.getContext('2d')!;
-
-  // Authentic `messenger.abeto.co` warm olive-sage matte tone (`step_40.png` & `step_70_shot_2.png`)
-  ctx.fillStyle = '#8f967c';
-  ctx.fillRect(0, 0, S, S);
-
   const ink = '#1d1f24';
+
   ctx.strokeStyle = ink;
   ctx.lineWidth = 3.8;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Top waist/pelvis zone (`canvas y = 0 .. 0.40*S` when `uv.y = 1.0 .. 0.60`):
-  // Crisp J-shaped front fly seam + subtle front waist pleat ticks (`step_40.png` & `step_38.png`!)
-  ctx.beginPath();
-  ctx.moveTo(S * 0.50, S * 0.04);
-  ctx.lineTo(S * 0.50, S * 0.34);
-  ctx.quadraticCurveTo(S * 0.525, S * 0.36, S * 0.538, S * 0.32);
-  // Subtle left & right front waist pleat ticks (stay strictly in waist band so legs stay clean!)
-  ctx.moveTo(S * 0.41, S * 0.05);
-  ctx.lineTo(S * 0.425, S * 0.24);
-  ctx.moveTo(S * 0.59, S * 0.05);
-  ctx.lineTo(S * 0.575, S * 0.24);
-  // Center back rise seam (`step_55.png`)
-  ctx.moveTo(S * 0.002, S * 0.05);
-  ctx.lineTo(S * 0.002, S * 0.35);
-  ctx.stroke();
+  if (bottomIndex === 0) {
+    ctx.fillStyle = '#8f967c';
+    ctx.fillRect(0, 0, S, S);
 
-  // Single subtle lower-leg inner drape tick near the front-inner hem (`canvas y = 0.62*S .. 0.90*S`)
-  ctx.lineWidth = 3.0;
-  ctx.beginPath();
-  ctx.moveTo(S * 0.46, S * 0.68);
-  ctx.lineTo(S * 0.47, S * 0.91);
-  ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(S * 0.50, S * 0.04);
+    ctx.lineTo(S * 0.50, S * 0.34);
+    ctx.quadraticCurveTo(S * 0.525, S * 0.36, S * 0.538, S * 0.32);
+    ctx.moveTo(S * 0.41, S * 0.05);
+    ctx.lineTo(S * 0.425, S * 0.24);
+    ctx.moveTo(S * 0.59, S * 0.05);
+    ctx.lineTo(S * 0.575, S * 0.24);
+    ctx.moveTo(S * 0.002, S * 0.05);
+    ctx.lineTo(S * 0.002, S * 0.35);
+    ctx.stroke();
 
-  // Crisp bottom leg cuff ink trim (`canvas y = S - 7 .. S`, mapped only to leg bottom `uv.y = 0`!)
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.46, S * 0.68);
+    ctx.lineTo(S * 0.47, S * 0.91);
+    ctx.stroke();
+  } else if (bottomIndex === 1) {
+    ctx.fillStyle = '#2b3f62';
+    ctx.fillRect(0, 0, S, S);
+
+    ctx.strokeStyle = '#d2a054';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.50, S * 0.04);
+    ctx.lineTo(S * 0.50, S * 0.36);
+    ctx.quadraticCurveTo(S * 0.53, S * 0.38, S * 0.54, S * 0.34);
+    ctx.moveTo(S * 0.36, S * 0.04);
+    ctx.quadraticCurveTo(S * 0.40, S * 0.16, S * 0.45, S * 0.04);
+    ctx.moveTo(S * 0.64, S * 0.04);
+    ctx.quadraticCurveTo(S * 0.60, S * 0.16, S * 0.55, S * 0.04);
+    ctx.stroke();
+
+    ctx.fillStyle = '#b87333';
+    [[0.36, 0.05], [0.45, 0.05], [0.55, 0.05], [0.64, 0.05]].forEach(([rx, ry]) => {
+      ctx.beginPath();
+      ctx.arc(S * rx, S * ry, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (bottomIndex === 2) {
+    ctx.fillStyle = '#25272e';
+    ctx.fillRect(0, 0, S, S);
+
+    ctx.fillStyle = '#f0f0ec';
+    ctx.fillRect(S * 0.24, 0, S * 0.022, S);
+    ctx.fillRect(S * 0.27, 0, S * 0.022, S);
+    ctx.fillRect(S * 0.71, 0, S * 0.022, S);
+    ctx.fillRect(S * 0.74, 0, S * 0.022, S);
+
+    ctx.strokeStyle = '#f0f0ec';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(S * 0.50, S * 0.06, 5, 0, Math.PI * 2);
+    ctx.moveTo(S * 0.50, S * 0.06);
+    ctx.lineTo(S * 0.48, S * 0.14);
+    ctx.moveTo(S * 0.50, S * 0.06);
+    ctx.lineTo(S * 0.52, S * 0.14);
+    ctx.stroke();
+  } else if (bottomIndex === 3) {
+    ctx.fillStyle = '#a83c3c';
+    ctx.fillRect(0, 0, S, S);
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.50, S * 0.04);
+    ctx.lineTo(S * 0.50, S * 0.34);
+    ctx.quadraticCurveTo(S * 0.53, S * 0.36, S * 0.54, S * 0.32);
+    ctx.moveTo(S * 0.42, S * 0.05);
+    ctx.lineTo(S * 0.43, S * 0.22);
+    ctx.moveTo(S * 0.58, S * 0.05);
+    ctx.lineTo(S * 0.57, S * 0.22);
+    ctx.stroke();
+  } else if (bottomIndex === 4) {
+    ctx.fillStyle = '#c4b18c';
+    ctx.fillRect(0, 0, S, S);
+
+    ctx.strokeStyle = '#8c7858';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.44, S * 0.06);
+    ctx.lineTo(S * 0.44, S * 0.90);
+    ctx.moveTo(S * 0.56, S * 0.06);
+    ctx.lineTo(S * 0.56, S * 0.90);
+    ctx.stroke();
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(0, S * 0.88);
+    ctx.lineTo(S, S * 0.88);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#354a5c';
+    ctx.fillRect(0, 0, S, S);
+
+    ctx.strokeStyle = '#223240';
+    ctx.lineWidth = 3.6;
+    [0.36, 0.42, 0.48, 0.52, 0.58, 0.64].forEach((px) => {
+      ctx.beginPath();
+      ctx.moveTo(S * px, S * 0.18);
+      ctx.lineTo(S * px, S * 0.92);
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = '#2b3c4c';
+    ctx.fillRect(0, 0, S, S * 0.14);
+  }
+
   ctx.fillStyle = ink;
   ctx.fillRect(0, S - 7, S, 7);
 
@@ -413,6 +630,122 @@ function createExactCargoShortsTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 4;
   return tex;
+}
+
+function createExactCargoShortsTexture(): THREE.CanvasTexture {
+  return createMessengerBottomTexture(0);
+}
+
+function createBaseballCapGroup(sharedInkOutlineMat: THREE.Material): THREE.Group {
+  const capGroup = new THREE.Group();
+  capGroup.position.set(0, 0.026, 0.012);
+
+  const capMat = createMessengerCelMaterial(0x283344, 0x1b2330);
+  const capBadgeMat = createMessengerCelMaterial(0xb4323d, 0x82222b);
+
+  const domeGeo = new THREE.SphereGeometry(0.118, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.48);
+  domeGeo.scale(1.02, 0.92, 1.04);
+  const domeMesh = new THREE.Mesh(domeGeo, capMat);
+  domeMesh.rotation.x = -0.06;
+  domeMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(domeGeo, 0.0032, 1, 1, 1, false), sharedInkOutlineMat));
+  capGroup.add(domeMesh);
+
+  const visorGeo = new THREE.BoxGeometry(0.142, 0.012, 0.088);
+  visorGeo.translate(0, 0, 0.044);
+  const visorMesh = new THREE.Mesh(visorGeo, capMat);
+  visorMesh.position.set(0, 0.040, 0.106);
+  visorMesh.rotation.x = 0.22;
+  visorMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(visorGeo, 0.0028, 1, 1, 1, false), sharedInkOutlineMat));
+  capGroup.add(visorMesh);
+
+  const buttonGeo = new THREE.SphereGeometry(0.014, 8, 6);
+  const buttonMesh = new THREE.Mesh(buttonGeo, capBadgeMat);
+  buttonMesh.position.set(0, 0.134, -0.008);
+  capGroup.add(buttonMesh);
+
+  return capGroup;
+}
+
+function createBeanieGroup(sharedInkOutlineMat: THREE.Material): THREE.Group {
+  const beanieGroup = new THREE.Group();
+  beanieGroup.position.set(0, 0.028, -0.010);
+
+  const beanieMat = createMessengerCelMaterial(0xc84634, 0x8c2c20);
+
+  const cuffGeo = new THREE.CylinderGeometry(0.120, 0.122, 0.054, 18);
+  const cuffMesh = new THREE.Mesh(cuffGeo, beanieMat);
+  cuffMesh.position.set(0, 0.058, 0);
+  cuffMesh.rotation.x = -0.14;
+  cuffMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(cuffGeo, 0.0034, 1, 1, 1, false), sharedInkOutlineMat));
+  beanieGroup.add(cuffMesh);
+
+  const domeGeo = new THREE.SphereGeometry(0.118, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
+  domeGeo.scale(1.02, 1.05, 1.08);
+  const domeMesh = new THREE.Mesh(domeGeo, beanieMat);
+  domeMesh.position.set(0, 0.082, -0.018);
+  domeMesh.rotation.x = -0.25;
+  domeMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(domeGeo, 0.0034, 1, 1, 1, false), sharedInkOutlineMat));
+  beanieGroup.add(domeMesh);
+
+  return beanieGroup;
+}
+
+function createBobHairAccentsGroup(hairMat: THREE.Material, sharedInkOutlineMat: THREE.Material): THREE.Group {
+  const bobGroup = new THREE.Group();
+  bobGroup.position.set(0, 0, 0);
+
+  ([-1, 1] as const).forEach((side) => {
+    const strandGeo = new THREE.BoxGeometry(0.032, 0.124, 0.068);
+    const strandMesh = new THREE.Mesh(strandGeo, hairMat);
+    strandMesh.position.set(side * 0.106, -0.042, 0.020);
+    strandMesh.rotation.z = -side * 0.12;
+    strandMesh.rotation.y = side * 0.22;
+    strandMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(strandGeo, 0.0028, 1, 1, 1, false), sharedInkOutlineMat));
+    bobGroup.add(strandMesh);
+  });
+
+  return bobGroup;
+}
+
+function createHeadphonesGroup(sharedInkOutlineMat: THREE.Material): THREE.Group {
+  const hpGroup = new THREE.Group();
+  hpGroup.position.set(0, 0.012, -0.006);
+
+  const whiteBandMat = createMessengerCelMaterial(0xf0f0ec, 0xb8b8b0);
+  const tealCupMat = createMessengerCelMaterial(0x2ea898, 0x1f7368);
+  const darkCushionMat = new THREE.MeshBasicMaterial({ color: 0x1c1c1f });
+
+  const bandCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(-0.124, -0.006, 0),
+    new THREE.Vector3(0, 0.158, 0),
+    new THREE.Vector3(0.124, -0.006, 0)
+  );
+  const bandGeo = new THREE.TubeGeometry(bandCurve, 16, 0.009, 8, false);
+  const bandMesh = new THREE.Mesh(bandGeo, whiteBandMat);
+  bandMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(bandGeo, 0.0024, 1, 1, 1, false), sharedInkOutlineMat));
+  hpGroup.add(bandMesh);
+
+  ([-1, 1] as const).forEach((side) => {
+    const cupGroup = new THREE.Group();
+    cupGroup.position.set(side * 0.126, -0.012, 0.002);
+    cupGroup.rotation.y = -side * 0.18;
+
+    const cupGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.022, 16);
+    cupGeo.rotateZ(Math.PI * 0.5);
+    const cupMesh = new THREE.Mesh(cupGeo, tealCupMat);
+    cupMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(cupGeo, 0.0026, 1, 1, 1, false), sharedInkOutlineMat));
+    cupGroup.add(cupMesh);
+
+    const padGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.012, 16);
+    padGeo.rotateZ(Math.PI * 0.5);
+    const padMesh = new THREE.Mesh(padGeo, darkCushionMat);
+    padMesh.position.set(-side * 0.012, 0, 0);
+    cupGroup.add(padMesh);
+
+    hpGroup.add(cupGroup);
+  });
+
+  return hpGroup;
 }
 
 // ============================================================================
@@ -1991,13 +2324,17 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   hairMassMesh.add(hairOutlineMesh);
   headGroup.add(hairMassMesh);
 
+  // --- Modular Hair / Headwear Accessories matching `messenger.abeto.co` ---
+  const twinBunsGroup = new THREE.Group();
+  headGroup.add(twinBunsGroup);
+
   ([-1, 1] as const).forEach((side) => {
     const bunGroup = new THREE.Group();
     // Positioned high-back behind the ear axis at ~44 deg outward/upward (`step_239_shot_3.png` & `step_70_shot_2.png`!)
     bunGroup.position.set(side * 0.100, 0.074, -0.048);
     bunGroup.rotation.z = -side * 0.78;
     bunGroup.rotation.x = -0.34;
-    headGroup.add(bunGroup);
+    twinBunsGroup.add(bunGroup);
 
     // Wide, prominent faceted crimson-red hair scrunchie band (`#b4323d`, `step_239_shot_3.png` & `step_57_shot_2.png`)
     const tieGeo = new THREE.CylinderGeometry(0.054, 0.051, 0.022, 9);
@@ -2019,6 +2356,22 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     bunMesh.add(new THREE.Mesh(bunOutlineGeo, sharedInkOutlineMat));
     bunGroup.add(bunMesh);
   });
+
+  const baseballCapGroup = createBaseballCapGroup(sharedInkOutlineMat);
+  baseballCapGroup.visible = false;
+  headGroup.add(baseballCapGroup);
+
+  const beanieGroup = createBeanieGroup(sharedInkOutlineMat);
+  beanieGroup.visible = false;
+  headGroup.add(beanieGroup);
+
+  const bobGroup = createBobHairAccentsGroup(hairMat, sharedInkOutlineMat);
+  bobGroup.visible = false;
+  headGroup.add(bobGroup);
+
+  const headphonesGroup = createHeadphonesGroup(sharedInkOutlineMat);
+  headphonesGroup.visible = false;
+  headGroup.add(headphonesGroup);
 
   // ============================================================================
   // 3. ARMS IN NATURAL RELAXED BIND POSE + ONE-PIECE UNIFIED T-SHIRT & SLEEVES!
@@ -2133,6 +2486,8 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   const thighLen = 0.252;
   const shinLen = 0.258;
 
+  const pocketMeshes: THREE.Mesh[] = [];
+
   const createLegChain = (
     side: -1 | 1
   ): {
@@ -2153,11 +2508,13 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     pocketBody.position.set(side * 0.082, 0.002, 0.146);
     addInkOutline(pocketBody, 0.0028);
     hip.add(pocketBody);
+    pocketMeshes.push(pocketBody);
 
     const pocketFlap = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.104, 0.032), cargoShortsMat);
     pocketFlap.position.set(side * 0.085, 0.002, 0.102);
     addInkOutline(pocketFlap, 0.0026);
     hip.add(pocketFlap);
+    pocketMeshes.push(pocketFlap);
 
     const knee = new THREE.Group();
     knee.position.set(0, 0, thighLen);
@@ -2220,6 +2577,88 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   leftLeg.knee.rotation.set(1.24, 0, 0);
   rightLeg.knee.rotation.set(1.24, 0, 0);
 
+  // Pre-generate textures for 6 tops and 6 bottoms for instant switching
+  const shirtTextures: THREE.CanvasTexture[] = [
+    createMessengerShirtTexture(0),
+    createMessengerShirtTexture(1),
+    createMessengerShirtTexture(2),
+    createMessengerShirtTexture(3),
+    createMessengerShirtTexture(4),
+    createMessengerShirtTexture(5)
+  ];
+
+  const bottomTextures: THREE.CanvasTexture[] = [
+    createMessengerBottomTexture(0),
+    createMessengerBottomTexture(1),
+    createMessengerBottomTexture(2),
+    createMessengerBottomTexture(3),
+    createMessengerBottomTexture(4),
+    createMessengerBottomTexture(5)
+  ];
+
+  const SHOE_PALETTES = [
+    // 0: Chunky Skate (White upper, teal sole, red badge, white socks)
+    { upper: 0xe9ebe4, upperShadow: 0xb6bcb6, sole: 0x33b89a, soleShadow: 0x24846e, badge: 0xb4323d, badgeShadow: 0x82222b, sock: 0xebebe4, sockShadow: 0xb7bcb7 },
+    // 1: Retro Red High-Tops (Crimson upper, white sole, red badge, white socks)
+    { upper: 0xd43838, upperShadow: 0x982424, sole: 0xf0f0ec, soleShadow: 0xb8bcb8, badge: 0xd43838, badgeShadow: 0x982424, sock: 0xebebe4, sockShadow: 0xb7bcb7 },
+    // 2: Stealth Black Low-Tops (Black upper, white sole, black badge, white socks)
+    { upper: 0x202126, upperShadow: 0x141518, sole: 0xeef0eb, soleShadow: 0xb4b8b4, badge: 0x202126, badgeShadow: 0x141518, sock: 0xebebe4, sockShadow: 0xb7bcb7 },
+    // 3: Yellow Street High-Tops (Yellow upper, black sole, black badge, black socks)
+    { upper: 0xe8b236, upperShadow: 0xba8022, sole: 0x202124, soleShadow: 0x141517, badge: 0x202124, badgeShadow: 0x141517, sock: 0x222226, sockShadow: 0x161619 },
+    // 4: Trail Hiking Boots (Tan brown upper, dark lug sole, brown badge, charcoal socks)
+    { upper: 0x6e4c30, upperShadow: 0x4e331e, sole: 0x251c14, soleShadow: 0x17110c, badge: 0x5a3d24, badgeShadow: 0x3d2918, sock: 0x585a60, sockShadow: 0x3e4045 },
+    // 5: Clean Mint White Runners (White upper, mint sole, mint badge, white socks)
+    { upper: 0xffffff, upperShadow: 0xccd2cc, sole: 0x42d4b8, soleShadow: 0x289882, badge: 0x42d4b8, badgeShadow: 0x289882, sock: 0xebebe4, sockShadow: 0xb7bcb7 }
+  ];
+
+  const BAG_PALETTES = [
+    { visible: true, lit: 0xe8b236, shadow: 0xba8022 },
+    { visible: false, lit: 0xe8b236, shadow: 0xba8022 },
+    { visible: false, lit: 0xe8b236, shadow: 0xba8022 },
+    { visible: true, lit: 0x483f33, shadow: 0x302a22 },
+    { visible: true, lit: 0x6e4726, shadow: 0x4c2f16 },
+    { visible: true, lit: 0xeaeae4, shadow: 0xb4b8b4 }
+  ];
+
+  const setWardrobe = (selection: WardrobeSelection): void => {
+    const hair = ((selection.hairIndex % 6) + 6) % 6;
+    const top = ((selection.topIndex % 6) + 6) % 6;
+    const bottom = ((selection.bottomIndex % 6) + 6) % 6;
+    const shoes = ((selection.shoesIndex % 6) + 6) % 6;
+
+    // 1. Hair & Headwear
+    twinBunsGroup.visible = hair === 0;
+    baseballCapGroup.visible = hair === 2;
+    beanieGroup.visible = hair === 3;
+    bobGroup.visible = hair === 4;
+    headphonesGroup.visible = hair === 5;
+
+    // 2. Tops & Bag
+    shirtGraphicMat.map = shirtTextures[top];
+    shirtGraphicMat.needsUpdate = true;
+    const bagDef = BAG_PALETTES[top] || BAG_PALETTES[0];
+    strapMesh.visible = bagDef.visible;
+    satchelGroup.visible = bagDef.visible;
+    if (bagDef.visible) {
+      setCelColors(yellowBagMat, bagDef.lit, bagDef.shadow);
+    }
+
+    // 3. Bottoms & Side Pockets
+    cargoShortsMat.map = bottomTextures[bottom];
+    cargoShortsMat.needsUpdate = true;
+    const showPockets = bottom === 0 || bottom === 3;
+    pocketMeshes.forEach((p) => {
+      p.visible = showPockets;
+    });
+
+    // 4. Footwear & Socks
+    const shoeDef = SHOE_PALETTES[shoes] || SHOE_PALETTES[0];
+    setCelColors(sneakerWhiteMat, shoeDef.upper, shoeDef.upperShadow);
+    setCelColors(sneakerTealMat, shoeDef.sole, shoeDef.soleShadow);
+    setCelColors(hairTieRedMat, shoeDef.badge, shoeDef.badgeShadow);
+    setCelColors(sockWhiteMat, shoeDef.sock, shoeDef.sockShadow);
+  };
+
   return {
     root,
     pelvisGroup,
@@ -2247,6 +2686,7 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     rightAnkle: rightLeg.ankle,
     satchelGroup,
     upperArmLen,
-    forearmLen
+    forearmLen,
+    setWardrobe
   };
 }

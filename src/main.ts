@@ -62,6 +62,14 @@ window.addEventListener('keydown', (e) => {
     ui.toggleJournal();
     return;
   }
+  if (e.code === 'KeyC' || e.code === 'KeyO') {
+    ui.toggleWardrobe();
+    return;
+  }
+  if (e.code === 'Escape' && ui.isWardrobeOpen()) {
+    ui.toggleWardrobe(false);
+    return;
+  }
   if (e.code === 'Escape' && ui.isJournalOpen()) {
     ui.toggleJournal(false);
     return;

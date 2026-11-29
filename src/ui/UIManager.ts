@@ -1,14 +1,19 @@
 import {
+  BOTTOM_CATALOG,
+  HAIR_CATALOG,
   LURE_CATALOG,
   RARITY_META,
+  SHOES_CATALOG,
   SKIFF_COLORWAYS,
-  SPECIES_CATALOG
+  SPECIES_CATALOG,
+  TOP_CATALOG
 } from '../data/catalog';
 import { FishingController } from '../game/FishingController';
 import { CatchResult, LureId, SkiffColorwayId, TimeOfDay } from '../types';
 
 const ICONS = {
   book: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M12 6v11"/></svg>`,
+  tshirt: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>`,
   sun: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
   horizon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="9" x2="12" y2="2"/><line x1="4.22" y1="10.22" x2="5.64" y2="11.64"/><line x1="1" y1="18" x2="3" y2="18"/><line x1="21" y1="18" x2="23" y2="18"/><line x1="18.36" y1="11.64" x2="19.78" y2="10.22"/></svg>`,
   moon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
@@ -36,6 +41,7 @@ const TOD_NAMES: Record<TimeOfDay, string> = {
 export class UIManager {
   private root: HTMLElement;
   private journalOpen = false;
+  private wardrobeOpen = false;
   private activeTab: 'guide' | 'bench' = 'guide';
 
   private dockEl!: HTMLElement;
@@ -45,8 +51,10 @@ export class UIManager {
   private envToastEl!: HTMLElement;
   private catchCardEl!: HTMLElement;
   private journalBackdropEl!: HTMLElement;
+  private wardrobeOverlayEl!: HTMLElement;
 
   private btnJournalEl!: HTMLButtonElement;
+  private btnWardrobeEl!: HTMLButtonElement;
   private speciesPillEl!: HTMLElement;
   private btnTodEl!: HTMLButtonElement;
   private btnWeatherEl!: HTMLButtonElement;
@@ -70,10 +78,24 @@ export class UIManager {
     return this.journalOpen;
   }
 
+  public isWardrobeOpen(): boolean {
+    return this.wardrobeOpen;
+  }
+
+  public toggleWardrobe(force?: boolean): void {
+    this.wardrobeOpen = force !== undefined ? force : !this.wardrobeOpen;
+    this.wardrobeOverlayEl.classList.toggle('open', this.wardrobeOpen);
+    if (this.wardrobeOpen) {
+      if (this.journalOpen) this.toggleJournal(false);
+      this.renderWardrobe();
+    }
+  }
+
   public toggleJournal(force?: boolean): void {
     this.journalOpen = force !== undefined ? force : !this.journalOpen;
     this.journalBackdropEl.classList.toggle('open', this.journalOpen);
     if (this.journalOpen) {
+      if (this.wardrobeOpen) this.toggleWardrobe(false);
       this.renderJournalContents();
     }
   }
@@ -103,6 +125,11 @@ export class UIManager {
         <button class="dock-icon-btn" id="btn-tod" title="Time of Day (T)"></button>
 
         <button class="dock-icon-btn" id="btn-weather" title="Toggle Gentle Rain (V)"></button>
+
+        <button class="dock-btn dock-wardrobe-btn" id="btn-wardrobe" title="Wardrobe / Đổi trang phục (C hoặc O)">
+          ${ICONS.tshirt}
+          <span>Trang Phục (C)</span>
+        </button>
 
         <span class="dock-divider"></span>
 
@@ -140,10 +167,76 @@ export class UIManager {
           <div class="journal-body" id="journal-body"></div>
         </div>
       </div>
+
+      <div class="wardrobe-overlay" id="wardrobe-overlay" role="dialog" aria-modal="true" aria-label="Wardrobe Customizer">
+        <div class="wardrobe-panel">
+          <div class="wardrobe-header">
+            <span class="wardrobe-title">WARDROBE · ĐỔI TRANG PHỤC</span>
+            <button class="wardrobe-close" id="wardrobe-close" title="Close (Phím C hoặc Esc)">✕</button>
+          </div>
+          
+          <div class="wardrobe-rows">
+            <!-- Row 1: Hair / Headwear -->
+            <div class="wardrobe-row" data-category="hair">
+              <span class="wardrobe-row-label">Tóc & Mũ</span>
+              <div class="wardrobe-selector">
+                <button class="wardrobe-arrow btn-prev" data-cat="hair" title="Previous Hair">◀</button>
+                <div class="wardrobe-pill" id="wardrobe-pill-hair">
+                  <span class="pill-name">Twin Space Buns</span>
+                  <span class="pill-count">1/6</span>
+                </div>
+                <button class="wardrobe-arrow btn-next" data-cat="hair" title="Next Hair">▶</button>
+              </div>
+            </div>
+
+            <!-- Row 2: Tops -->
+            <div class="wardrobe-row" data-category="top">
+              <span class="wardrobe-row-label">Áo & Túi</span>
+              <div class="wardrobe-selector">
+                <button class="wardrobe-arrow btn-prev" data-cat="top" title="Previous Top">◀</button>
+                <div class="wardrobe-pill" id="wardrobe-pill-top">
+                  <span class="pill-name">Cyan Diagonal Tee & Yellow Bag</span>
+                  <span class="pill-count">1/6</span>
+                </div>
+                <button class="wardrobe-arrow btn-next" data-cat="top" title="Next Top">▶</button>
+              </div>
+            </div>
+
+            <!-- Row 3: Bottoms -->
+            <div class="wardrobe-row" data-category="bottom">
+              <span class="wardrobe-row-label">Quần & Váy</span>
+              <div class="wardrobe-selector">
+                <button class="wardrobe-arrow btn-prev" data-cat="bottom" title="Previous Bottom">◀</button>
+                <div class="wardrobe-pill" id="wardrobe-pill-bottom">
+                  <span class="pill-name">Olive Cargo Shorts</span>
+                  <span class="pill-count">1/6</span>
+                </div>
+                <button class="wardrobe-arrow btn-next" data-cat="bottom" title="Next Bottom">▶</button>
+              </div>
+            </div>
+
+            <!-- Row 4: Shoes -->
+            <div class="wardrobe-row" data-category="shoes">
+              <span class="wardrobe-row-label">Giày & Tất</span>
+              <div class="wardrobe-selector">
+                <button class="wardrobe-arrow btn-prev" data-cat="shoes" title="Previous Shoes">◀</button>
+                <div class="wardrobe-pill" id="wardrobe-pill-shoes">
+                  <span class="pill-name">Chunky Skate Sneakers</span>
+                  <span class="pill-count">1/6</span>
+                </div>
+                <button class="wardrobe-arrow btn-next" data-cat="shoes" title="Next Shoes">▶</button>
+              </div>
+            </div>
+          </div>
+          
+          <div class="wardrobe-hint">Phím [C] / [O] bật tắt · Tự động lưu trang phục</div>
+        </div>
+      </div>
     `;
 
     this.dockEl = this.root.querySelector('#hud-dock')!;
     this.btnJournalEl = this.root.querySelector('#btn-journal')!;
+    this.btnWardrobeEl = this.root.querySelector('#btn-wardrobe')!;
     this.speciesPillEl = this.root.querySelector('#species-pill')!;
     this.btnTodEl = this.root.querySelector('#btn-tod')!;
     this.btnWeatherEl = this.root.querySelector('#btn-weather')!;
@@ -157,8 +250,10 @@ export class UIManager {
     this.envToastEl = this.root.querySelector('#env-toast')!;
     this.catchCardEl = this.root.querySelector('#catch-card')!;
     this.journalBackdropEl = this.root.querySelector('#journal-backdrop')!;
+    this.wardrobeOverlayEl = this.root.querySelector('#wardrobe-overlay')!;
 
     this.btnJournalEl.addEventListener('click', () => this.toggleJournal());
+    this.btnWardrobeEl.addEventListener('click', () => this.toggleWardrobe());
     this.btnTodEl.addEventListener('click', () => {
       const next = this.controller.cycleTimeOfDay();
       this.showEnvironmentToast(TOD_NAMES[next]);
@@ -193,6 +288,26 @@ export class UIManager {
       if (ev.target === this.journalBackdropEl) {
         this.toggleJournal(false);
       }
+    });
+
+    this.root.querySelector('#wardrobe-close')!.addEventListener('click', () => {
+      this.toggleWardrobe(false);
+    });
+
+    this.wardrobeOverlayEl.addEventListener('click', (ev) => {
+      if (ev.target === this.wardrobeOverlayEl) {
+        this.toggleWardrobe(false);
+      }
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('.wardrobe-arrow').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cat = btn.dataset.cat as 'hair' | 'top' | 'bottom' | 'shoes';
+        const delta = btn.classList.contains('btn-prev') ? -1 : 1;
+        this.controller.cycleWardrobe(cat, delta);
+        this.renderWardrobe();
+      });
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('.journal-tab').forEach((btn) => {
@@ -294,6 +409,38 @@ export class UIManager {
 
     if (this.journalOpen) {
       this.renderJournalContents();
+    }
+    if (this.wardrobeOpen) {
+      this.renderWardrobe();
+    }
+  }
+
+  public renderWardrobe(): void {
+    const w = this.controller.saveState.wardrobe;
+    const hair = HAIR_CATALOG[w.hairIndex] || HAIR_CATALOG[0];
+    const top = TOP_CATALOG[w.topIndex] || TOP_CATALOG[0];
+    const bottom = BOTTOM_CATALOG[w.bottomIndex] || BOTTOM_CATALOG[0];
+    const shoes = SHOES_CATALOG[w.shoesIndex] || SHOES_CATALOG[0];
+
+    const hairEl = this.root.querySelector('#wardrobe-pill-hair');
+    if (hairEl) {
+      hairEl.querySelector('.pill-name')!.textContent = hair.name;
+      hairEl.querySelector('.pill-count')!.textContent = `${w.hairIndex + 1}/${HAIR_CATALOG.length}`;
+    }
+    const topEl = this.root.querySelector('#wardrobe-pill-top');
+    if (topEl) {
+      topEl.querySelector('.pill-name')!.textContent = top.name;
+      topEl.querySelector('.pill-count')!.textContent = `${w.topIndex + 1}/${TOP_CATALOG.length}`;
+    }
+    const botEl = this.root.querySelector('#wardrobe-pill-bottom');
+    if (botEl) {
+      botEl.querySelector('.pill-name')!.textContent = bottom.name;
+      botEl.querySelector('.pill-count')!.textContent = `${w.bottomIndex + 1}/${BOTTOM_CATALOG.length}`;
+    }
+    const shoesEl = this.root.querySelector('#wardrobe-pill-shoes');
+    if (shoesEl) {
+      shoesEl.querySelector('.pill-name')!.textContent = shoes.name;
+      shoesEl.querySelector('.pill-count')!.textContent = `${w.shoesIndex + 1}/${SHOES_CATALOG.length}`;
     }
   }
 

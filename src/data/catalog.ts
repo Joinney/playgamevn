@@ -1,10 +1,28 @@
 import {
+  BOTTOM_CATALOG,
+  HAIR_CATALOG,
   LureDef,
   Rarity,
   SaveState,
+  SHOES_CATALOG,
   SkiffColorwayDef,
-  SpeciesDef
+  SpeciesDef,
+  TOP_CATALOG,
+  WardrobeItemDef,
+  WardrobeSelection
 } from '../types';
+
+export {
+  BOTTOM_CATALOG,
+  HAIR_CATALOG,
+  SHOES_CATALOG,
+  TOP_CATALOG
+};
+
+export type {
+  WardrobeItemDef,
+  WardrobeSelection
+};
 
 export const RARITY_META: Record<
   Rarity,
@@ -1447,17 +1465,30 @@ export function loadSaveState(): SaveState {
     records: {},
     equippedLure: 'cork-bobber',
     equippedColorway: 'classic-cedar',
+    wardrobe: {
+      hairIndex: 0,
+      topIndex: 0,
+      bottomIndex: 0,
+      shoesIndex: 0
+    },
     muted: false
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<SaveState>;
+    const w = parsed.wardrobe;
     return {
       totalCaught: typeof parsed.totalCaught === 'number' ? parsed.totalCaught : 0,
       records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
       equippedLure: parsed.equippedLure ?? 'cork-bobber',
       equippedColorway: parsed.equippedColorway ?? 'classic-cedar',
+      wardrobe: {
+        hairIndex: typeof w?.hairIndex === 'number' ? Math.max(0, w.hairIndex) : 0,
+        topIndex: typeof w?.topIndex === 'number' ? Math.max(0, w.topIndex) : 0,
+        bottomIndex: typeof w?.bottomIndex === 'number' ? Math.max(0, w.bottomIndex) : 0,
+        shoesIndex: typeof w?.shoesIndex === 'number' ? Math.max(0, w.shoesIndex) : 0
+      },
       muted: Boolean(parsed.muted)
     };
   } catch {

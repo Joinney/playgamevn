@@ -714,3 +714,207 @@ body,
   color: #969184;
   cursor: not-allowed;
 }
+
+/* ==========================================================================
+   WARDROBE CUSTOMIZER OVERLAY (1:1 matching https://messenger.abeto.co/)
+   ========================================================================== */
+
+.dock-wardrobe-btn {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  color: #1e293b;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.dock-wardrobe-btn:hover {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #15803d;
+}
+
+.wardrobe-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 95;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 24px 32px;
+}
+
+.wardrobe-overlay.open {
+  display: flex;
+}
+
+.wardrobe-panel {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+  border-radius: 22px;
+  padding: 20px 22px;
+  width: 370px;
+  max-width: calc(100vw - 36px);
+  animation: wardrobePopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes wardrobePopIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.wardrobe-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+}
+
+.wardrobe-title {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #0f172a;
+}
+
+.wardrobe-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: #ef4444;
+  color: #ffffff;
+  border: none;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(239, 68, 68, 0.35);
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.wardrobe-close:hover {
+  background: #dc2626;
+  transform: scale(1.08);
+}
+
+.wardrobe-close:active {
+  transform: scale(0.92);
+}
+
+.wardrobe-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.wardrobe-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wardrobe-row-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #64748b;
+  padding-left: 2px;
+}
+
+.wardrobe-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wardrobe-arrow {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  background: #ffffff;
+  border: 1.5px solid rgba(0, 0, 0, 0.10);
+  border-radius: 10px;
+  color: #0284c7;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  transition: all 0.14s ease;
+  user-select: none;
+}
+
+.wardrobe-arrow:hover {
+  background: #f0f9ff;
+  border-color: #38bdf8;
+  color: #0369a1;
+  transform: scale(1.06);
+  box-shadow: 0 4px 10px rgba(2, 132, 199, 0.18);
+}
+
+.wardrobe-arrow:active {
+  transform: scale(0.93);
+}
+
+.wardrobe-pill {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  background: #f8fafc;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+
+.wardrobe-pill .pill-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wardrobe-pill .pill-count {
+  font-size: 11px;
+  font-weight: 800;
+  color: #0284c7;
+  background: #e0f2fe;
+  padding: 2px 7px;
+  border-radius: 10px;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+
+.wardrobe-hint {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #64748b;
+  font-weight: 600;
+}

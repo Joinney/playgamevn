@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import {
+  BOTTOM_CATALOG,
+  HAIR_CATALOG,
   LURE_CATALOG,
+  SHOES_CATALOG,
   SKIFF_COLORWAYS,
   SPECIES_CATALOG,
+  TOP_CATALOG,
   loadSaveState,
   persistSaveState
 } from '../data/catalog';
@@ -17,6 +21,7 @@ import {
   SaveState,
   SkiffColorwayId,
   TimeOfDay,
+  WardrobeSelection,
   WeatherMode
 } from '../types';
 import { CoveEnvironment } from '../world/CoveEnvironment';
@@ -121,6 +126,7 @@ export class FishingController {
     this.sound.setMuted(this.saveState.muted);
     this.skiff.setLure(this.saveState.equippedLure);
     this.skiff.setColorway(this.saveState.equippedColorway);
+    this.skiff.setWardrobe(this.saveState.wardrobe);
   }
 
   public getDiscoveredCount(): number {
@@ -290,6 +296,27 @@ export class FishingController {
     this.skiff.setColorway(id);
     persistSaveState(this.saveState);
     this.onStateChanged?.();
+  }
+
+  public setWardrobe(selection: WardrobeSelection): void {
+    this.saveState.wardrobe = selection;
+    this.skiff.setWardrobe(selection);
+    persistSaveState(this.saveState);
+    this.onStateChanged?.();
+  }
+
+  public cycleWardrobe(category: 'hair' | 'top' | 'bottom' | 'shoes', delta: 1 | -1): void {
+    const w: WardrobeSelection = { ...this.saveState.wardrobe };
+    if (category === 'hair') {
+      w.hairIndex = ((w.hairIndex + delta) % HAIR_CATALOG.length + HAIR_CATALOG.length) % HAIR_CATALOG.length;
+    } else if (category === 'top') {
+      w.topIndex = ((w.topIndex + delta) % TOP_CATALOG.length + TOP_CATALOG.length) % TOP_CATALOG.length;
+    } else if (category === 'bottom') {
+      w.bottomIndex = ((w.bottomIndex + delta) % BOTTOM_CATALOG.length + BOTTOM_CATALOG.length) % BOTTOM_CATALOG.length;
+    } else if (category === 'shoes') {
+      w.shoesIndex = ((w.shoesIndex + delta) % SHOES_CATALOG.length + SHOES_CATALOG.length) % SHOES_CATALOG.length;
+    }
+    this.setWardrobe(w);
   }
 
   public onKeyDown(code: string): void {

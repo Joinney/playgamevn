@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SKIFF_COLORWAYS } from '../data/catalog';
-import { FishingPhase, LocomotionMode, LureId, SkiffColorwayId, SpeciesDef } from '../types';
+import { FishingPhase, LocomotionMode, LureId, SkiffColorwayId, SpeciesDef, WardrobeSelection } from '../types';
 import { DetailedFishRig, animateDetailedFishRig, createDetailedFishRig } from './FishArt3D';
 import { DetailedAnglerRig, createDetailedAnglerRig } from './AnglerArt3D';
 import { createWoodPlankTexture } from './ProceduralArt';
@@ -646,6 +646,10 @@ export class SkiffAndAngler {
     this.anglerRig = createDetailedAnglerRig(this.ribbonMat);
     this.anglerPivot = this.anglerRig.chestGroup;
     this.boatGroup.add(this.anglerRig.root);
+  }
+
+  public setWardrobe(selection: WardrobeSelection): void {
+    this.anglerRig.setWardrobe(selection);
   }
 
   private solveArmIK(
