@@ -757,38 +757,78 @@ function createBobHairAccentsGroup(hairMat: THREE.Material, sharedInkOutlineMat:
 
 function createHeadphonesGroup(sharedInkOutlineMat: THREE.Material): THREE.Group {
   const hpGroup = new THREE.Group();
-  hpGroup.position.set(0, 0.012, -0.006);
+  hpGroup.position.set(0, 0, 0);
 
-  const whiteBandMat = createMessengerCelMaterial(0xf0f0ec, 0xb8b8b0);
-  const tealCupMat = createMessengerCelMaterial(0x2ea898, 0x1f7368);
-  const darkCushionMat = new THREE.MeshBasicMaterial({ color: 0x1c1c1f });
+  // Authentic pure matte-white cel materials matching `messenger.abeto.co` (ref: `step_32.png`)
+  const whiteCupMat = createMessengerCelMaterial(0xf5f5f0, 0xc4c7be);
+  const whiteCushionMat = createMessengerCelMaterial(0xece9e1, 0xbebbae);
+  const darkDriverMat = new THREE.MeshBasicMaterial({ color: 0x1e1e22 });
+  const sliderMetalMat = createMessengerCelMaterial(0x565a62, 0x36383e);
 
-  const bandCurve = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(-0.124, -0.006, 0),
-    new THREE.Vector3(0, 0.158, 0),
-    new THREE.Vector3(0.124, -0.006, 0)
-  );
-  const bandGeo = new THREE.TubeGeometry(bandCurve, 16, 0.009, 8, false);
-  const bandMesh = new THREE.Mesh(bandGeo, whiteBandMat);
-  bandMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(bandGeo, 0.0024, 1, 1, 1, false), sharedInkOutlineMat));
+  // 1. Sleek Padded Headband Arching Prominently Over Hair Crown (`step_32.png`)
+  const bandPoints: THREE.Vector3[] = [];
+  const numBandPts = 24;
+  const archRx = 0.124;
+  const archApexY = 0.154; // Apex at 0.154 sits cleanly and prominently above yCrown (0.140)!
+  const earAnchorY = 0.006;
+  for (let i = 0; i <= numBandPts; i++) {
+    const t = i / numBandPts;
+    const angle = Math.PI * (1 - t); // PI at left ear, PI/2 at crown apex, 0 at right ear
+    const px = Math.cos(angle) * archRx;
+    const py = earAnchorY + Math.sin(angle) * (archApexY - earAnchorY);
+    const pz = -0.004 + Math.sin(angle) * 0.008; // slightly arches over crown
+    bandPoints.push(new THREE.Vector3(px, py, pz));
+  }
+  const bandCurve = new THREE.CatmullRomCurve3(bandPoints);
+  const bandGeo = new THREE.TubeGeometry(bandCurve, 28, 0.009, 8, false);
+  const bandMesh = new THREE.Mesh(bandGeo, whiteCupMat);
+  bandMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(bandGeo, 0.0026, 1, 1, 1, false), sharedInkOutlineMat));
   hpGroup.add(bandMesh);
 
+  // 2. Over-Ear White Cushioned Earcups (Left & Right)
   ([-1, 1] as const).forEach((side) => {
     const cupGroup = new THREE.Group();
-    cupGroup.position.set(side * 0.126, -0.012, 0.002);
-    cupGroup.rotation.y = -side * 0.18;
+    // Centered snugly over the ear (`side * 0.108, -0.008, -0.006`)
+    cupGroup.position.set(side * 0.120, -0.008, -0.004);
+    cupGroup.rotation.y = -side * 0.14;
+    cupGroup.rotation.z = side * 0.04;
 
-    const cupGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.022, 16);
-    cupGeo.rotateZ(Math.PI * 0.5);
-    const cupMesh = new THREE.Mesh(cupGeo, tealCupMat);
-    cupMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(cupGeo, 0.0026, 1, 1, 1, false), sharedInkOutlineMat));
-    cupGroup.add(cupMesh);
+    // Adjustable metal slider hinge
+    const hingeGeo = new THREE.BoxGeometry(0.008, 0.024, 0.010);
+    const hingeMesh = new THREE.Mesh(hingeGeo, sliderMetalMat);
+    hingeMesh.position.set(0, 0.022, 0);
+    hingeMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(hingeGeo, 0.0022, 1, 1, 1, false), sharedInkOutlineMat));
+    cupGroup.add(hingeMesh);
 
-    const padGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.012, 16);
-    padGeo.rotateZ(Math.PI * 0.5);
-    const padMesh = new THREE.Mesh(padGeo, darkCushionMat);
-    padMesh.position.set(-side * 0.012, 0, 0);
-    cupGroup.add(padMesh);
+    // Outer chunky white housing dome (`step_32.png`)
+    const outerDomeGeo = new THREE.CylinderGeometry(0.044, 0.046, 0.018, 20);
+    outerDomeGeo.rotateZ(Math.PI * 0.5);
+    const outerDomeMesh = new THREE.Mesh(outerDomeGeo, whiteCupMat);
+    outerDomeMesh.position.set(side * 0.008, 0, 0);
+    outerDomeMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(outerDomeGeo, 0.0026, 1, 1, 1, false), sharedInkOutlineMat));
+    cupGroup.add(outerDomeMesh);
+
+    // Outer center cap accent
+    const capGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.004, 16);
+    capGeo.rotateZ(Math.PI * 0.5);
+    const capMesh = new THREE.Mesh(capGeo, whiteCupMat);
+    capMesh.position.set(side * 0.018, 0, 0);
+    cupGroup.add(capMesh);
+
+    // Chunky soft ear cushion pad
+    const cushionGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.016, 20);
+    cushionGeo.rotateZ(Math.PI * 0.5);
+    const cushionMesh = new THREE.Mesh(cushionGeo, whiteCushionMat);
+    cushionMesh.position.set(-side * 0.006, 0, 0);
+    cushionMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(cushionGeo, 0.0024, 1, 1, 1, false), sharedInkOutlineMat));
+    cupGroup.add(cushionMesh);
+
+    // Recessed dark driver acoustic baffle
+    const driverGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.004, 16);
+    driverGeo.rotateZ(Math.PI * 0.5);
+    const driverMesh = new THREE.Mesh(driverGeo, darkDriverMat);
+    driverMesh.position.set(-side * 0.015, 0, 0);
+    cupGroup.add(driverMesh);
 
     hpGroup.add(cupGroup);
   });

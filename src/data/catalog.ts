@@ -1466,7 +1466,7 @@ export function loadSaveState(): SaveState {
     equippedLure: 'cork-bobber',
     equippedColorway: 'classic-cedar',
     wardrobe: {
-      hairIndex: 0,
+      hairIndex: 5,
       topIndex: 0,
       bottomIndex: 0,
       shoesIndex: 0
@@ -1478,13 +1478,14 @@ export function loadSaveState(): SaveState {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<SaveState>;
     const w = parsed.wardrobe;
+    const isV2 = localStorage.getItem('wardrobe_v2') === '1';
     return {
       totalCaught: typeof parsed.totalCaught === 'number' ? parsed.totalCaught : 0,
       records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
       equippedLure: parsed.equippedLure ?? 'cork-bobber',
       equippedColorway: parsed.equippedColorway ?? 'classic-cedar',
       wardrobe: {
-        hairIndex: typeof w?.hairIndex === 'number' ? Math.max(0, w.hairIndex) : 0,
+        hairIndex: typeof w?.hairIndex === 'number' && isV2 ? Math.max(0, w.hairIndex) : 5,
         topIndex: typeof w?.topIndex === 'number' ? Math.max(0, w.topIndex) : 0,
         bottomIndex: typeof w?.bottomIndex === 'number' ? Math.max(0, w.bottomIndex) : 0,
         shoesIndex: typeof w?.shoesIndex === 'number' ? Math.max(0, w.shoesIndex) : 0
@@ -1499,6 +1500,7 @@ export function loadSaveState(): SaveState {
 export function persistSaveState(state: SaveState): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem('wardrobe_v2', '1');
   } catch {
     // ignore storage quota errors
   }
