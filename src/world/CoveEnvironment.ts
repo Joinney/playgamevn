@@ -21,6 +21,12 @@ import {
   buildEmergentLakeBoulders,
   buildRealisticWeepingWillow
 } from './TreesAndRocksArt3D';
+import {
+  VillageBoxCollider,
+  VillageCircleCollider,
+  buildVietnameseVillageAndPark,
+  createRealisticGrassTexture
+} from './VietnameseVillageAndPark';
 
 interface ObstacleCircle {
   x: number;
@@ -145,6 +151,11 @@ export class CoveEnvironment {
   private campfireFlames: THREE.Mesh[] = [];
   private mooredDinghy?: THREE.Group;
   private boathouseWindowMat: THREE.MeshBasicMaterial;
+  private villageBoxColliders: VillageBoxCollider[] = [];
+  private villageCircleColliders: VillageCircleCollider[] = [];
+  private villageWindowMaterials: THREE.MeshBasicMaterial[] = [];
+  private villageLampGlassMaterials: THREE.MeshBasicMaterial[] = [];
+  private villageLampLights: THREE.PointLight[] = [];
   private shoreLanternGlassMat = new THREE.MeshBasicMaterial({
     color: 0xc8b59a,
     transparent: true,
@@ -301,6 +312,15 @@ export class CoveEnvironment {
     this.buildSoutheastCampsite();
     this.buildSubmergedBouldersAndProps();
     this.buildLilyPads();
+
+    // Expanded Vietnamese lakeside hamlet (xóm thôn), tiled sidewalks & walkable park!
+    const village = buildVietnameseVillageAndPark((x, z) => this.getBedHeight(x, z));
+    this.aboveWaterGroup.add(village.group);
+    this.villageBoxColliders = village.boxColliders;
+    this.villageCircleColliders = village.circleColliders;
+    this.villageWindowMaterials = village.windowMaterials;
+    this.villageLampGlassMaterials = village.lampGlassMaterials;
+    this.villageLampLights = village.lampLights;
 
     this.waterMesh = this.createWaterMesh();
     this.group.add(this.waterMesh);
@@ -474,7 +494,18 @@ export class CoveEnvironment {
       const bankH = -1.65 + t * t * 1.65;
       const hillUndulation =
         t > 1.0 ? (Math.sin(x * 0.11 + 0.6) * Math.cos(z * 0.11 - 0.4) + 1.0) * (t - 1.0) * 0.65 : 0;
-      h = Math.max(h, Math.min(4.2, bankH + hillUndulation));
+      let shoreH = Math.min(4.2, bankH + hillUndulation);
+
+      // Smoothly level the South / SW / SE lakeside terrace (y = 1.48) for the Vietnamese village,
+      // tiled sidewalk promenade, and expanded walkable lakeside park!
+      if (z > 6.0 && dist > shoreRadius + 1.2) {
+        const zBlend = THREE.MathUtils.smoothstep(z, 6.0, 18.0);
+        const rBlend = THREE.MathUtils.smoothstep(dist, shoreRadius + 1.2, shoreRadius + 4.8);
+        const terraceWeight = zBlend * rBlend;
+        shoreH = THREE.MathUtils.lerp(shoreH, 1.48, terraceWeight);
+      }
+
+      h = Math.max(h, shoreH);
     }
 
     return h;
@@ -783,9 +814,42 @@ export class CoveEnvironment {
       }
     }
 
-    // 4. Outer Lush Forest Meadow Perimeter (`dist <= shoreRadius + 7.8m`)
+    // 3b. Vietnamese Village Houses, Park Benches, Pavilion Pillars & Trees Colliders
+    for (const box of this.villageBoxColliders) {
+      const dx = rx - box.cx;
+      const dz = rz - box.cz;
+      const cosY = Math.cos(-box.yaw);
+      const sinY = Math.sin(-box.yaw);
+      const lx = dx * cosY - dz * sinY;
+      const lz = dx * sinY + dz * cosY;
+      const ex = box.hx + charRadius;
+      const ez = box.hz + charRadius;
+      if (Math.abs(lx) < ex && Math.abs(lz) < ez) {
+        const penX = ex - Math.abs(lx);
+        const penZ = ez - Math.abs(lz);
+        let nlx = lx;
+        let nlz = lz;
+        if (penX < penZ) {
+          nlx = lx >= 0 ? ex : -ex;
+        } else {
+          nlz = lz >= 0 ? ez : -ez;
+        }
+        const cosFwd = Math.cos(box.yaw);
+        const sinFwd = Math.sin(box.yaw);
+        rx = box.cx + nlx * cosFwd - nlz * sinFwd;
+        rz = box.cz + nlx * sinFwd + nlz * cosFwd;
+      }
+    }
+    for (const c of this.villageCircleColliders) {
+      pushCircle(c.x, c.z, c.r);
+    }
+
+    // 4. Expanded Walkable Perimeter:
+    //    - North/NE forest & waterfall: shoreRadius + 7.8m
+    //    - Expanded South/SW/SE Vietnamese Village & Park terrace: shoreRadius + 30.0m!
     const ang = Math.atan2(rz, rx);
-    const maxR = this.getShoreRadius(ang) + 7.8;
+    const southExpansion = THREE.MathUtils.smoothstep(rz, 4.0, 20.0) * 22.5;
+    const maxR = this.getShoreRadius(ang) + 7.8 + southExpansion;
     const ellipDist = Math.hypot(rx * 0.92, rz * 0.96);
     if (ellipDist > maxR) {
       const scale = maxR / ellipDist;
@@ -949,7 +1013,7 @@ export class CoveEnvironment {
   }
 
   private buildSeabedAndGreenShore(): void {
-    const geo = new THREE.PlaneGeometry(164, 164, 148, 148);
+    const geo = new THREE.PlaneGeometry(236, 236, 184, 184);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const colors: number[] = [];
@@ -989,9 +1053,11 @@ export class CoveEnvironment {
     geo.computeVertexNormals();
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 
+    const grassTex = createRealisticGrassTexture();
     const mat = new THREE.MeshStandardMaterial({
+      map: grassTex,
       vertexColors: true,
-      roughness: 0.9,
+      roughness: 0.92,
       metalness: 0.02
     });
     applyUnderwaterCaustics(mat, this.underwaterUniforms, 0.0, 0.0);
@@ -2855,6 +2921,19 @@ export class CoveEnvironment {
       THREE.MathUtils.lerp(0.26, 0.72, winLit),
       THREE.MathUtils.lerp(0.32, 0.38, winLit)
     );
+    for (const vWin of this.villageWindowMaterials) {
+      vWin.color.copy(this.boathouseWindowMat.color);
+    }
+    for (const vLamp of this.villageLampLights) {
+      vLamp.intensity = lStr * 1.15;
+    }
+    for (const vGlass of this.villageLampGlassMaterials) {
+      vGlass.color.setRGB(
+        THREE.MathUtils.lerp(0.86, 1.0, winLit),
+        THREE.MathUtils.lerp(0.84, 0.88, winLit),
+        THREE.MathUtils.lerp(0.76, 0.56, winLit)
+      );
+    }
 
     for (const frond of this.willowFronds) {
       const ph = frond.userData.phase as number;
