@@ -75,6 +75,11 @@ export class FishingController {
   // On-Foot Walking, Wading & Swimming Physics + Foley Timers
   private charVelX = 0;
   private charVelZ = 0;
+  private charJumpVy = 0;
+  private jumpOffset = 0;
+  private isCharJumping = false;
+  private jumpCooldown = 0;
+  private idleTimer = 0;
   private prevStepCos = 1;
   private prevSwimCycle = 0;
   private treadRippleTimer = 0;
@@ -215,7 +220,7 @@ export class FishingController {
 
       this.sound.playFootstep(surf.surface === 'water' ? 'sand' : surf.surface, false);
       this.onStateChanged?.();
-      return 'Đã xuống thuyền · WASD đi bộ · Shift chạy · Click nước câu cá';
+      return 'Đã xuống thuyền · WASD đi bộ · Shift chạy · Space nhảy · E lên thuyền';
     }
 
     // Re-boarding the skiff from land, dock, or water
@@ -321,6 +326,35 @@ export class FishingController {
 
   public onKeyDown(code: string): void {
     this.keys.add(code);
+    if (code === 'Space') {
+      this.tryJump();
+    }
+  }
+
+  /**
+   * Jump up on land / dock / shore (`Space` key) matching `messenger.abeto.co` physics & mechanics:
+   * Instant takeoff ~0.65m vertical parabolic arc, running-leap mid-air pose & soft knee landing cushion!
+   */
+  public tryJump(): boolean {
+    if (this.mode !== 'play') return false;
+    const curMode = this.skiff.locomotionMode;
+    if (curMode !== 'onFoot' && curMode !== 'wading') return false;
+    if (this.fishingState !== 'idle') return false;
+    if (this.isCharJumping || this.jumpCooldown > 0) return false;
+
+    this.isCharJumping = true;
+    this.charJumpVy = 4.25; // 4.25 m/s gives ~0.66m jump arc with g=13.6 m/s^2, ~0.63s airtime matching messenger.abeto.co!
+    this.jumpOffset = 0.001;
+    this.jumpCooldown = 0.15;
+    this.skiff.isJumping = true;
+    this.skiff.jumpHeight = 0;
+    this.skiff.jumpRatio = 0;
+
+    const pos = this.skiff.playerWorldPos;
+    const surf = this.env.sampleWalkableSurface(pos.x, pos.z, pos.y);
+    this.sound.playFootstep(surf.surface === 'wood' ? 'wood' : 'sand', true);
+    this.vfx.spawnDashedRing(pos.x, pos.z, 0.24, 1.25, 0.42, 0.58, 12);
+    return true;
   }
 
   public onKeyUp(code: string): void {
@@ -687,16 +721,65 @@ export class FishingController {
       footClearHeight = Math.max(surf.height, Math.min(surf.height + 0.08, Math.max(surfL.height, surfR.height)));
     }
 
+    if (this.jumpCooldown > 0) {
+      this.jumpCooldown -= dt;
+    }
+
+    if (this.isCharJumping) {
+      this.charJumpVy -= 13.5 * dt; // Gravity
+      this.jumpOffset += this.charJumpVy * dt;
+
+      if (this.jumpOffset <= 0) {
+        // Touchdown landing!
+        this.jumpOffset = 0;
+        this.charJumpVy = 0;
+        this.isCharJumping = false;
+        this.skiff.isJumping = false;
+        this.skiff.jumpHeight = 0;
+        this.skiff.jumpRatio = 1.0;
+        this.skiff.jumpLandRecoil = 1.0;
+
+        const surfLand = this.env.sampleWalkableSurface(resolved.x, resolved.z, pos.y);
+        this.sound.playFootstep(surfLand.surface === 'wood' ? 'wood' : 'sand', false);
+        this.vfx.spawnDashedRing(resolved.x, resolved.z, 0.32, 1.65, 0.45, 0.65, 14);
+      } else {
+        this.skiff.isJumping = true;
+        this.skiff.jumpHeight = this.jumpOffset;
+        const estApex = 0.66;
+        this.skiff.jumpRatio =
+          this.charJumpVy > 0
+            ? THREE.MathUtils.clamp((this.jumpOffset / estApex) * 0.5, 0, 0.5)
+            : THREE.MathUtils.clamp(0.5 + (1.0 - this.jumpOffset / estApex) * 0.5, 0.5, 1.0);
+      }
+    } else {
+      this.skiff.isJumping = false;
+      this.skiff.jumpHeight = 0;
+    }
+
     const targetY = newMode === 'swimming' ? 0 : footClearHeight;
     const yLerp = newMode === 'swimming' ? 10.0 : 18.0;
-    const newY = pos.y + (targetY - pos.y) * Math.min(1, dt * yLerp);
+    const baseGroundY = pos.y - (this.isCharJumping ? this.jumpOffset : 0);
+    const newY = baseGroundY + (targetY - baseGroundY) * Math.min(1, dt * yLerp);
 
-    pos.set(resolved.x, newY, resolved.z);
+    pos.set(resolved.x, newY + this.jumpOffset, resolved.z);
     this.skiff.waterDepth = surf.waterDepth;
+
+    // Track standing still duration for organic idle breathing & fidget animations (`messenger.abeto.co`)
+    if (!hasMoveInput && !this.isCharJumping && actualSpeed < 0.10 && this.fishingState === 'idle') {
+      this.idleTimer += dt;
+    } else {
+      this.idleTimer = 0;
+    }
+    this.skiff.idleDuration = this.idleTimer;
 
     if (newMode !== curMode) {
       if (newMode === 'swimming') {
         this.cancelActiveCast();
+        this.isCharJumping = false;
+        this.jumpOffset = 0;
+        this.charJumpVy = 0;
+        this.skiff.isJumping = false;
+        this.skiff.jumpHeight = 0;
         const jumpedFromHeight = prevY > 0.42;
         this.vfx.spawnSplashShards(
           pos.x,

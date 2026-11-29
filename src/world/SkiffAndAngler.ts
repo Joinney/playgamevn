@@ -88,6 +88,14 @@ export class SkiffAndAngler {
   public locoSpeed = 0;
   public waterDepth = 0;
 
+  // On-foot jump & extended idle physics / animations (`messenger.abeto.co`)
+  public isJumping = false;
+  public jumpHeight = 0;
+  public jumpRatio = 0;
+  public jumpLandRecoil = 0;
+  public idleDuration = 0;
+
+  private jumpBlend = 0;
   private gaitBlend = 0;
   private swimProneBlend = 0;
   private groundShadowMesh!: THREE.Mesh;
@@ -1928,7 +1936,7 @@ export class SkiffAndAngler {
       return;
     }
 
-    // --- B2. Authentic `https://messenger.abeto.co/` Idle, Brisk Walk, Indie-Anime Run (`Shift`) & Wading ---
+    // --- B2. Authentic `https://messenger.abeto.co/` Idle Fidget, Jump, Brisk Walk, Indie-Anime Run (`Shift`) & Wading ---
     this.rodGroup.visible = false;
     this.fishingLineMesh.visible = false;
     this.bobberGroup.visible = false;
@@ -1938,13 +1946,29 @@ export class SkiffAndAngler {
     this.onFootGroup.rotation.set(0, this.playerYaw, 0);
 
     this.gaitBlend += (this.locoSpeed - this.gaitBlend) * Math.min(1, dt * 12.0);
+    this.jumpBlend += ((this.isJumping ? 1.0 : 0.0) - this.jumpBlend) * Math.min(1, dt * 16.0);
+    this.jumpLandRecoil += (0 - this.jumpLandRecoil) * Math.min(1, dt * 8.5);
+
     const moveAmt = THREE.MathUtils.clamp(this.gaitBlend, 0, 1.0);
     const jogAmt = THREE.MathUtils.clamp((this.gaitBlend - 1.0) / 0.55, 0, 1.0);
-    const idleAmt = 1.0 - moveAmt;
+    const idleAmt = (1.0 - moveAmt) * (1.0 - this.jumpBlend);
+    const jBlend = this.jumpBlend;
+    const landSquash = this.jumpLandRecoil;
     const wadeRatio =
       this.locomotionMode === 'wading'
         ? THREE.MathUtils.clamp(this.waterDepth / 0.52, 0.15, 1.0)
         : 0;
+
+    // Contact ground shadow: stays planted on ground while player jumps above it (`messenger.abeto.co`)
+    if (this.groundShadowMesh) {
+      const jumpFade = Math.max(0.18, 1.0 - this.jumpHeight * 1.05);
+      this.groundShadowMesh.position.y = -this.jumpHeight + 0.016;
+      this.groundShadowMesh.scale.set(jumpFade, 1, jumpFade);
+      const sMat = this.groundShadowMesh.material as THREE.MeshBasicMaterial;
+      if (sMat) {
+        sMat.opacity = jumpFade * 0.72;
+      }
+    }
 
     const ph = this.locoPhase;
     const sinP = Math.sin(ph);
@@ -1952,51 +1976,90 @@ export class SkiffAndAngler {
 
     // Lively double-frequency stride bounce (`step_156_shot_8` contact cushion -> `step_156_shot_10` push-off!)
     const strideBounce = -Math.cos(ph * 2.0) * (0.022 + jogAmt * 0.032) * moveAmt;
-    const stanceSink = (0.012 + jogAmt * 0.022 + wadeRatio * 0.014) * moveAmt;
-    const breath = Math.sin(elapsed * 2.2) * 0.012;
-    const idleBobY = Math.sin(elapsed * 2.2) * 0.004 * idleAmt;
+    const stanceSink = (0.012 + jogAmt * 0.022 + wadeRatio * 0.014) * moveAmt + landSquash * 0.038;
+    const breath = Math.sin(elapsed * 2.0) * 0.012;
+    const idleBobY = Math.sin(elapsed * 2.0) * 0.004 * idleAmt;
 
     rig.root.rotation.set(0, 0, 0);
     rig.root.position.set(0, 0.518 - stanceSink + strideBounce + idleBobY, 0);
 
     // Subtle yellow hip-pouch secondary bounce & swing (`step_156_shot_10.png` & `step_239.png`)
-    rig.satchelGroup.position.y = -0.145 + Math.sin(ph * 2.0 - 0.55) * (0.008 + jogAmt * 0.014) * moveAmt;
-    rig.satchelGroup.rotation.z = 0.08 + Math.max(0, -Math.cos(ph * 2.0 - 0.4)) * (0.08 + jogAmt * 0.15) * moveAmt;
+    rig.satchelGroup.position.y =
+      -0.145 +
+      Math.sin(ph * 2.0 - 0.55) * (0.008 + jogAmt * 0.014) * moveAmt +
+      jBlend * 0.018 -
+      landSquash * 0.018;
+    rig.satchelGroup.rotation.z =
+      0.08 +
+      Math.max(0, -Math.cos(ph * 2.0 - 0.4)) * (0.08 + jogAmt * 0.15) * moveAmt +
+      jBlend * 0.06;
+
+    // Weight shift & subtle organic sway on idle (`messenger.abeto.co` 3-5s cycle)
+    const swayT = elapsed * 1.45;
+    const swaySin = Math.sin(swayT);
+    const swayCos = Math.cos(swayT);
+    const weightShiftRoll = swaySin * 0.024 * idleAmt;
+    const weightShiftYaw = swayCos * 0.018 * idleAmt;
+
+    // Extended idle fidgets when standing still > 3.0s (`messenger.abeto.co`)
+    let fidgetLookYaw = 0;
+    let fidgetLookPitch = 0;
+    let fidgetShoulderY = 0;
+    let fidgetSpineTwist = 0;
+    if (this.idleDuration > 3.0 && moveAmt < 0.1 && jBlend < 0.1) {
+      const fTime = (this.idleDuration - 3.0) % 13.0;
+      if (fTime < 4.2) {
+        // Look left towards lake
+        const u = Math.sin((fTime / 4.2) * Math.PI);
+        fidgetLookYaw = u * 0.22;
+        fidgetLookPitch = u * 0.06;
+        fidgetSpineTwist = u * 0.04;
+      } else if (fTime > 6.5 && fTime < 10.8) {
+        // Look right & gentle shoulder breathe
+        const u = Math.sin(((fTime - 6.5) / 4.3) * Math.PI);
+        fidgetLookYaw = -u * 0.20;
+        fidgetLookPitch = u * 0.05;
+        fidgetShoulderY = u * 0.005;
+        fidgetSpineTwist = -u * 0.035;
+      }
+    }
 
     // Pelvic counter-yaw & subtle hip sway
-    const pelvisYaw = -sinP * (0.11 + jogAmt * 0.06) * moveAmt;
-    const pelvisRoll = cosP * (0.032 + wadeRatio * 0.022) * moveAmt;
+    const pelvisYaw = (-sinP * (0.11 + jogAmt * 0.06) * moveAmt + weightShiftYaw) * (1 - jBlend);
+    const pelvisRoll = (cosP * (0.032 + wadeRatio * 0.022) * moveAmt + weightShiftRoll) * (1 - jBlend);
     rig.pelvisGroup.rotation.set(0, pelvisYaw, pelvisRoll);
 
-    // Forward lean (~6 deg brisk walk -> ~15 deg `messenger.abeto.co` run) + crisp shoulder counter-twist!
-    const forwardLean = (0.095 + jogAmt * 0.155 + wadeRatio * 0.065) * moveAmt;
-    const spineCounterYaw = sinP * (0.165 + jogAmt * 0.085) * moveAmt;
+    // Forward lean (~6 deg walk -> ~15 deg run -> ~8 deg mid-air leap)
+    const forwardLean =
+      (0.095 + jogAmt * 0.155 + wadeRatio * 0.065) * moveAmt +
+      jBlend * 0.14 -
+      landSquash * 0.05;
+    const spineCounterYaw = sinP * (0.165 + jogAmt * 0.085) * moveAmt + fidgetSpineTwist;
     rig.lumbarSpine.rotation.set(forwardLean * 0.54, spineCounterYaw * 0.44, -pelvisRoll * 0.45);
     rig.chestGroup.rotation.set(
       forwardLean * 0.46 + breath * (0.65 + 0.35 * idleAmt),
       spineCounterYaw * 0.56,
       -pelvisRoll * 0.35
     );
+    rig.chestGroup.position.y = fidgetShoulderY;
 
-    // Steady forward gaze with subtle lag bounce on head & twin space buns (`step_239.png`)
+    // Steady forward gaze with idle look around & jump anticipation
     const headBouncePitch = Math.sin(ph * 2.0 - 0.45) * (0.022 + jogAmt * 0.035) * moveAmt;
-    const idleLookYaw = Math.sin(elapsed * 0.65) * 0.08 * idleAmt;
+    const idleLookYaw = Math.sin(elapsed * 0.65) * 0.06 * idleAmt + fidgetLookYaw;
+    const idleLookPitch = -fidgetLookPitch;
+
     rig.neckGroup.rotation.set(
-      -forwardLean * 0.40,
+      -forwardLean * 0.40 + idleLookPitch * 0.45,
       -spineCounterYaw * 0.38 + idleLookYaw * 0.45,
       0
     );
     rig.headGroup.rotation.set(
-      -forwardLean * 0.44 + headBouncePitch,
+      -forwardLean * 0.44 + headBouncePitch + idleLookPitch * 0.55,
       -spineCounterYaw * 0.48 + idleLookYaw * 0.55,
       0
     );
 
-    // Authentic `messenger.abeto.co` Arm A-Pose & Indie-Anime Arm Swing (`step_172_shot_1`, `step_185_shot_6`, `step_239`!):
-    // - Idle: Relaxed ~19 deg outward A-pose (`hx = +-0.242, hy = -0.280`) with ~20 deg soft forward elbow bend,
-    //   elbows pointing BACKWARD (-Z), keeping sleeves sloped cleanly & arms clearly separated from shirt/bag!
-    // - Walk: Smooth pendulum swing (`elbowBend` ~30-48 deg) clear of hips & yellow pouch!
-    // - Run (`Shift`): Energetic ~90 deg bent-elbow pump straight forward & backward (`step_156_shot_10`, `step_239`)!
+    // Authentic `messenger.abeto.co` Arm A-Pose, Arm Swing & Running-Leap Flared Mid-Air Pose:
     ([-1, 1] as const).forEach((side) => {
       // Left leg is +sinP, so Left arm swings with -sinP and Right arm swings with +sinP!
       const sArm = (side < 0 ? -sinP : sinP) * moveAmt;
@@ -2005,9 +2068,9 @@ export class SkiffAndAngler {
       const wadeOut = wadeRatio * 0.055 * moveAmt;
 
       // Idle target (`moveAmt == 0`): relaxed ~15 deg A-pose (`step_40.png` & `step_70_shot_2.png`) passing cleanly behind the front-left hip pouch!
-      const idleHx = side * 0.222;
+      const idleHx = side * (0.222 + Math.sin(elapsed * 1.5 + side * 0.4) * 0.005);
       const idleHy = -0.286 + breath * 0.20;
-      const idleHz = 0.036;
+      const idleHz = 0.036 + Math.cos(elapsed * 1.5) * 0.008;
 
       // Walk (`jogAmt == 0`): relaxed low pendulum swing (`step_185_shot_3.png` & `step_185_shot_6.png`)
       const walkHx = side * (0.226 + wadeOut - foreSwing * 0.018 + backSwing * 0.008);
@@ -2027,22 +2090,32 @@ export class SkiffAndAngler {
       const hy = THREE.MathUtils.lerp(idleHy, activeHy, moveAmt);
       const hz = THREE.MathUtils.lerp(idleHz, activeHz, moveAmt);
 
-      // Anatomically accurate elbow pole: points BACKWARD (-Z) with subtle ~14 deg outward cant (NO chicken-wing!)
+      // Airborne jump pose (`step_142_shot_4_front_3_apex.png` from `messenger.abeto.co`):
+      // Both elbows bend ~45-90 deg & flare outward ~35 deg for balance; lead arm forward, trailing arm back!
+      const jumpHx = side * 0.264;
+      const jumpHy = side < 0 ? -0.11 : -0.16;
+      const jumpHz = side < 0 ? 0.15 : -0.11;
+
+      const finalHx = THREE.MathUtils.lerp(hx, jumpHx, jBlend);
+      const finalHy = THREE.MathUtils.lerp(hy, jumpHy, jBlend) - landSquash * 0.024;
+      const finalHz = THREE.MathUtils.lerp(hz, jumpHz, jBlend);
+
+      // Elbow hint: points BACKWARD (-Z) with outward cant during walk/idle, flaring out during jump
       const elbowHint = new THREE.Vector3(
-        side * (0.24 + wadeRatio * 0.10),
-        -0.12 - foreSwing * (0.14 + jogAmt * 0.14),
-        -0.96
+        side * (0.24 + wadeRatio * 0.10 + jBlend * 0.14),
+        -0.12 - foreSwing * (0.14 + jogAmt * 0.14) + jBlend * 0.06,
+        -0.96 + jBlend * 0.28
       );
 
       const shoulder = side < 0 ? rig.leftShoulder : rig.rightShoulder;
       const forearm = side < 0 ? rig.leftForearm : rig.rightForearm;
       const wrist = side < 0 ? rig.leftWrist : rig.rightWrist;
-      this.solveArmIK(shoulder, forearm, new THREE.Vector3(hx, hy, hz), side, elbowHint);
+      this.solveArmIK(shoulder, forearm, new THREE.Vector3(finalHx, finalHy, finalHz), side, elbowHint);
       // Orient palm inward toward body & thumb cleanly on top/forward (`step_172_shot_1` & `step_239`)!
       wrist.rotation.set(0, 0, -side * 1.45);
     });
 
-    // Authentic `messenger.abeto.co` Leg Stride & Chunky Sneaker Rear Kick-Up (`step_156_shot_9..10` & `step_185_shot_3`!):
+    // Authentic `messenger.abeto.co` Leg Stride, Rear Kick-Up & Airborne Running-Leap Pose:
     ([-1, 1] as const).forEach((side) => {
       const pLeg = side < 0 ? ph : ph + Math.PI;
       const s = Math.sin(pLeg); // +1 = front heel-strike, -1 = rear push-off
@@ -2068,15 +2141,26 @@ export class SkiffAndAngler {
         (Math.max(0, -s - 0.20) * 0.32 + rearKickWave * (0.18 + jogAmt * 0.24)) * moveAmt;
       const ankleX = -(hipX + kneeX) + heelStrikeDorsi + toeOffPlantar;
 
+      // Airborne running-leap pose (`step_142_shot_4_front_3_apex.png` from `messenger.abeto.co`):
+      // - Trailing leg (character's left leg, `side < 0`): sharp 90 deg knee bend tucking sneaker behind shorts!
+      // - Leading leg (character's right leg, `side > 0`): extended forward/down with ~25 deg knee bend!
+      const jumpHipX = side < 0 ? Math.PI / 2 + 0.34 : Math.PI / 2 - 0.42;
+      const jumpKneeX = side < 0 ? 1.50 : 0.44;
+      const jumpAnkleX = side < 0 ? -0.32 : -0.10;
+
+      const finalHipX = THREE.MathUtils.lerp(hipX, jumpHipX, jBlend);
+      const finalKneeX = THREE.MathUtils.lerp(kneeX, jumpKneeX, jBlend) + landSquash * 0.22;
+      const finalAnkleX = THREE.MathUtils.lerp(ankleX, jumpAnkleX, jBlend) - landSquash * 0.12;
+
       const hip = side < 0 ? rig.leftHip : rig.rightHip;
       const knee = side < 0 ? rig.leftKnee : rig.rightKnee;
       const ankle = side < 0 ? rig.leftAnkle : rig.rightAnkle;
 
       // Hip-width stance (`side * 0.062`) + subtle ~9 deg outward sneaker toe turnout (`-side * 0.15` in idle)!
       const outwardToeRoll = -side * (0.15 * idleAmt + 0.06 * moveAmt);
-      hip.rotation.set(hipX, side * 0.062, outwardToeRoll);
-      knee.rotation.set(kneeX, 0, 0);
-      ankle.rotation.set(ankleX, 0, 0);
+      hip.rotation.set(finalHipX, side * 0.062, outwardToeRoll);
+      knee.rotation.set(finalKneeX, 0, 0);
+      ankle.rotation.set(finalAnkleX, 0, 0);
     });
   }
 }

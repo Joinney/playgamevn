@@ -381,7 +381,7 @@ export class UIManager {
         'WASD bơi · Shift bơi nhanh · Bơi vào cầu tàu / bờ để đi bộ · E lên thuyền';
     } else if (isOffBoat) {
       this.hintPillEl.textContent =
-        'WASD đi bộ · Shift chạy · Click mặt nước câu cá · E lên thuyền · J Sổ tay';
+        'WASD đi bộ · Shift chạy · Space nhảy · Click mặt nước câu cá · E lên thuyền · J Sổ tay';
     } else {
       this.hintPillEl.textContent =
         'WASD chèo thuyền · E xuống thuyền / bơi · Click mặt nước câu cá · Giữ chuột kéo cá · J Sổ tay';
