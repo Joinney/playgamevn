@@ -94,6 +94,7 @@ export class FishingController {
   private mantleStart = new THREE.Vector3();
   private mantleEnd = new THREE.Vector3();
   private mantleYaw = 0;
+  private lockedClimbRock: { x: number; z: number; r: number; topY: number } | null = null;
 
   // Cast, Nibble, Bite & Heavy Fish-Fight Surge states
   private castStartPos = new THREE.Vector3();
@@ -778,15 +779,19 @@ export class FishingController {
 
     // Rock & Waterfall Cliff Climbing (`leo trèo`):
     // Push toward any tall waterfall ledge or boulder to latch on & climb hand-over-hand up to the mossy top!
-    const activeClimbRock = this.env.findClimbableRock(
-      pos.x,
-      pos.y,
-      pos.z,
-      hasMoveInput ? wishX : 0,
-      hasMoveInput ? wishZ : 0
-    );
-    if (this.skiff.isClimbing || (activeClimbRock && hasMoveInput && this.fishingState === 'idle')) {
-      const rock = activeClimbRock ?? this.env.findClimbableRock(pos.x, pos.y, pos.z, 0, 0);
+    const nearbyClimbRock = !this.skiff.isClimbing
+      ? this.env.findClimbableRock(
+          pos.x,
+          pos.y,
+          pos.z,
+          hasMoveInput ? wishX : 0,
+          hasMoveInput ? wishZ : 0
+        )
+      : null;
+    if (this.skiff.isClimbing || (nearbyClimbRock && hasMoveInput && this.fishingState === 'idle')) {
+      const rock = this.skiff.isClimbing
+        ? (this.lockedClimbRock ?? this.env.findClimbableRock(pos.x, pos.y, pos.z, 0, 0))
+        : nearbyClimbRock;
       if (rock && this.fishingState === 'idle') {
         const toRockX = rock.x - pos.x;
         const toRockZ = rock.z - pos.z;
@@ -797,10 +802,13 @@ export class FishingController {
 
         if (!this.skiff.isClimbing && pushDot > 0.30) {
           this.skiff.isClimbing = true;
+          this.lockedClimbRock = rock;
           this.isCharJumping = false;
           this.jumpOffset = 0;
           this.charJumpVy = 0;
+          this.fallTime = 0;
           this.skiff.isJumping = false;
+          this.skiff.fallTime = 0;
         }
 
         if (this.skiff.isClimbing) {
@@ -828,7 +836,7 @@ export class FishingController {
 
           // Trigger realistic 3-phase ledge-mantle when reaching near the top rim!
           if (nextClimbY >= rock.topY - 0.62 && baseClimbSpeed > 0) {
-            const topDist = Math.max(0.18, rock.r - 0.54);
+            const topDist = Math.max(0, Math.min(rock.r * 0.58, rock.r - 0.54));
             this.isMantling = true;
             this.mantleTimer = 0;
             this.mantleStepPlayed = false;
@@ -840,6 +848,7 @@ export class FishingController {
               rock.z - inDirZ * topDist
             );
             this.skiff.isClimbing = false;
+            this.lockedClimbRock = null;
             this.skiff.mantleProgress = 0.001;
             this.skiff.locomotionMode = 'onFoot';
             this.skiff.waterDepth = 0;
@@ -852,6 +861,7 @@ export class FishingController {
           if (climbSpeed < 0 && nextClimbY <= Math.max(0, groundBelow.height) + 0.08) {
             pos.set(cx, Math.max(0, groundBelow.height), cz);
             this.skiff.isClimbing = false;
+            this.lockedClimbRock = null;
             return;
           }
 
@@ -863,6 +873,7 @@ export class FishingController {
         }
       } else {
         this.skiff.isClimbing = false;
+        this.lockedClimbRock = null;
       }
     }
 

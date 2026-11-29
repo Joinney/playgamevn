@@ -706,7 +706,7 @@ export class CoveEnvironment {
 
     // Check climbable waterfall cliff ledges & emergent boulders when player is atop them
     for (const rock of this.climbableRocks) {
-      if (Math.hypot(x - rock.x, z - rock.z) < rock.r * 0.96 && curY >= rock.topY - 0.50) {
+      if (Math.hypot(x - rock.x, z - rock.z) < rock.r + 0.14 && curY >= rock.topY - 0.62) {
         if (rock.topY > height) {
           height = rock.topY;
           surface = 'rock';
@@ -827,18 +827,16 @@ export class CoveEnvironment {
       pushCircle(dinghyX, dinghyZ, 0.72);
     }
 
-    // 2. Natural Landmarks, Tree Trunks, Emergent Boulders & Campsite Props
+    // 2. Natural Landmarks, Tree Trunks & Campsite Props
+    //    (Waterfall cliff ledges & emergent boulders are handled with height-aware colliders via `this.climbableRocks`
+    //     so players can climb & stand on top of every single rock without being shoved off!)
     pushCircle(-17.2, -8.6, 1.15); // Gnarled Weeping Willow trunk
-    pushCircle(28.0, -21.5, 4.65); // NE Waterfall cliff rock wall
     pushCircle(14.25, 4.98, 0.52); // East Islet Cloud-Pad Bonsai trunk
     pushCircle(15.48, 5.68, 0.52); // East Islet Pine trunk
     pushCircle(11.8, 3.5, 0.36);   // East Islet channel beacon post
-
-    // Emergent Lake Boulders
-    pushCircle(4.8, -2.4, 1.48);
-    pushCircle(6.15, -1.75, 0.82);
-    pushCircle(-8.6, 9.8, 1.35);
-    pushCircle(20.6, -9.8, 1.52);
+    if (curY < 0.72) {
+      pushCircle(6.15, -1.75, 0.82); // Low small boulder beside emergent rock
+    }
 
     // Southeast Campsite A-Frame Tent & Stone Campfire Ring
     const [campBaseX, campBaseZ] = this.getShoreWorldPoint(0.74, 2.5);
@@ -904,11 +902,13 @@ export class CoveEnvironment {
     }
 
     // 4. Expanded Walkable Perimeter:
-    //    - North/NE forest & waterfall: shoreRadius + 7.8m
+    //    - North/NE forest & waterfall ledges: shoreRadius + 7.8m (+ extra NE cliff room)
     //    - Expanded South/SW/SE Vietnamese Village & Park terrace: shoreRadius + 30.0m!
     const ang = Math.atan2(rz, rx);
     const southExpansion = THREE.MathUtils.smoothstep(rz, 4.0, 20.0) * 22.5;
-    const maxR = this.getShoreRadius(ang) + 7.8 + southExpansion;
+    const neWaterfallExpansion =
+      THREE.MathUtils.smoothstep(rx, 16.0, 26.0) * THREE.MathUtils.smoothstep(-rz, 12.0, 22.0) * 7.5;
+    const maxR = this.getShoreRadius(ang) + 7.8 + southExpansion + neWaterfallExpansion;
     const ellipDist = Math.hypot(rx * 0.92, rz * 0.96);
     if (ellipDist > maxR) {
       const scale = maxR / ellipDist;
