@@ -273,60 +273,134 @@ export function buildVietnameseVillageAndPark(
   const sharedLampGlassMat = new THREE.MeshBasicMaterial({ color: 0xffe49e });
   lampGlassMaterials.push(sharedLampGlassMat);
 
-  // Helper: curved tiled sidewalk ribbon following a list of (x, z) waypoints
+  // Helper: Seamless continuous curved tiled sidewalk ribbon (CatmullRomCurve3)
+  // Conforms smoothly to terrain, zero overlapping boxes, zero Z-fighting, continuous tile UVs!
   const buildTiledPath = (
     points: [number, number][],
     width: number,
     useTerracotta: boolean,
-    withCurbs: boolean
+    withCurbs: boolean,
+    layerOffset = 0
   ) => {
-    const tex = (useTerracotta ? terracottaTex : sidewalkTex).clone();
-    tex.needsUpdate = true;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+    if (points.length < 2) return;
+    const ctrl = points.map(([px, pz]) => new THREE.Vector3(px, 0, pz));
+    const curve = new THREE.CatmullRomCurve3(ctrl, false, 'centripetal', 0.45);
+    const totalLen = curve.getLength();
+    const steps = Math.max(12, Math.ceil(totalLen / 0.65));
 
-    for (let i = 0; i < points.length - 1; i++) {
-      const [x1, z1] = points[i];
-      const [x2, z2] = points[i + 1];
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const segLen = Math.hypot(dx, dz);
-      if (segLen < 0.1) continue;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
 
-      const mx = (x1 + x2) * 0.5;
-      const mz = (z1 + z2) * 0.5;
-      const yaw = Math.atan2(dx, dz);
-      const y = getGroundY(mx, mz) + 0.045;
+    const curbPositions: number[] = [];
+    const curbIndices: number[] = [];
 
-      const segTex = tex.clone();
-      segTex.needsUpdate = true;
-      segTex.repeat.set(Math.max(1, width * 0.75), Math.max(1, segLen * 0.75));
-      const mat = new THREE.MeshStandardMaterial({
-        map: segTex,
-        roughness: 0.84,
-        metalness: 0.02
-      });
+    const halfW = width * 0.5;
+    const curbW = 0.16;
+    const tileScale = useTerracotta ? 0.65 : 0.72;
+    let accumLen = 0;
+    let prevPt = curve.getPoint(0);
 
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(width, 0.09, segLen + 0.35), mat);
-      slab.position.set(mx, y, mz);
-      slab.rotation.y = yaw;
-      slab.receiveShadow = true;
-      group.add(slab);
+    // Pre-sample smoothed heights along the ribbon so the sidewalk never ripples or clips grass
+    const rawCenters: { x: number; z: number; nx: number; nz: number; y: number; dist: number }[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const pt = curve.getPoint(t);
+      const tan = curve.getTangent(t);
+      if (i > 0) accumLen += pt.distanceTo(prevPt);
+      prevPt = pt;
 
-      // Vietnamese stone curb edges (`bó vỉa hè`)
-      if (withCurbs) {
-        for (const side of [-1, 1]) {
-          const curb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, segLen + 0.32), curbMat);
-          const ox = Math.cos(yaw) * side * (width * 0.5 + 0.08);
-          const oz = -Math.sin(yaw) * side * (width * 0.5 + 0.08);
-          curb.position.set(mx + ox, y + 0.025, mz + oz);
-          curb.rotation.y = yaw;
-          curb.receiveShadow = true;
-          curb.castShadow = true;
-          group.add(curb);
-        }
+      const tLen = Math.hypot(tan.x, tan.z) || 1;
+      const nx = -tan.z / tLen;
+      const nz = tan.x / tLen;
+
+      const yC = getGroundY(pt.x, pt.z);
+      const yL = getGroundY(pt.x + nx * halfW, pt.z + nz * halfW);
+      const yR = getGroundY(pt.x - nx * halfW, pt.z - nz * halfW);
+      // Lift cleanly above terrain fbm ripple (+0.11m) + layerOffset so zero grass pokes through
+      const y = Math.max(yC, yL, yR) + 0.11 + layerOffset;
+      rawCenters.push({ x: pt.x, z: pt.z, nx, nz, y, dist: accumLen });
+    }
+
+    // 3-tap height smoothing pass for buttery-smooth ramps
+    const smoothY = rawCenters.map((c, idx) => {
+      const prev = rawCenters[Math.max(0, idx - 1)].y;
+      const next = rawCenters[Math.min(rawCenters.length - 1, idx + 1)].y;
+      return prev * 0.25 + c.y * 0.5 + next * 0.25;
+    });
+
+    for (let i = 0; i <= steps; i++) {
+      const { x, z, nx, nz, dist } = rawCenters[i];
+      const yTop = smoothY[i];
+      const vCoord = dist * tileScale;
+
+      // Left & Right top vertices for the tiled surface
+      positions.push(x + nx * halfW, yTop, z + nz * halfW);
+      uvs.push(0, vCoord);
+      positions.push(x - nx * halfW, yTop, z - nz * halfW);
+      uvs.push(width * tileScale, vCoord);
+
+      if (i < steps) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        indices.push(a, c, b, b, c, d);
+      }
+
+      // Continuous beveled stone curbs extending 0.30m down into the ground (never float!)
+      const yBot = yTop - 0.32;
+      const yCurbTop = withCurbs ? yTop + 0.045 : yTop;
+      const outer = halfW + (withCurbs ? curbW : 0.06);
+
+      // Left curb profile (4 verts per step: innerTop, outerTop, outerBot, innerBot -> 2 visible faces)
+      // Right curb profile (4 verts per step)
+      curbPositions.push(
+        // Left side (0, 1, 2)
+        x + nx * halfW, yCurbTop, z + nz * halfW,
+        x + nx * outer, yCurbTop, z + nz * outer,
+        x + nx * outer, yBot, z + nz * outer,
+        // Right side (3, 4, 5)
+        x - nx * halfW, yCurbTop, z - nz * halfW,
+        x - nx * outer, yCurbTop, z - nz * outer,
+        x - nx * outer, yBot, z - nz * outer
+      );
+
+      if (i < steps) {
+        const base = i * 6;
+        const nxt = (i + 1) * 6;
+        // Left curb top + outer wall
+        curbIndices.push(base + 0, base + 1, nxt + 0, base + 1, nxt + 1, nxt + 0);
+        curbIndices.push(base + 1, base + 2, nxt + 1, base + 2, nxt + 2, nxt + 1);
+        // Right curb top + outer wall
+        curbIndices.push(base + 3, nxt + 3, base + 4, base + 4, nxt + 3, nxt + 4);
+        curbIndices.push(base + 4, nxt + 4, base + 5, base + 5, nxt + 4, nxt + 5);
       }
     }
+
+    const pathGeo = new THREE.BufferGeometry();
+    pathGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    pathGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    pathGeo.setIndex(indices);
+    pathGeo.computeVertexNormals();
+
+    const pathMat = new THREE.MeshStandardMaterial({
+      map: useTerracotta ? terracottaTex : sidewalkTex,
+      roughness: 0.84,
+      metalness: 0.02
+    });
+    const pathMesh = new THREE.Mesh(pathGeo, pathMat);
+    pathMesh.receiveShadow = true;
+    group.add(pathMesh);
+
+    const curbGeo = new THREE.BufferGeometry();
+    curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPositions, 3));
+    curbGeo.setIndex(curbIndices);
+    curbGeo.computeVertexNormals();
+    const curbMesh = new THREE.Mesh(curbGeo, curbMat);
+    curbMesh.receiveShadow = true;
+    curbMesh.castShadow = true;
+    group.add(curbMesh);
   };
 
   // Helper: Vietnamese park streetlamp
@@ -574,7 +648,7 @@ export function buildVietnameseVillageAndPark(
     [34, 24],
     [39, 13]
   ];
-  buildTiledPath(promenadePoints, 3.8, false, true);
+  buildTiledPath(promenadePoints, 3.8, false, true, 0.0);
 
   // =========================================================================
   // 2. EXPANDED LAKESIDE PARK PLAZA & HEXAGONAL PAVILION (`công viên & chòi lục giác`)
@@ -584,12 +658,11 @@ export function buildVietnameseVillageAndPark(
   const parkCenterZ = 42;
   const parkY = getGroundY(parkCenterX, parkCenterZ);
 
-  // Circular tiled park plaza
-  const plazaTex = sidewalkTex.clone();
-  plazaTex.needsUpdate = true;
+  // Circular tiled park plaza (cleanly raised above paths so zero Z-fighting at entry points!)
+  const plazaTex = createVietnameseSidewalkTexture();
   plazaTex.repeat.set(8, 8);
   const plazaSlab = new THREE.Mesh(
-    new THREE.CylinderGeometry(8.5, 8.8, 0.14, 32),
+    new THREE.CylinderGeometry(8.5, 8.8, 0.24, 32),
     new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.84 })
   );
   plazaSlab.position.set(parkCenterX, parkY + 0.05, parkCenterZ);
@@ -609,7 +682,8 @@ export function buildVietnameseVillageAndPark(
     ],
     2.8,
     false,
-    true
+    true,
+    0.014
   );
 
   // Traditional Vietnamese Hexagonal Park Pavilion (`chòi lục giác ven hồ` — walkable inside!)
@@ -676,7 +750,7 @@ export function buildVietnameseVillageAndPark(
     [16, 48],
     [24, 42]
   ];
-  buildTiledPath(villageMainLane, 3.2, true, true);
+  buildTiledPath(villageMainLane, 3.2, true, true, 0.024);
 
   const westAlley: [number, number][] = [
     [-19, 30],
@@ -684,7 +758,7 @@ export function buildVietnameseVillageAndPark(
     [-22, 46],
     [-9, 43]
   ];
-  buildTiledPath(westAlley, 2.6, true, false);
+  buildTiledPath(westAlley, 2.6, true, false, 0.032);
 
   // Village alley lamps
   addStreetLamp(-8.5, 45.5, true);
