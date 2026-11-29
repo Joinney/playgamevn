@@ -380,8 +380,7 @@ export class MessengerSkinnedPlayer {
     isFishing = false,
     torsoYaw = 0,
     torsoPitch = 0,
-    rightElbowTargetWorld?: THREE.Vector3,
-    leftElbowTargetWorld?: THREE.Vector3
+    pelvisYaw = 0
   ): void {
     if (!this.isReady || this.bones.length < 22) return;
 
@@ -400,9 +399,13 @@ export class MessengerSkinnedPlayer {
       const rowPitch = -strokeSin * 0.32 * oarActivity;
       const surgeZ = -strokeSin * 0.045 * oarActivity;
 
-      // Root position places pelvis and skirt perfectly seated on top of the middle bench at y = 0.49
-      this.root.position.set(0, -0.06, -0.015 + (isFishing ? 0 : surgeZ));
-      this.root.rotation.set(0, 0, 0);
+      // Full 360-degree bench swivel: rotate root (pelvis + thighs + knees + shoes) by pelvisYaw
+      // and scoot seat smoothly across the bench so legs clear the front edge at 0 deg and drop
+      // cleanly into the aft footwell when facing 180 deg astern!
+      const benchSeatZ = -0.070 + Math.cos(pelvisYaw) * 0.055;
+      const activeZ = isFishing || Math.abs(pelvisYaw) > 0.02 ? benchSeatZ : -0.015 + surgeZ;
+      this.root.position.set(0, -0.06, activeZ);
+      this.root.rotation.set(0, pelvisYaw, 0);
 
       // 1. Pelvis (bone_0): Pitch slightly backward (-0.12 rad) so skirt sits on bench thwart
       if (this.restPositions[0]) {
@@ -413,17 +416,18 @@ export class MessengerSkinnedPlayer {
         this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelvis);
       }
 
-      // Torso & head
+      // Torso & head (only natural anatomical spine twist, never 180-deg owl twist!)
+      const safeSpineYaw = THREE.MathUtils.clamp(torsoYaw, -0.42, 0.42);
       if (isFishing) {
-        this.bones[1].rotation.set(torsoPitch * 0.45, torsoYaw * 0.40, 0);
-        this.bones[2].rotation.set(torsoPitch * 0.35, torsoYaw * 0.35, 0);
-        this.bones[3].rotation.set(torsoPitch * 0.20, torsoYaw * 0.25, 0);
+        this.bones[1].rotation.set(torsoPitch * 0.45, safeSpineYaw * 0.40, 0);
+        this.bones[2].rotation.set(torsoPitch * 0.35, safeSpineYaw * 0.35, 0);
+        this.bones[3].rotation.set(torsoPitch * 0.20, safeSpineYaw * 0.25, 0);
         this.bones[4].rotation.set(-torsoPitch * 0.20, 0, 0);
         this.bones[5].rotation.set(-torsoPitch * 0.20, 0, 0);
       } else {
-        this.bones[1].rotation.set(rowPitch * 0.55, 0, 0);
-        this.bones[2].rotation.set(rowPitch * 0.25, 0, 0);
-        this.bones[3].rotation.set(rowPitch * 0.20, 0, 0);
+        this.bones[1].rotation.set(rowPitch * 0.55, safeSpineYaw * 0.40, 0);
+        this.bones[2].rotation.set(rowPitch * 0.25, safeSpineYaw * 0.35, 0);
+        this.bones[3].rotation.set(rowPitch * 0.20, safeSpineYaw * 0.25, 0);
         this.bones[4].rotation.set(-rowPitch * 0.35, 0, 0);
         this.bones[5].rotation.set(-rowPitch * 0.35, 0, 0);
       }
@@ -433,11 +437,14 @@ export class MessengerSkinnedPlayer {
       if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
 
       // 2. Thighs (bone_14 = Right Hip, bone_18 = Left Hip):
-      // Rotate -1.50 rad (~86 deg) around X to project thighs forward (+Z) horizontally on the bench!
+      // Rotate -1.50 rad (~86 deg) around X to project thighs forward horizontally on the bench,
+      // with subtle natural leg straddle when swiveling sideways across the bench (+-90 deg)!
       if (this.restQuaternions[14] && this.restQuaternions[18]) {
-        const qHip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.50);
-        this.bones[14].quaternion.copy(this.restQuaternions[14]).multiply(qHip);
-        this.bones[18].quaternion.copy(this.restQuaternions[18]).multiply(qHip);
+        const straddleSplay = Math.pow(Math.sin(pelvisYaw), 2.0) * 0.28;
+        const qHipR = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.50, 0, -straddleSplay, 'XYZ'));
+        const qHipL = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.50, 0, straddleSplay, 'XYZ'));
+        this.bones[14].quaternion.copy(this.restQuaternions[14]).multiply(qHipR);
+        this.bones[18].quaternion.copy(this.restQuaternions[18]).multiply(qHipL);
       }
 
       // 3. Calves / Knees (bone_15 = Right Knee, bone_19 = Left Knee):

@@ -1218,13 +1218,9 @@ export class SkiffAndAngler {
       const curR = leapProgress < 0.45 ? new THREE.Vector3(0.08, 0.42, 0.24) : new THREE.Vector3(0.19, 0.31, 0.42);
       this.dynamicRodLeftGripWorld.copy(this.anglerPivot.localToWorld(curL.clone()));
       this.dynamicRodRightGripWorld.copy(this.anglerPivot.localToWorld(curR.clone()));
-      const curYaw = rig.pelvisGroup.rotation.y + rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
-      this.currentTorsoYaw = curYaw;
+      const spineTwistYaw = rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
+      this.currentTorsoYaw = spineTwistYaw;
       this.currentTorsoPitch = leapProgress < 0.45 ? -0.44 * Math.sin((leapProgress / 0.45) * Math.PI * 0.85) : 0.12;
-
-      rig.root.updateMatrixWorld(true);
-      const rightElbowWorld = rig.rightForearm.getWorldPosition(new THREE.Vector3());
-      const leftElbowWorld = rig.leftForearm.getWorldPosition(new THREE.Vector3());
 
       this.messengerPlayer.update(
         dt,
@@ -1238,8 +1234,7 @@ export class SkiffAndAngler {
         true,
         this.currentTorsoYaw,
         this.currentTorsoPitch,
-        rightElbowWorld,
-        leftElbowWorld
+        rig.pelvisGroup.rotation.y
       );
       return;
     }
@@ -1291,12 +1286,8 @@ export class SkiffAndAngler {
       const holdR = new THREE.Vector3(0.21, handY - 0.02, 0.39);
       this.dynamicRodLeftGripWorld.copy(this.anglerPivot.localToWorld(holdL));
       this.dynamicRodRightGripWorld.copy(this.anglerPivot.localToWorld(holdR));
-      this.currentTorsoYaw = curYaw;
+      this.currentTorsoYaw = rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
       this.currentTorsoPitch = targetPitch;
-
-      rig.root.updateMatrixWorld(true);
-      const rightElbowWorld = rig.rightForearm.getWorldPosition(new THREE.Vector3());
-      const leftElbowWorld = rig.leftForearm.getWorldPosition(new THREE.Vector3());
 
       this.messengerPlayer.update(
         dt,
@@ -1310,8 +1301,7 @@ export class SkiffAndAngler {
         true,
         this.currentTorsoYaw,
         this.currentTorsoPitch,
-        rightElbowWorld,
-        leftElbowWorld
+        rig.pelvisGroup.rotation.y
       );
       return;
     }
@@ -1358,10 +1348,6 @@ export class SkiffAndAngler {
       rig.leftWrist.rotation.set(0.22, 0, -0.18);
       rig.rightWrist.rotation.set(0.22, 0, 0.18);
 
-      rig.root.updateMatrixWorld(true);
-      const rightElbowWorld = rig.rightForearm.getWorldPosition(new THREE.Vector3());
-      const leftElbowWorld = rig.leftForearm.getWorldPosition(new THREE.Vector3());
-
       this.messengerPlayer.update(
         dt,
         this.locomotionMode,
@@ -1372,10 +1358,9 @@ export class SkiffAndAngler {
         rightGripWorld,
         leftGripWorld,
         false,
+        rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y,
         0,
-        0,
-        rightElbowWorld,
-        leftElbowWorld
+        rig.pelvisGroup.rotation.y
       );
       return;
     }
@@ -1482,12 +1467,8 @@ export class SkiffAndAngler {
     this.anglerPivot.updateMatrixWorld(true);
     this.dynamicRodLeftGripWorld.copy(this.anglerPivot.localToWorld(leftForeGrip.clone()));
     this.dynamicRodRightGripWorld.copy(this.anglerPivot.localToWorld(rightHandTarget.clone()));
-    this.currentTorsoYaw = curFacingYaw;
+    this.currentTorsoYaw = rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
     this.currentTorsoPitch = activeSpinPitch;
-
-    rig.root.updateMatrixWorld(true);
-    const rightElbowWorld = rig.rightForearm.getWorldPosition(new THREE.Vector3());
-    const leftElbowWorld = rig.leftForearm.getWorldPosition(new THREE.Vector3());
 
     this.messengerPlayer.update(
       dt,
@@ -1501,8 +1482,7 @@ export class SkiffAndAngler {
       true,
       this.currentTorsoYaw,
       this.currentTorsoPitch,
-      rightElbowWorld,
-      leftElbowWorld
+      rig.pelvisGroup.rotation.y
     );
 
     // Bobber
