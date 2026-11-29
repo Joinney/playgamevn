@@ -357,13 +357,16 @@ export class MessengerSkinnedPlayer {
     oarPhase: number,
     oarActivity: number,
     rightHandTargetWorld?: THREE.Vector3,
-    leftHandTargetWorld?: THREE.Vector3
+    leftHandTargetWorld?: THREE.Vector3,
+    isFishing = false,
+    torsoYaw = 0,
+    torsoPitch = 0
   ): void {
     if (!this.isReady || this.bones.length < 22) return;
 
     if (mode === 'boating') {
       // -------------------------------------------------------------
-      // BOATING: Seated firmly on bench with authentic rowing IK
+      // BOATING: Seated firmly on bench with authentic rowing / fishing IK
       // -------------------------------------------------------------
       if (this.mixer) {
         this.mixer.stopAllAction();
@@ -377,70 +380,167 @@ export class MessengerSkinnedPlayer {
       const surgeZ = -strokeSin * 0.045 * oarActivity;
 
       // Root position places pelvis and skirt perfectly seated on top of the middle bench at y = 0.49
-      this.root.position.set(0, 0.068, -0.015 + surgeZ);
+      this.root.position.set(0, -0.06, -0.015 + (isFishing ? 0 : surgeZ));
       this.root.rotation.set(0, 0, 0);
 
-      // Pelvis at rest pose
+      // 1. Pelvis (bone_0): Pitch slightly backward (-0.12 rad) so skirt sits on bench thwart
       if (this.restPositions[0]) {
         this.bones[0].position.copy(this.restPositions[0]);
       }
       if (this.restQuaternions[0]) {
-        this.bones[0].quaternion.copy(this.restQuaternions[0]);
+        const qPelvis = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.12);
+        this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelvis);
       }
 
-      this.bones[1].rotation.set(rowPitch * 0.55, 0, 0);
-      this.bones[2].rotation.set(rowPitch * 0.25, 0, 0);
-      this.bones[3].rotation.set(rowPitch * 0.20, 0, 0);
+      // Torso & head
+      if (isFishing) {
+        this.bones[1].rotation.set(torsoPitch * 0.45, torsoYaw * 0.40, 0);
+        this.bones[2].rotation.set(torsoPitch * 0.35, torsoYaw * 0.35, 0);
+        this.bones[3].rotation.set(torsoPitch * 0.20, torsoYaw * 0.25, 0);
+        this.bones[4].rotation.set(-torsoPitch * 0.20, 0, 0);
+        this.bones[5].rotation.set(-torsoPitch * 0.20, 0, 0);
+      } else {
+        this.bones[1].rotation.set(rowPitch * 0.55, 0, 0);
+        this.bones[2].rotation.set(rowPitch * 0.25, 0, 0);
+        this.bones[3].rotation.set(rowPitch * 0.20, 0, 0);
+        this.bones[4].rotation.set(-rowPitch * 0.35, 0, 0);
+        this.bones[5].rotation.set(-rowPitch * 0.35, 0, 0);
+      }
 
-      // Head & neck counter-pitch so eyes look ahead at the horizon
-      this.bones[4].rotation.set(-rowPitch * 0.35, 0, 0);
-      this.bones[5].rotation.set(-rowPitch * 0.35, 0, 0);
+      // 2. Thighs (bone_14 = Right Hip, bone_18 = Left Hip):
+      // Rotate -1.50 rad (~86 deg) around X to project thighs forward (+Z) horizontally on the bench!
+      if (this.restQuaternions[14] && this.restQuaternions[18]) {
+        const qHip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.50);
+        this.bones[14].quaternion.copy(this.restQuaternions[14]).multiply(qHip);
+        this.bones[18].quaternion.copy(this.restQuaternions[18]).multiply(qHip);
+      }
 
-      // Natural seated leg angles:
-      // Thighs bend forward 90 degrees onto the bench
-      this.bones[15].rotation.set(-1.50, -0.08, 0);
-      this.bones[19].rotation.set(-1.50, 0.08, 0);
+      // 3. Calves / Knees (bone_15 = Right Knee, bone_19 = Left Knee):
+      // Rotate +1.55 rad (~89 deg) around X to drop calves straight down (-Y) toward the floorboards!
+      if (this.restQuaternions[15] && this.restQuaternions[19]) {
+        const qKnee = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.55);
+        this.bones[15].quaternion.copy(this.restQuaternions[15]).multiply(qKnee);
+        this.bones[19].quaternion.copy(this.restQuaternions[19]).multiply(qKnee);
+      }
 
-      // Calves bend down 90 degrees toward the boat floor
-      this.bones[16].rotation.set(1.48, 0, 0);
-      this.bones[20].rotation.set(1.48, 0, 0);
+      // 4. Feet / Ankles (bone_16 = Right Ankle, bone_20 = Left Ankle):
+      // Rest flat on the boat floorboards
+      if (this.restQuaternions[16] && this.restQuaternions[20]) {
+        const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.15);
+        this.bones[16].quaternion.copy(this.restQuaternions[16]).multiply(qAnkle);
+        this.bones[20].quaternion.copy(this.restQuaternions[20]).multiply(qAnkle);
+      }
+      if (this.restQuaternions[17] && this.restQuaternions[21]) {
+        this.bones[17].quaternion.copy(this.restQuaternions[17]);
+        this.bones[21].quaternion.copy(this.restQuaternions[21]);
+      }
 
-      // Feet flat on floorboards
-      this.bones[17].rotation.set(-0.15, 0, 0);
-      this.bones[21].rotation.set(-0.15, 0, 0);
-
-      // Two-Bone IK for arms: Hands firmly grip the oar handles
+      // Two-Bone IK for arms
       this.root.updateMatrixWorld(true);
       if (rightHandTargetWorld && leftHandTargetWorld) {
-        // Right arm: shoulder = bone_7, elbow = bone_8, wrist = bone_9
-        this.solveTwoBoneIK(
-          this.bones[7],
-          this.bones[8],
-          this.bones[9],
-          rightHandTargetWorld,
-          new THREE.Vector3(0.45, -0.75, -0.25)
-        );
-        // Left arm: shoulder = bone_11, elbow = bone_12, wrist = bone_13
-        this.solveTwoBoneIK(
-          this.bones[11],
-          this.bones[12],
-          this.bones[13],
-          leftHandTargetWorld,
-          new THREE.Vector3(-0.45, -0.75, -0.25)
-        );
+        if (isFishing) {
+          this.solveTwoBoneIK(
+            this.bones[7],
+            this.bones[8],
+            this.bones[9],
+            rightHandTargetWorld,
+            new THREE.Vector3(0.35, -0.85, -0.15)
+          );
+          this.solveTwoBoneIK(
+            this.bones[11],
+            this.bones[12],
+            this.bones[13],
+            leftHandTargetWorld,
+            new THREE.Vector3(-0.35, -0.85, -0.15)
+          );
+          this.bones[9].rotation.set(0.12, 0.0, 0.45);
+          this.bones[13].rotation.set(0.12, 0.0, -0.45);
+        } else {
+          // Right arm: shoulder = bone_7, elbow = bone_8, wrist = bone_9
+          this.solveTwoBoneIK(
+            this.bones[7],
+            this.bones[8],
+            this.bones[9],
+            rightHandTargetWorld,
+            new THREE.Vector3(0.45, -0.75, -0.25)
+          );
+          // Left arm: shoulder = bone_11, elbow = bone_12, wrist = bone_13
+          this.solveTwoBoneIK(
+            this.bones[11],
+            this.bones[12],
+            this.bones[13],
+            leftHandTargetWorld,
+            new THREE.Vector3(-0.45, -0.75, -0.25)
+          );
 
-        // Wrists angled naturally wrapping around cylindrical wooden handles
-        this.bones[9].rotation.set(0.18, 0.0, 0.26);
-        this.bones[13].rotation.set(0.18, 0.0, -0.26);
+          // Wrists angled naturally wrapping around cylindrical wooden handles
+          this.bones[9].rotation.set(0.18, 0.0, 0.26);
+          this.bones[13].rotation.set(0.18, 0.0, -0.26);
+        }
       }
     } else {
       // -------------------------------------------------------------
-      // ON FOOT: Running, sprinting, jumping in air, idle & AFK fidgets
+      // ON FOOT: Running, sprinting, jumping in air, idle & AFK fidgets OR Fishing
       // -------------------------------------------------------------
       this.root.position.set(0, 0, 0);
       this.root.rotation.set(0, 0, 0);
 
-      if (isJumping) {
+      if (isFishing) {
+        if (this.mixer) {
+          this.mixer.stopAllAction();
+        }
+
+        if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
+        if (this.restQuaternions[0]) this.bones[0].quaternion.copy(this.restQuaternions[0]);
+
+        this.bones[1].rotation.set(torsoPitch * 0.45, torsoYaw * 0.40, 0);
+        this.bones[2].rotation.set(torsoPitch * 0.35, torsoYaw * 0.35, 0);
+        this.bones[3].rotation.set(torsoPitch * 0.20, torsoYaw * 0.25, 0);
+        this.bones[4].rotation.set(-torsoPitch * 0.20, 0, 0);
+        this.bones[5].rotation.set(-torsoPitch * 0.20, 0, 0);
+
+        // Athletic standing stance for fishing:
+        if (this.restQuaternions[14] && this.restQuaternions[18]) {
+          const qHipR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.15);
+          const qHipL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.05);
+          this.bones[14].quaternion.copy(this.restQuaternions[14]).multiply(qHipR);
+          this.bones[18].quaternion.copy(this.restQuaternions[18]).multiply(qHipL);
+        }
+        if (this.restQuaternions[15] && this.restQuaternions[19]) {
+          const qKneeR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.25);
+          const qKneeL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.05);
+          this.bones[15].quaternion.copy(this.restQuaternions[15]).multiply(qKneeR);
+          this.bones[19].quaternion.copy(this.restQuaternions[19]).multiply(qKneeL);
+        }
+        if (this.restQuaternions[16] && this.restQuaternions[20]) {
+          this.bones[16].quaternion.copy(this.restQuaternions[16]);
+          this.bones[20].quaternion.copy(this.restQuaternions[20]);
+        }
+        if (this.restQuaternions[17] && this.restQuaternions[21]) {
+          this.bones[17].quaternion.copy(this.restQuaternions[17]);
+          this.bones[21].quaternion.copy(this.restQuaternions[21]);
+        }
+
+        this.root.updateMatrixWorld(true);
+        if (rightHandTargetWorld && leftHandTargetWorld) {
+          this.solveTwoBoneIK(
+            this.bones[7],
+            this.bones[8],
+            this.bones[9],
+            rightHandTargetWorld,
+            new THREE.Vector3(0.35, -0.85, -0.15)
+          );
+          this.solveTwoBoneIK(
+            this.bones[11],
+            this.bones[12],
+            this.bones[13],
+            leftHandTargetWorld,
+            new THREE.Vector3(-0.35, -0.85, -0.15)
+          );
+          this.bones[9].rotation.set(0.12, 0.0, 0.45);
+          this.bones[13].rotation.set(0.12, 0.0, -0.45);
+        }
+      } else if (isJumping) {
         this.fadeToAction('air', 0.12);
         this.afkTimer = 0;
       } else if (locoSpeed > 0.08) {
@@ -472,7 +572,7 @@ export class MessengerSkinnedPlayer {
         }
       }
 
-      if (this.mixer) {
+      if (!isFishing && this.mixer) {
         this.mixer.update(dt);
       }
     }
