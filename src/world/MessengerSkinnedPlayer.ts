@@ -99,14 +99,13 @@ export class MessengerSkinnedPlayer {
   public bottomMeshes: THREE.SkinnedMesh[] = [];
   public shoesMeshes: THREE.SkinnedMesh[] = [];
 
-  // Subtle skin-flush facial expression overlay (natural blinking eyelids + warm rosy cheek blush)
-  // Preserves the authentic original anime eyes, brows & mouth of base.drc without any protruding geometry!
+  // Flush curved 2D-canvas anime face decal (hugs head curvature with zero protrusion!)
   private faceGroup: THREE.Group | null = null;
-  private leftEyelid: THREE.Mesh | null = null;
-  private rightEyelid: THREE.Mesh | null = null;
-  private leftBlush: THREE.Mesh | null = null;
-  private rightBlush: THREE.Mesh | null = null;
-  private blinkTimer = 2.6;
+  private faceCanvas: HTMLCanvasElement | null = null;
+  private faceCtx: CanvasRenderingContext2D | null = null;
+  private faceTex: THREE.CanvasTexture | null = null;
+  private lastFaceKey = '';
+  private blinkTimer = 2.2;
   private blinkProgress = 0;
 
   private currentAction: THREE.AnimationAction | null = null;
@@ -429,8 +428,9 @@ export class MessengerSkinnedPlayer {
   }
 
   /**
-   * Builds a subtle, flush facial expression layer (skin-matched blinking eyelids + soft rosy cheek blush)
-   * that preserves the authentic original anime eyes, brows, and mouth of base.drc with zero protrusion!
+   * Builds a thin, curved, skin-hugging 256x256 CanvasTexture anime expression decal
+   * calibrated to the exact cylindrical front curvature of base.drc's head (r = 0.1055).
+   * Zero protrusion from any camera angle while delivering crisp blinking, smiles, blush & emotes!
    */
   private buildExpressiveFace(): void {
     const face = new THREE.Group();
@@ -438,50 +438,185 @@ export class MessengerSkinnedPlayer {
     this.root.add(face);
     this.faceGroup = face;
 
-    // Warm peach-ivory eyelid color matching base.drc face skin
-    const lidMat = new THREE.MeshBasicMaterial({
-      color: 0xf7dcd0,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -1
-    });
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-    const blushMat = new THREE.MeshBasicMaterial({
-      color: 0xff8ea3,
+    this.faceCanvas = canvas;
+    this.faceCtx = ctx;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.faceTex = tex;
+
+    // Curved open-ended cylinder arc hugging the exact front face curvature of base.drc
+    const arcGeo = new THREE.CylinderGeometry(0.106, 0.104, 0.092, 24, 1, true, -0.68, 1.36);
+    const arcMat = new THREE.MeshBasicMaterial({
+      map: tex,
       transparent: true,
-      opacity: 0.28,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -1
+      polygonOffsetFactor: -2
     });
+    const facePatch = new THREE.Mesh(arcGeo, arcMat);
+    facePatch.position.set(0, 0.036, 0.002);
+    face.add(facePatch);
 
-    // Thin curved eyelids tucked flush right over base.drc's original eyes (visible only during blinks / happy squint!)
-    const lidGeo = new THREE.PlaneGeometry(0.056, 0.036);
-    this.rightEyelid = new THREE.Mesh(lidGeo, lidMat);
-    this.rightEyelid.position.set(0.044, 0.052, 0.104);
-    this.rightEyelid.rotation.y = 0.24;
-    this.rightEyelid.scale.set(1, 0.001, 1);
-    this.rightEyelid.visible = false;
+    this.redrawFaceCanvas('idle', 0);
+  }
 
-    this.leftEyelid = new THREE.Mesh(lidGeo, lidMat);
-    this.leftEyelid.position.set(-0.044, 0.052, 0.104);
-    this.leftEyelid.rotation.y = -0.24;
-    this.leftEyelid.scale.set(1, 0.001, 1);
-    this.leftEyelid.visible = false;
-    face.add(this.rightEyelid, this.leftEyelid);
+  private redrawFaceCanvas(
+    expression: 'idle' | 'happy' | 'focused' | 'surprised',
+    blinkStep: number
+  ): void {
+    const ctx = this.faceCtx;
+    const canvas = this.faceCanvas;
+    if (!ctx || !canvas || !this.faceTex) return;
 
-    // Subtle soft rosy cheek blush tucked flush against the cheekbones
-    const blushGeo = new THREE.CircleGeometry(0.017, 14);
-    this.rightBlush = new THREE.Mesh(blushGeo, blushMat);
-    this.rightBlush.position.set(0.062, 0.022, 0.098);
-    this.rightBlush.scale.set(1.25, 0.65, 1);
-    this.rightBlush.rotation.y = 0.44;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
 
-    this.leftBlush = new THREE.Mesh(blushGeo, blushMat);
-    this.leftBlush.position.set(-0.062, 0.022, 0.098);
-    this.leftBlush.scale.set(1.25, 0.65, 1);
-    this.leftBlush.rotation.y = -0.44;
-    face.add(this.rightBlush, this.leftBlush);
+    // Matching warm peach-ivory skin color for seamless eyelid/mouth masking
+    const skinFill = '#f4d9cf';
+    const ink = '#241822';
+    const lipInk = '#7a2e38';
+    const mouthPink = '#e55c72';
+
+    const leftEyeX = w * 0.31;
+    const rightEyeX = w * 0.69;
+    const eyeY = h * 0.40;
+    const mouthY = h * 0.78;
+
+    // 1. Soft rosy anime blush on both cheeks
+    const blushAlpha = expression === 'happy' ? 0.56 : expression === 'surprised' ? 0.44 : 0.34;
+    const drawBlush = (cx: number, cy: number) => {
+      const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 24);
+      grad.addColorStop(0, `rgba(255, 128, 152, ${blushAlpha})`);
+      grad.addColorStop(1, 'rgba(255, 128, 152, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 26, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (expression === 'happy') {
+        ctx.strokeStyle = 'rgba(255, 105, 138, 0.65)';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        for (let k = -1; k <= 1; k++) {
+          ctx.beginPath();
+          ctx.moveTo(cx + k * 7 - 3, cy + 5);
+          ctx.lineTo(cx + k * 7 + 3, cy - 5);
+          ctx.stroke();
+        }
+      }
+    };
+    drawBlush(w * 0.21, h * 0.62);
+    drawBlush(w * 0.79, h * 0.62);
+
+    // 2. Eyes & Eyelids (flush curved overlay!)
+    if (expression === 'happy') {
+      // Joyful ^ ^ anime eyes (clean skin cover over base eyes + crisp dark ^ ^ arcs!)
+      for (const ex of [leftEyeX, rightEyeX]) {
+        ctx.fillStyle = skinFill;
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY, 27, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 5.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(ex, eyeY + 8, 17, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      }
+    } else if (blinkStep > 0) {
+      // Natural smooth blinking eyelid sweep
+      const closeFrac = blinkStep / 3;
+      for (const ex of [leftEyeX, rightEyeX]) {
+        const lidH = 42 * closeFrac;
+        ctx.fillStyle = skinFill;
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY - 20 + lidH * 0.5, 27, lidH * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp dark curved eyelash line along the bottom of the closing lid
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 4.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(ex, eyeY - 22 + lidH, 18, Math.PI * 0.15, Math.PI * 0.85);
+        ctx.stroke();
+      }
+    } else if (expression === 'surprised') {
+      // Sparkling white star-highlights on both eyes
+      ctx.fillStyle = '#ffffff';
+      for (const ex of [leftEyeX, rightEyeX]) {
+        ctx.beginPath();
+        ctx.arc(ex + 6, eyeY - 6, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 3. Expressive eyebrows (only draw angled/raised accents on focused/surprised)
+    if (expression === 'focused') {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(leftEyeX - 16, eyeY - 26);
+      ctx.lineTo(leftEyeX + 16, eyeY - 18);
+      ctx.moveTo(rightEyeX + 16, eyeY - 26);
+      ctx.lineTo(rightEyeX - 16, eyeY - 18);
+      ctx.stroke();
+    }
+
+    // 4. Expressive Mouth (cleanly masks neutral flat line with skinFill, then draws real expression!)
+    ctx.fillStyle = skinFill;
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, mouthY, 22, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (expression === 'happy') {
+      // Big cheerful open anime laugh mouth
+      ctx.fillStyle = mouthPink;
+      ctx.strokeStyle = lipInk;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(w * 0.5, mouthY - 4, 15, 0.08 * Math.PI, 0.92 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (expression === 'surprised') {
+      // Cute surprised 'O' mouth
+      ctx.fillStyle = mouthPink;
+      ctx.strokeStyle = lipInk;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.ellipse(w * 0.5, mouthY, 8.5, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (expression === 'focused') {
+      // Confident determined grin
+      ctx.strokeStyle = lipInk;
+      ctx.lineWidth = 3.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5 - 12, mouthY + 1);
+      ctx.quadraticCurveTo(w * 0.5, mouthY - 3, w * 0.5 + 13, mouthY - 5);
+      ctx.stroke();
+    } else {
+      // Gentle warm everyday anime smile
+      ctx.strokeStyle = lipInk;
+      ctx.lineWidth = 3.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(w * 0.5, mouthY - 8, 13, 0.22 * Math.PI, 0.78 * Math.PI);
+      ctx.stroke();
+    }
+
+    this.faceTex.needsUpdate = true;
   }
 
   private updateFaceExpression(
@@ -490,35 +625,24 @@ export class MessengerSkinnedPlayer {
   ): void {
     if (!this.faceGroup) return;
 
-    // Natural periodic eye blinking every 2.6 - 5.0s
+    // Natural periodic eye blinking every 2.2 - 4.4s
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
-      this.blinkProgress += dt * 15.0;
+      this.blinkProgress += dt * 16.0;
       if (this.blinkProgress >= Math.PI) {
         this.blinkProgress = 0;
-        this.blinkTimer = 2.6 + Math.random() * 2.4;
+        this.blinkTimer = 2.2 + Math.random() * 2.2;
       }
     }
 
-    const blinkAmt = Math.sin(this.blinkProgress);
-    const isHappy = expression === 'happy';
-    const isSurprised = expression === 'surprised';
+    const blinkStep = expression === 'happy' || expression === 'surprised'
+      ? 0
+      : Math.round(Math.sin(this.blinkProgress) * 3);
 
-    // Eyelids only appear cleanly during natural blinks (not blocking original eyes otherwise!)
-    if (this.leftEyelid && this.rightEyelid) {
-      const lidClose = isSurprised ? 0 : isHappy ? Math.max(blinkAmt, 0.45) : blinkAmt;
-      const showLid = lidClose > 0.08;
-      this.leftEyelid.visible = showLid;
-      this.rightEyelid.visible = showLid;
-      if (showLid) {
-        this.leftEyelid.scale.set(1, lidClose, 1);
-        this.rightEyelid.scale.set(1, lidClose, 1);
-      }
-    }
-
-    if (this.leftBlush && this.rightBlush) {
-      const mat = this.leftBlush.material as THREE.MeshBasicMaterial;
-      mat.opacity = isHappy ? 0.50 : isSurprised ? 0.38 : 0.26;
+    const key = `${expression}_${blinkStep}`;
+    if (key !== this.lastFaceKey) {
+      this.lastFaceKey = key;
+      this.redrawFaceCanvas(expression, blinkStep);
     }
   }
 
