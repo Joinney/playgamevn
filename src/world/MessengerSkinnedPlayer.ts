@@ -99,20 +99,14 @@ export class MessengerSkinnedPlayer {
   public bottomMeshes: THREE.SkinnedMesh[] = [];
   public shoesMeshes: THREE.SkinnedMesh[] = [];
 
-  // Expressive 3D Anime Face attached directly to bone_5 (head)
+  // Subtle skin-flush facial expression overlay (natural blinking eyelids + warm rosy cheek blush)
+  // Preserves the authentic original anime eyes, brows & mouth of base.drc without any protruding geometry!
   private faceGroup: THREE.Group | null = null;
-  private leftEyeOpen: THREE.Group | null = null;
-  private rightEyeOpen: THREE.Group | null = null;
-  private leftEyeHappy: THREE.Mesh | null = null;
-  private rightEyeHappy: THREE.Mesh | null = null;
-  private leftBrow: THREE.Mesh | null = null;
-  private rightBrow: THREE.Mesh | null = null;
-  private mouthSmile: THREE.Mesh | null = null;
-  private mouthOpen: THREE.Mesh | null = null;
-  private mouthSurprised: THREE.Mesh | null = null;
+  private leftEyelid: THREE.Mesh | null = null;
+  private rightEyelid: THREE.Mesh | null = null;
   private leftBlush: THREE.Mesh | null = null;
   private rightBlush: THREE.Mesh | null = null;
-  private blinkTimer = 2.4;
+  private blinkTimer = 2.6;
   private blinkProgress = 0;
 
   private currentAction: THREE.AnimationAction | null = null;
@@ -171,12 +165,12 @@ export class MessengerSkinnedPlayer {
       side: THREE.DoubleSide
     });
 
-    // Bright, warm, luminous anime skin material for base body (head, face, hands, legs)
+    // Bright, warm peach-ivory anime skin material for base body (head, face, hands, legs)
     this.skinMaterial = new THREE.MeshToonMaterial({
       map: atlasTex,
       gradientMap: skinGrad,
-      color: new THREE.Color(1.12, 1.05, 1.00),
-      emissive: new THREE.Color(0x523426),
+      color: new THREE.Color(1.08, 0.99, 0.93),
+      emissive: new THREE.Color(0x633c2a),
       emissiveIntensity: 0.24,
       side: THREE.DoubleSide
     });
@@ -435,9 +429,8 @@ export class MessengerSkinnedPlayer {
   }
 
   /**
-   * Builds a charming, expressive 3D anime face (sparkling blinking eyes, happy ^ ^ eye arcs,
-   * expressive eyebrows, soft rosy blush cheeks, and dynamic smile / surprised / open mouth)
-   * attached directly to this.root and synced to bone_5 (head) every frame so it always renders!
+   * Builds a subtle, flush facial expression layer (skin-matched blinking eyelids + soft rosy cheek blush)
+   * that preserves the authentic original anime eyes, brows, and mouth of base.drc with zero protrusion!
    */
   private buildExpressiveFace(): void {
     const face = new THREE.Group();
@@ -445,112 +438,50 @@ export class MessengerSkinnedPlayer {
     this.root.add(face);
     this.faceGroup = face;
 
-    const scleraMat = new THREE.MeshBasicMaterial({ color: 0xfffdfd });
-    const irisMat = new THREE.MeshBasicMaterial({ color: 0x1d1421 });
-    const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const browMat = new THREE.MeshBasicMaterial({ color: 0x261a1e });
-    const mouthLineMat = new THREE.MeshBasicMaterial({ color: 0x7c2a32 });
-    const mouthInsideMat = new THREE.MeshBasicMaterial({ color: 0xe85368 });
-    const blushMat = new THREE.MeshBasicMaterial({
-      color: 0xff7b96,
-      transparent: true,
-      opacity: 0.54,
-      depthWrite: false
+    // Warm peach-ivory eyelid color matching base.drc face skin
+    const lidMat = new THREE.MeshBasicMaterial({
+      color: 0xf7dcd0,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1
     });
 
-    // Coordinates calibrated directly to the exposed face of base.drc BELOW hair1.drc bangs!
-    // (In bone_5 local space: bangs end around y=+0.073; exposed face spans y=-0.035..+0.072, z_surface~0.115..0.123)
-    const buildEye = (side: -1 | 1): { open: THREE.Group; happy: THREE.Mesh } => {
-      const open = new THREE.Group();
-      open.position.set(side * 0.044, 0.042, 0.124);
-      open.rotation.y = side * 0.24;
+    const blushMat = new THREE.MeshBasicMaterial({
+      color: 0xff8ea3,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1
+    });
 
-      // Crisp white sclera so eyes pop clearly at any camera distance
-      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.0225, 12, 10), scleraMat);
-      sclera.scale.set(0.95, 1.15, 0.28);
-      open.add(sclera);
+    // Thin curved eyelids tucked flush right over base.drc's original eyes (visible only during blinks / happy squint!)
+    const lidGeo = new THREE.PlaneGeometry(0.056, 0.036);
+    this.rightEyelid = new THREE.Mesh(lidGeo, lidMat);
+    this.rightEyelid.position.set(0.044, 0.052, 0.104);
+    this.rightEyelid.rotation.y = 0.24;
+    this.rightEyelid.scale.set(1, 0.001, 1);
+    this.rightEyelid.visible = false;
 
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0165, 12, 10), irisMat);
-      pupil.position.set(0, 0, 0.0045);
-      pupil.scale.set(0.88, 1.15, 0.30);
-      open.add(pupil);
+    this.leftEyelid = new THREE.Mesh(lidGeo, lidMat);
+    this.leftEyelid.position.set(-0.044, 0.052, 0.104);
+    this.leftEyelid.rotation.y = -0.24;
+    this.leftEyelid.scale.set(1, 0.001, 1);
+    this.leftEyelid.visible = false;
+    face.add(this.rightEyelid, this.leftEyelid);
 
-      const glintTop = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 8, 6), catchlightMat);
-      glintTop.position.set(side * 0.0048, 0.0065, 0.0085);
-      glintTop.scale.set(1, 1, 0.35);
-      open.add(glintTop);
-
-      const glintBot = new THREE.Mesh(new THREE.SphereGeometry(0.0032, 6, 6), catchlightMat);
-      glintBot.position.set(-side * 0.0045, -0.0062, 0.0082);
-      glintBot.scale.set(1, 1, 0.35);
-      open.add(glintBot);
-
-      face.add(open);
-
-      // Happy ^ ^ curved smiling eye arc
-      const happyGeo = new THREE.TorusGeometry(0.020, 0.0048, 6, 12, Math.PI * 0.85);
-      const happy = new THREE.Mesh(happyGeo, irisMat);
-      happy.position.set(side * 0.044, 0.037, 0.126);
-      happy.rotation.set(0, side * 0.24, Math.PI * 0.075);
-      happy.visible = false;
-      face.add(happy);
-
-      return { open, happy };
-    };
-
-    const rightEye = buildEye(1);
-    const leftEye = buildEye(-1);
-    this.rightEyeOpen = rightEye.open;
-    this.rightEyeHappy = rightEye.happy;
-    this.leftEyeOpen = leftEye.open;
-    this.leftEyeHappy = leftEye.happy;
-
-    // Eyebrows (right below bangs edge so always visible!)
-    const browGeo = new THREE.CapsuleGeometry(0.0042, 0.026, 4, 6);
-    browGeo.rotateZ(Math.PI / 2);
-    this.rightBrow = new THREE.Mesh(browGeo, browMat);
-    this.rightBrow.position.set(0.044, 0.071, 0.123);
-    this.rightBrow.rotation.y = 0.24;
-    this.leftBrow = new THREE.Mesh(browGeo, browMat);
-    this.leftBrow.position.set(-0.044, 0.071, 0.123);
-    this.leftBrow.rotation.y = -0.24;
-    face.add(this.rightBrow, this.leftBrow);
-
-    // Rosy translucent anime blush cheeks right under the eyes
-    const blushGeo = new THREE.CircleGeometry(0.023, 14);
+    // Subtle soft rosy cheek blush tucked flush against the cheekbones
+    const blushGeo = new THREE.CircleGeometry(0.017, 14);
     this.rightBlush = new THREE.Mesh(blushGeo, blushMat);
-    this.rightBlush.position.set(0.068, 0.015, 0.118);
-    this.rightBlush.scale.set(1.28, 0.72, 1);
-    this.rightBlush.rotation.y = 0.46;
+    this.rightBlush.position.set(0.062, 0.022, 0.098);
+    this.rightBlush.scale.set(1.25, 0.65, 1);
+    this.rightBlush.rotation.y = 0.44;
 
     this.leftBlush = new THREE.Mesh(blushGeo, blushMat);
-    this.leftBlush.position.set(-0.068, 0.015, 0.118);
-    this.leftBlush.scale.set(1.28, 0.72, 1);
-    this.leftBlush.rotation.y = -0.46;
+    this.leftBlush.position.set(-0.062, 0.022, 0.098);
+    this.leftBlush.scale.set(1.25, 0.65, 1);
+    this.leftBlush.rotation.y = -0.44;
     face.add(this.rightBlush, this.leftBlush);
-
-    // Mouth variants on lower face (y = -0.005, z = 0.129 cleanly outside nose/chin maxZ!)
-    // 1. Gentle warm smile arc
-    const smileGeo = new THREE.TorusGeometry(0.020, 0.0042, 6, 12, Math.PI * 0.76);
-    this.mouthSmile = new THREE.Mesh(smileGeo, mouthLineMat);
-    this.mouthSmile.position.set(0, 0.002, 0.130);
-    this.mouthSmile.rotation.z = Math.PI + Math.PI * 0.12;
-    face.add(this.mouthSmile);
-
-    // 2. Joyful open laugh mouth (when catching a fish!)
-    const openGeo = new THREE.CircleGeometry(0.022, 14, Math.PI, Math.PI);
-    this.mouthOpen = new THREE.Mesh(openGeo, mouthInsideMat);
-    this.mouthOpen.position.set(0, 0.001, 0.131);
-    this.mouthOpen.visible = false;
-    face.add(this.mouthOpen);
-
-    // 3. Cute surprised 'O' mouth (fish bite or water plunge!)
-    const surpGeo = new THREE.SphereGeometry(0.014, 10, 8);
-    this.mouthSurprised = new THREE.Mesh(surpGeo, mouthInsideMat);
-    this.mouthSurprised.position.set(0, -0.006, 0.130);
-    this.mouthSurprised.scale.set(0.88, 1.15, 0.35);
-    this.mouthSurprised.visible = false;
-    face.add(this.mouthSurprised);
   }
 
   private updateFaceExpression(
@@ -559,54 +490,35 @@ export class MessengerSkinnedPlayer {
   ): void {
     if (!this.faceGroup) return;
 
-    // Natural periodic eye blinking every 2.5 - 4.5s
+    // Natural periodic eye blinking every 2.6 - 5.0s
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
-      this.blinkProgress += dt * 13.0;
+      this.blinkProgress += dt * 15.0;
       if (this.blinkProgress >= Math.PI) {
         this.blinkProgress = 0;
-        this.blinkTimer = 2.4 + Math.random() * 2.4;
+        this.blinkTimer = 2.6 + Math.random() * 2.4;
       }
     }
-    const blinkSquash = Math.max(0.08, 1 - Math.sin(this.blinkProgress) * 0.94);
 
+    const blinkAmt = Math.sin(this.blinkProgress);
     const isHappy = expression === 'happy';
     const isSurprised = expression === 'surprised';
-    const isFocused = expression === 'focused';
 
-    if (this.leftEyeOpen && this.rightEyeOpen && this.leftEyeHappy && this.rightEyeHappy) {
-      this.leftEyeOpen.visible = !isHappy;
-      this.rightEyeOpen.visible = !isHappy;
-      this.leftEyeHappy.visible = isHappy;
-      this.rightEyeHappy.visible = isHappy;
-
-      const eyeScaleY = isSurprised ? 1.18 : isFocused ? 0.88 * blinkSquash : blinkSquash;
-      this.leftEyeOpen.scale.set(1, eyeScaleY, 1);
-      this.rightEyeOpen.scale.set(1, eyeScaleY, 1);
-    }
-
-    if (this.leftBrow && this.rightBrow) {
-      const browY = isSurprised ? 0.079 : isHappy ? 0.076 : isFocused ? 0.067 : 0.071;
-      this.leftBrow.position.y = browY;
-      this.rightBrow.position.y = browY;
-      this.leftBrow.rotation.z = isFocused ? -0.20 : isHappy ? 0.14 : isSurprised ? 0.18 : 0.04;
-      this.rightBrow.rotation.z = isFocused ? 0.20 : isHappy ? -0.14 : isSurprised ? -0.18 : -0.04;
-    }
-
-    if (this.mouthSmile && this.mouthOpen && this.mouthSurprised) {
-      this.mouthSmile.visible = !isHappy && !isSurprised;
-      this.mouthOpen.visible = isHappy;
-      this.mouthSurprised.visible = isSurprised;
-      if (isFocused) {
-        this.mouthSmile.scale.set(0.85, 0.72, 1);
-      } else {
-        this.mouthSmile.scale.set(1.05, 1.0, 1);
+    // Eyelids only appear cleanly during natural blinks (not blocking original eyes otherwise!)
+    if (this.leftEyelid && this.rightEyelid) {
+      const lidClose = isSurprised ? 0 : isHappy ? Math.max(blinkAmt, 0.45) : blinkAmt;
+      const showLid = lidClose > 0.08;
+      this.leftEyelid.visible = showLid;
+      this.rightEyelid.visible = showLid;
+      if (showLid) {
+        this.leftEyelid.scale.set(1, lidClose, 1);
+        this.rightEyelid.scale.set(1, lidClose, 1);
       }
     }
 
     if (this.leftBlush && this.rightBlush) {
       const mat = this.leftBlush.material as THREE.MeshBasicMaterial;
-      mat.opacity = isHappy ? 0.62 : isSurprised ? 0.52 : 0.42;
+      mat.opacity = isHappy ? 0.50 : isSurprised ? 0.38 : 0.26;
     }
   }
 
