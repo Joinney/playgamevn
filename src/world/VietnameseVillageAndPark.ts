@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildPlayerPersonalVilla } from './PlayerPersonalVilla';
 
 export interface VillageBoxCollider {
   cx: number;
@@ -21,6 +22,7 @@ export interface VillageBuildResult {
   windowMaterials: THREE.MeshBasicMaterial[];
   lampGlassMaterials: THREE.MeshBasicMaterial[];
   lampLights: THREE.PointLight[];
+  sampleVillaFloor: (x: number, z: number, curY: number) => { height: number; surface: 'wood' | 'rock' } | null;
 }
 
 /**
@@ -683,7 +685,7 @@ export function buildVietnameseVillageAndPark(
     [0.92, 21.0, 1.30, false],
     [0.36, 12.5, 1.18, true],
     [1.12, 10.5, 1.15, false],
-    [2.28, 11.5, 1.22, true],
+    [2.16, 11.8, 1.22, true],
     [1.55, 25.5, 1.28, false]
   ];
   for (const [a, extra, sc, flamb] of treeSpecs) {
@@ -780,12 +782,44 @@ export function buildVietnameseVillageAndPark(
     );
   });
 
+  // =========================================================================
+  // 4. PLAYER'S OWN LAKESIDE VILLA ("NHÀ CỦA TÔI · OTTERVPLAY VILLA")
+  //    Prime unobstructed Southwest lakeside lot facing the lake with private
+  //    tiled driveway/walkway connecting directly to the lakeside promenade!
+  // =========================================================================
+  const [villaX, villaZ] = getShorePoint(2.36, 15.2);
+  const villaY = getGroundY(villaX, villaZ);
+  const villaYaw = Math.atan2(-villaX, -villaZ);
+  const villa = buildPlayerPersonalVilla(villaX, villaZ, villaYaw, villaY);
+  group.add(villa.group);
+  boxColliders.push(...villa.boxColliders);
+  circleColliders.push(...villa.circleColliders);
+  windowMaterials.push(...villa.windowMaterials);
+  lampGlassMaterials.push(...villa.lampGlassMaterials);
+  lampLights.push(...villa.lampLights);
+
+  // Connect lakeside promenade (`2.22, +6.0`) smoothly to the villa's tiled-roof front gate!
+  const gateFrontX = villaX + Math.sin(villaYaw) * 8.6;
+  const gateFrontZ = villaZ + Math.cos(villaYaw) * 8.6;
+  buildTiledPath(
+    [
+      getShorePoint(2.22, 6.0),
+      getShorePoint(2.31, 6.2),
+      [gateFrontX, gateFrontZ]
+    ],
+    2.6,
+    false,
+    true,
+    0.022
+  );
+
   return {
     group,
     boxColliders,
     circleColliders,
     windowMaterials,
     lampGlassMaterials,
-    lampLights
+    lampLights,
+    sampleVillaFloor: villa.sampleFloorHeight
   };
 }

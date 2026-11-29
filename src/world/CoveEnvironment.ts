@@ -158,6 +158,7 @@ export class CoveEnvironment {
   private villageWindowMaterials: THREE.MeshBasicMaterial[] = [];
   private villageLampGlassMaterials: THREE.MeshBasicMaterial[] = [];
   private villageLampLights: THREE.PointLight[] = [];
+  private sampleVillaFloor: ((x: number, z: number, curY: number) => { height: number; surface: 'wood' | 'rock' } | null) | null = null;
   private shoreLanternGlassMat = new THREE.MeshBasicMaterial({
     color: 0xc8b59a,
     transparent: true,
@@ -326,6 +327,7 @@ export class CoveEnvironment {
     this.villageWindowMaterials = village.windowMaterials;
     this.villageLampGlassMaterials = village.lampGlassMaterials;
     this.villageLampLights = village.lampLights;
+    this.sampleVillaFloor = village.sampleVillaFloor;
 
     this.waterMesh = this.createWaterMesh();
     this.group.add(this.waterMesh);
@@ -722,6 +724,15 @@ export class CoveEnvironment {
           height = surfY;
           surface = 'rock';
         }
+      }
+    }
+
+    // Player's Personal Lakeside Villa (`Nhà Của Tôi`): walkable front steps, covered porch & living room floor!
+    if (this.sampleVillaFloor) {
+      const vf = this.sampleVillaFloor(x, z, curY);
+      if (vf && vf.height > height) {
+        height = vf.height;
+        surface = vf.surface;
       }
     }
 
