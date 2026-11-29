@@ -237,16 +237,17 @@ export class CoveEnvironment {
     this.sunLight = new THREE.DirectionalLight(initP.sunColor.getHex(), initP.sunIntensity);
     this.sunLight.position.copy(initP.sunPos);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 4;
     this.sunLight.shadow.camera.far = 110;
-    const d = 36;
+    const d = 24;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.024;
+    this.sunLight.shadow.radius = 2.4;
+    this.sunLight.shadow.bias = -0.0003;
+    this.sunLight.shadow.normalBias = 0.018;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 

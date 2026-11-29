@@ -611,9 +611,9 @@ export class FishingController {
       maxSpeed = (isSprint ? 3.45 : 2.25) * pullPulse;
     } else if (curMode === 'wading') {
       const depthDrag = 1.0 - THREE.MathUtils.clamp(this.skiff.waterDepth / 0.95, 0, 0.35);
-      maxSpeed = (isSprint ? 3.15 : 2.10) * depthDrag;
+      maxSpeed = (isSprint ? 3.35 : 2.25) * depthDrag;
     } else {
-      maxSpeed = isSprint ? 4.35 : 2.68;
+      maxSpeed = isSprint ? 4.65 : 3.05;
     }
 
     const accel = curMode === 'swimming' ? 6.8 : 13.5;
@@ -734,7 +734,7 @@ export class FishingController {
     }
 
     // Walking / Jogging / Shallow Wading stride cadence & footstep foley
-    const normWalk = actualSpeed / 2.68;
+    const normWalk = actualSpeed / 3.05;
     this.skiff.locoSpeed =
       canLocomote && actualSpeed > 0.12
         ? THREE.MathUtils.clamp(normWalk, 0.18, isSprint ? 1.55 : 1.02)

@@ -34,6 +34,7 @@ export interface DetailedAnglerRig {
   rightKnee: THREE.Group;
   leftAnkle: THREE.Group;
   rightAnkle: THREE.Group;
+  satchelGroup: THREE.Group;
 
   upperArmLen: number;
   forearmLen: number;
@@ -896,7 +897,7 @@ function createUnifiedTShirtWithSleevesGeo(
     const yAxisPerp = new THREE.Vector3().crossVectors(armAxis, zAxisPerp).normalize();
 
     const sleeveSteps = 10;
-    const cuffArmDist = 0.138; // Ends cleanly mid-bicep well above the elbow (`0.228m`)!
+    const cuffArmDist = 0.146; // Wide boxy skate-tee short sleeve ending mid-bicep (`step_185_shot_6.png` & `step_239.png`)!
     const cuffCenterTarget = shPos.clone().addScaledVector(armAxis, cuffArmDist);
     let prevRingVerts = rootRingIndices;
 
@@ -911,8 +912,8 @@ function createUnifiedTShirtWithSleevesGeo(
       const cuffRadius = isCuffTurn
         ? step === sleeveSteps
           ? 0.035
-          : 0.057
-        : THREE.MathUtils.lerp(0.053, 0.059, axialT);
+          : 0.058
+        : THREE.MathUtils.lerp(0.053, 0.060, axialT);
 
       const curRingVerts: number[] = [];
       for (let k = 0; k < ringCount; k++) {
@@ -1848,18 +1849,16 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     shoulderBone: THREE.Bone;
     bindArmDir: THREE.Vector3;
   } => {
-    const shPos = new THREE.Vector3(side * 0.128, 0.156, 0.005);
+    const shPos = new THREE.Vector3(side * 0.138, 0.156, 0.004);
     const shoulder = new THREE.Group();
     shoulder.position.copy(shPos);
 
-    // Orient `shoulder` in natural relaxed downward-outward bind pose BEFORE binding the unified T-shirt + sleeves!
-    // Matches `solveArmIK`'s exact `lookAt` frame so runtime rotation is tiny (~15-25 deg) -> ZERO sleeve distortion!
-    const bindTarget = new THREE.Vector3(side * 0.245, -0.015, 0.068);
-    const bindM = new THREE.Matrix4().lookAt(
-      bindTarget,
-      shPos,
-      new THREE.Vector3(side * 0.52, 1, -0.15).normalize()
-    );
+    // Orient `shoulder` in `messenger.abeto.co`'s natural ~21 deg downward-outward A-pose BEFORE binding!
+    // Setting `bindUp = -elbowDir` with `elbowDir = (side * 0.24, -0.10, -0.965)` points elbows BACKWARD (-Z)
+    // with a gentle 14 deg outward cant — ZERO sideways chicken-winging AND ZERO sinking into the torso!
+    const bindTarget = new THREE.Vector3(side * 0.224, -0.068, 0.010);
+    const bindUp = new THREE.Vector3(-side * 0.24, 0.10, 0.965).normalize();
+    const bindM = new THREE.Matrix4().lookAt(bindTarget, shPos, bindUp);
     shoulder.quaternion.setFromRotationMatrix(bindM);
     chestGroup.add(shoulder);
 
@@ -2059,6 +2058,7 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     rightKnee: rightLeg.knee,
     leftAnkle: leftLeg.ankle,
     rightAnkle: rightLeg.ankle,
+    satchelGroup,
     upperArmLen,
     forearmLen
   };
