@@ -1234,7 +1234,8 @@ export class SkiffAndAngler {
         true,
         this.currentTorsoYaw,
         this.currentTorsoPitch,
-        rig.pelvisGroup.rotation.y
+        rig.pelvisGroup.rotation.y,
+        'happy'
       );
       return;
     }
@@ -1301,7 +1302,8 @@ export class SkiffAndAngler {
         true,
         this.currentTorsoYaw,
         this.currentTorsoPitch,
-        rig.pelvisGroup.rotation.y
+        rig.pelvisGroup.rotation.y,
+        'happy'
       );
       return;
     }
@@ -1470,6 +1472,8 @@ export class SkiffAndAngler {
     this.currentTorsoYaw = rig.lumbarSpine.rotation.y + rig.chestGroup.rotation.y;
     this.currentTorsoPitch = activeSpinPitch;
 
+    const fishExpr =
+      fishingState === 'bite' ? 'surprised' : fishingState === 'reeling' ? 'focused' : 'idle';
     this.messengerPlayer.update(
       dt,
       this.locomotionMode,
@@ -1482,7 +1486,8 @@ export class SkiffAndAngler {
       true,
       this.currentTorsoYaw,
       this.currentTorsoPitch,
-      rig.pelvisGroup.rotation.y
+      rig.pelvisGroup.rotation.y,
+      fishExpr
     );
 
     // Bobber
