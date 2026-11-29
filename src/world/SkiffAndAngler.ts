@@ -1767,6 +1767,22 @@ export class SkiffAndAngler {
         knee.rotation.set(THREE.MathUtils.lerp(treadKneeX, swimKneeX, prone), 0, 0);
         ankle.rotation.set(THREE.MathUtils.lerp(treadAnkleX, swimAnkleX, prone), 0, 0);
       });
+
+      this.onFootGroup.updateMatrixWorld(true);
+      this.messengerPlayer.update(
+        dt,
+        this.locomotionMode,
+        this.locoSpeed,
+        this.isJumping,
+        this.locoPhase,
+        this.swimProneBlend,
+        undefined,
+        undefined,
+        false,
+        0,
+        0,
+        0
+      );
       return;
     }
 

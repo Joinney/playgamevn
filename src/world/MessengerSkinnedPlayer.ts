@@ -103,6 +103,14 @@ export class MessengerSkinnedPlayer {
   private afkTimer = 0;
   private currentAfkIndex = 1;
 
+  // Water-entry plunge & swimming animation state
+  private prevMode: LocomotionMode = 'boating';
+  private prevWasAirborne = false;
+  private waterPlungeTimer = 0;
+  private waterPlungeDuration = 0.75;
+  private waterPlungeIntensity = 0;
+  private swimElapsed = 0;
+
   constructor() {
     this.root.name = 'MessengerSkinnedPlayer';
     // Match the scale of our boat and environment (height ~1.08m)
@@ -384,6 +392,16 @@ export class MessengerSkinnedPlayer {
   ): void {
     if (!this.isReady || this.bones.length < 22) return;
 
+    // Detect water-entry plunge (jumping off boat, falling off dock/land, or wading into deep water)
+    if (mode === 'swimming' && this.prevMode !== 'swimming') {
+      const bigDrop = this.prevMode === 'boating' || this.prevMode === 'onFoot' || this.prevWasAirborne;
+      this.waterPlungeDuration = bigDrop ? 0.78 : 0.42;
+      this.waterPlungeTimer = this.waterPlungeDuration;
+      this.waterPlungeIntensity = bigDrop ? 1.0 : 0.35;
+    }
+    this.prevMode = mode;
+    this.prevWasAirborne = isJumping;
+
     if (mode === 'boating') {
       // -------------------------------------------------------------
       // BOATING: Seated firmly on bench with authentic rowing / fishing IK
@@ -489,6 +507,184 @@ export class MessengerSkinnedPlayer {
           this.bones[13].rotation.set(0.22, 0.0, -0.18);
         }
       }
+    } else if (mode === 'swimming') {
+      // -------------------------------------------------------------
+      // SWIMMING: Water-entry plunge splash + buoyant treading + breaststroke!
+      // (`oarPhase` carries swim stroke phase, `oarActivity` carries swimProneBlend 0..1)
+      // -------------------------------------------------------------
+      if (this.mixer) {
+        this.mixer.stopAllAction();
+      }
+
+      this.swimElapsed += dt;
+      const swimPhase = oarPhase;
+      const prone = THREE.MathUtils.clamp(oarActivity, 0, 1);
+      const sprintBoost = THREE.MathUtils.clamp((locoSpeed - 1.0) / 0.55, 0, 1);
+      const cyc = (((swimPhase / (Math.PI * 2)) % 1) + 1) % 1;
+      const strokeSurge = Math.sin(cyc * Math.PI * 2 - 0.55);
+
+      // 1. Water-entry plunge dip & buoyant rebound when falling/jumping into water
+      let plungeDipY = 0;
+      let plungePitch = 0;
+      let plungeBlend = 0;
+      let plungeProgress = 1;
+      if (this.waterPlungeTimer > 0) {
+        this.waterPlungeTimer = Math.max(0, this.waterPlungeTimer - dt);
+        plungeProgress = 1 - this.waterPlungeTimer / Math.max(0.01, this.waterPlungeDuration);
+        const envelope = Math.sin(plungeProgress * Math.PI);
+        plungeBlend = envelope * this.waterPlungeIntensity;
+        // Plunge underwater on impact, then buoyantly pop back up to the waterline
+        plungeDipY = -envelope * 0.44 * (1 - plungeProgress * 0.35) * this.waterPlungeIntensity;
+        plungePitch = Math.sin(plungeProgress * Math.PI * 1.15) * 0.36 * this.waterPlungeIntensity;
+      }
+
+      // 2. Root waterline height & prone tilt (face & hair stay dry above water!)
+      const treadY = -0.80 + Math.sin(this.swimElapsed * 2.3) * 0.026;
+      const proneY = -0.26 + strokeSurge * (0.042 + sprintBoost * 0.014);
+      const rootY = THREE.MathUtils.lerp(treadY, proneY, prone) + plungeDipY;
+      const rootZ = -0.34 * prone;
+
+      const treadPitch = 0.18 + Math.sin(this.swimElapsed * 1.8) * 0.03;
+      const pronePitch = 1.14 - strokeSurge * 0.11;
+      const rootPitch = THREE.MathUtils.lerp(treadPitch, pronePitch, prone) + plungePitch;
+      const swimRoll = Math.sin(swimPhase * 0.5) * 0.055 * prone;
+
+      this.root.position.set(0, rootY, rootZ);
+      this.root.rotation.set(rootPitch, 0, swimRoll);
+
+      // 3. Pelvis & Spine + Head counter-pitch so face looks forward above the waves
+      if (this.restPositions[0]) {
+        this.bones[0].position.copy(this.restPositions[0]);
+      }
+      if (this.restQuaternions[0]) {
+        const qPelvis = new THREE.Quaternion().setFromAxisAngle(
+          new THREE.Vector3(0, 1, 0),
+          Math.sin(swimPhase) * 0.05 * prone
+        );
+        this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelvis);
+      }
+
+      const spineArch = -0.10 * prone;
+      this.bones[1].rotation.set(spineArch * 0.45, 0, 0);
+      this.bones[2].rotation.set(spineArch * 0.35, 0, 0);
+      this.bones[3].rotation.set(spineArch * 0.20 + Math.sin(this.swimElapsed * 2.4) * 0.015, 0, 0);
+
+      // Counter-pitch neck & head upward so chin and eyes stay cleanly above the water surface
+      const headCounterPitch = -(rootPitch + spineArch) * 0.46;
+      const idleLookYaw = (1 - prone) * Math.sin(this.swimElapsed * 0.85) * 0.16;
+      this.bones[4].rotation.set(headCounterPitch * 0.48, idleLookYaw * 0.45, 0);
+      this.bones[5].rotation.set(headCounterPitch * 0.52, idleLookYaw * 0.55, 0);
+
+      // Reset clavicles to rest pose for clean shoulder IK
+      if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
+      if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
+
+      // 4. Legs: Treading water alternating kick <-> Breaststroke frog kick + plunge splash kick
+      let frogChamber = 0;
+      if (cyc > 0.52 && cyc < 0.84) {
+        frogChamber = Math.sin(((cyc - 0.52) / 0.32) * Math.PI);
+      }
+
+      ([1, -1] as const).forEach((side) => {
+        // side = +1 -> Right leg (bone_14/15/16/17), side = -1 -> Left leg (bone_18/19/20/21)
+        const hipIdx = side > 0 ? 14 : 18;
+        const kneeIdx = side > 0 ? 15 : 19;
+        const ankleIdx = side > 0 ? 16 : 20;
+        const toeIdx = side > 0 ? 17 : 21;
+
+        const treadWave = Math.sin(this.swimElapsed * 4.2 + (side > 0 ? 0 : Math.PI));
+        const treadHipX = -0.30 - treadWave * 0.28;
+        const treadKneeX = 0.55 + Math.max(0, -treadWave) * 0.38;
+        const treadAnkleX = 0.22 + treadWave * 0.18;
+
+        const flutter = Math.sin(swimPhase * 2.0 + (side > 0 ? 0 : Math.PI)) * 0.16 * (0.35 + sprintBoost);
+        const swimHipX = -frogChamber * 0.58 + (1 - frogChamber) * 0.08 + flutter;
+        const swimKneeX = 0.14 + frogChamber * 1.15 + Math.max(0, -flutter) * 0.28;
+        const swimSplayZ = -side * frogChamber * 0.34;
+        const swimAnkleX = THREE.MathUtils.lerp(0.32, -0.35, frogChamber);
+
+        const plungeKick =
+          plungeBlend * Math.sin(plungeProgress * Math.PI * 4.0 + (side > 0 ? 0 : Math.PI)) * 0.45;
+
+        const finalHipX = THREE.MathUtils.lerp(treadHipX, swimHipX, prone) + plungeKick;
+        const finalKneeX = THREE.MathUtils.lerp(treadKneeX, swimKneeX, prone) + Math.abs(plungeKick) * 0.6;
+        const finalAnkleX = THREE.MathUtils.lerp(treadAnkleX, swimAnkleX, prone);
+
+        if (this.restQuaternions[hipIdx]) {
+          const qHip = new THREE.Quaternion().setFromEuler(
+            new THREE.Euler(finalHipX, 0, swimSplayZ * prone, 'XYZ')
+          );
+          this.bones[hipIdx].quaternion.copy(this.restQuaternions[hipIdx]).multiply(qHip);
+        }
+        if (this.restQuaternions[kneeIdx]) {
+          const qKnee = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), finalKneeX);
+          this.bones[kneeIdx].quaternion.copy(this.restQuaternions[kneeIdx]).multiply(qKnee);
+        }
+        if (this.restQuaternions[ankleIdx]) {
+          const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), finalAnkleX);
+          this.bones[ankleIdx].quaternion.copy(this.restQuaternions[ankleIdx]).multiply(qAnkle);
+        }
+        if (this.restQuaternions[toeIdx]) {
+          this.bones[toeIdx].quaternion.copy(this.restQuaternions[toeIdx]);
+        }
+      });
+
+      // 5. Arms: Two-Bone IK blending upright sculling <-> 3-phase breaststroke <-> plunge reaction!
+      this.root.updateMatrixWorld(true);
+      const scullT = this.swimElapsed * 3.3;
+
+      ([1, -1] as const).forEach((side) => {
+        const shoulder = side > 0 ? this.bones[7] : this.bones[11];
+        const elbow = side > 0 ? this.bones[8] : this.bones[12];
+        const wrist = side > 0 ? this.bones[9] : this.bones[13];
+
+        // Upright treading figure-8 sculling in unscaled character-root space
+        const scullLocal = new THREE.Vector3(
+          side * (0.28 + Math.sin(scullT + (side > 0 ? 0.55 : 0)) * 0.13),
+          1.04 + Math.cos(scullT * 2.0) * 0.05,
+          0.26 + Math.cos(scullT) * 0.09
+        );
+
+        // Breaststroke 3-phase keyframe path in unscaled character-root space (+Y forward, +Z down)
+        let bx = side * 0.10;
+        let by = 1.65;
+        let bz = 0.12;
+        if (cyc < 0.30) {
+          const u = cyc / 0.30;
+          const e = Math.sin(u * Math.PI * 0.5);
+          bx = side * THREE.MathUtils.lerp(0.12, 0.09, e);
+          by = THREE.MathUtils.lerp(1.30, 1.72, e);
+          bz = THREE.MathUtils.lerp(0.24, 0.10, e);
+        } else if (cyc < 0.68) {
+          const u = (cyc - 0.30) / 0.38;
+          const wide = Math.sin(u * Math.PI);
+          bx = side * (0.09 + wide * 0.42 + u * 0.16);
+          by = THREE.MathUtils.lerp(1.72, 1.05, u);
+          bz = 0.10 + wide * 0.14 + u * 0.12;
+        } else {
+          const u = (cyc - 0.68) / 0.32;
+          const e = u * u * (3 - 2 * u);
+          bx = side * THREE.MathUtils.lerp(0.25, 0.12, e);
+          by = THREE.MathUtils.lerp(1.05, 1.30, e);
+          bz = THREE.MathUtils.lerp(0.22, 0.24, e);
+        }
+        const strokeLocal = new THREE.Vector3(bx, by, bz);
+        const handLocal = scullLocal.lerp(strokeLocal, prone);
+
+        // Blend splash-entry plunge arm reaction (throw arms up/wide on impact, then press down to resurface)
+        if (plungeBlend > 0.01) {
+          const plungeHand =
+            plungeProgress < 0.45
+              ? new THREE.Vector3(side * 0.46, 1.48, 0.12)
+              : new THREE.Vector3(side * 0.42, 1.02, 0.18);
+          handLocal.lerp(plungeHand, plungeBlend);
+        }
+
+        const handTargetWorld = this.root.localToWorld(handLocal);
+        const swimPole = new THREE.Vector3(side * 0.65, -0.35, -0.45);
+        this.solveTwoBoneIK(shoulder, elbow, wrist, handTargetWorld, swimPole, 0.03);
+        wrist.rotation.set(-0.18, 0, side * 0.38);
+      });
     } else {
       // -------------------------------------------------------------
       // ON FOOT: Running, sprinting, jumping in air, idle & AFK fidgets OR Fishing
