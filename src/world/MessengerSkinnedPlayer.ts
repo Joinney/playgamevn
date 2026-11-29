@@ -1523,10 +1523,10 @@ export class MessengerSkinnedPlayer {
           wrist.rotation.set(-0.20 * c, 0, side * 0.15 * c);
         });
       } else if (isSitting) {
-        // RELAXED LAKESIDE LEGS-FORWARD SIT (`phím F — ngồi duỗi chân chống tay ngắm hồ`):
-        // - Keeps hip flexion safely at -1.44 rad (~82 deg) so skirts & shorts drape 100% smoothly with ZERO mesh tearing!
-        // - Pelvis sits flush on the ground/rock (`y = -0.74`), legs extend comfortably forward,
-        //   and both hands plant cleanly on the surface beside/behind the hips while leaning back slightly!
+        // CALM GHIBLI-STYLE SEIZA / KNEELING LAKESIDE SIT (`phím F — ngồi quỳ gối thư giãn`):
+        // - Hip flexion is only -0.52 rad (30 deg) so skirts, culottes & shorts drape 100% smoothly with ZERO mesh tearing!
+        // - Knees & horizontal shins (`-0.52 + 2.08 = 1.56 rad` = 90 deg) rest completely flat on the ground/rock,
+        //   hips sit cleanly over tucked heels, and both palms rest calmly on the lap/thighs!
         if (this.mixer) {
           this.mixer.stopAllAction();
           this.currentAction = null;
@@ -1535,40 +1535,36 @@ export class MessengerSkinnedPlayer {
 
         this.sitElapsed += dt;
         const s = sitBlend * sitBlend * (3 - 2 * sitBlend);
-        const breath = Math.sin(this.sitElapsed * 1.8);
-        const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.18 * s;
+        const breath = Math.sin(this.sitElapsed * 1.75);
+        const gazeYaw = Math.sin(this.sitElapsed * 0.62) * 0.16 * s;
 
-        this.root.position.set(0, -0.74 * s, 0.04 * s);
-        this.root.rotation.set((-0.16 + breath * 0.012) * s, 0, 0);
+        this.root.position.set(0, -0.47 * s, 0.02 * s);
+        this.root.rotation.set((0.05 + breath * 0.012) * s, 0, 0);
 
         if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
-        if (this.restQuaternions[0]) {
-          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.08 * s);
-          this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelv);
-        }
+        if (this.restQuaternions[0]) this.bones[0].quaternion.copy(this.restQuaternions[0]);
 
-        // Relaxed slight lean-back with gentle breathing & calm lakeside head look-around
-        this.bones[1].rotation.set((0.04 + breath * 0.012) * s, 0, 0);
-        this.bones[2].rotation.set((0.04 + breath * 0.010) * s, gazeYaw * 0.25, 0);
-        this.bones[3].rotation.set(0.03 * s, gazeYaw * 0.25, 0);
-        this.bones[4].rotation.set(0.08 * s, gazeYaw * 0.45, 0);
-        this.bones[5].rotation.set((0.10 - breath * 0.01) * s, gazeYaw * 0.55, 0);
+        // Poised upright torso with gentle breathing & peaceful lakeside head gaze
+        this.bones[1].rotation.set((0.03 + breath * 0.012) * s, 0, 0);
+        this.bones[2].rotation.set((0.02 + breath * 0.010) * s, gazeYaw * 0.25, 0);
+        this.bones[3].rotation.set(0.01 * s, gazeYaw * 0.25, 0);
+        this.bones[4].rotation.set(-0.02 * s, gazeYaw * 0.45, 0);
+        this.bones[5].rotation.set((-0.03 - breath * 0.008) * s, gazeYaw * 0.55, 0);
 
         if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
         if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
 
-        // Legs extend comfortably forward along the rock/grass (hipFlex = -1.44 keeps shorts/skirt 100% smooth & intact!)
+        // Knees & horizontal shins rest 100% flat on the rock/grass; heels tucked neatly beneath hips!
         ([1, -1] as const).forEach((side) => {
           const hipIdx = side > 0 ? 14 : 18;
           const kneeIdx = side > 0 ? 15 : 19;
           const ankleIdx = side > 0 ? 16 : 20;
           const toeIdx = side > 0 ? 17 : 21;
 
-          // Subtle natural asymmetry between left & right legs so it looks organic, not robotic
-          const hipFlex = (side > 0 ? -1.46 : -1.40) * s;
-          const hipSplay = -side * 0.14 * s;
-          const kneeFlex = (side > 0 ? 0.34 : 0.18) * s;
-          const ankleFlex = (side > 0 ? 0.18 : 0.26) * s;
+          const hipFlex = -0.52 * s;
+          const hipSplay = -side * 0.08 * s;
+          const kneeFlex = 2.08 * s; // -0.52 + 2.08 = +1.56 rad (shins lie 100% horizontal along the ground!)
+          const ankleFlex = 0.88 * s; // Tops of sneakers rest flat along the surface
 
           if (this.restQuaternions[hipIdx]) {
             const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ'));
@@ -1587,7 +1583,7 @@ export class MessengerSkinnedPlayer {
           }
         });
 
-        // Both hands prop comfortably on the ground/rock slightly beside & behind the hips!
+        // Both hands rest neatly palms-down on the upper thighs/lap!
         this.root.updateMatrixWorld(true);
         ([1, -1] as const).forEach((side) => {
           const shoulder = side > 0 ? this.bones[7] : this.bones[11];
@@ -1595,14 +1591,14 @@ export class MessengerSkinnedPlayer {
           const wrist = side > 0 ? this.bones[9] : this.bones[13];
 
           const handLocal = new THREE.Vector3(
-            THREE.MathUtils.lerp(side * 0.21, side * 0.30, s),
-            THREE.MathUtils.lerp(0.78, 0.78, s),
-            THREE.MathUtils.lerp(0.04, -0.15, s)
+            THREE.MathUtils.lerp(side * 0.21, side * 0.16, s),
+            THREE.MathUtils.lerp(0.78, 0.87 + breath * 0.008, s),
+            THREE.MathUtils.lerp(0.04, 0.19, s)
           );
           const handWorld = this.root.localToWorld(handLocal);
-          const sitPole = new THREE.Vector3(side * 0.55, -0.25, -0.75);
+          const sitPole = new THREE.Vector3(side * 0.68, -0.35, -0.45);
           this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, sitPole, 0.03);
-          wrist.rotation.set(-0.75 * s, 0, side * 0.14 * s);
+          wrist.rotation.set(0.18 * s, 0, -side * 0.35 * s);
         });
       } else if (isJumping) {
         this.fadeToAction('air', 0.12);
