@@ -151,6 +151,7 @@ export class CoveEnvironment {
   private mooredDinghy?: THREE.Group;
   private boathouseWindowMat: THREE.MeshBasicMaterial;
   private worldCircleColliders: VillageCircleCollider[] = [];
+  public readonly climbableRocks: { x: number; z: number; r: number; topY: number }[] = [];
   private villageBoxColliders: VillageBoxCollider[] = [];
   private villageCircleColliders: VillageCircleCollider[] = [];
   private villageWindowMaterials: THREE.MeshBasicMaterial[] = [];
@@ -703,8 +704,51 @@ export class CoveEnvironment {
       surface = 'rock';
     }
 
+    // Check climbable waterfall cliff ledges & emergent boulders when player is atop them
+    for (const rock of this.climbableRocks) {
+      if (Math.hypot(x - rock.x, z - rock.z) < rock.r * 0.96 && curY >= rock.topY - 0.50) {
+        if (rock.topY > height) {
+          height = rock.topY;
+          surface = 'rock';
+        }
+      }
+    }
+
     const waterDepth = Math.max(0, 0.02 - height);
     return { height, surface, waterDepth };
+  }
+
+  /**
+   * Finds a nearby solid climbable rock/cliff wall when the player pushes toward it.
+   */
+  public findClimbableRock(
+    x: number,
+    y: number,
+    z: number,
+    moveX: number,
+    moveZ: number
+  ): { x: number; z: number; r: number; topY: number } | null {
+    const moveLen = Math.hypot(moveX, moveZ);
+    let best: { x: number; z: number; r: number; topY: number } | null = null;
+    let bestDist = Infinity;
+    for (const rock of this.climbableRocks) {
+      if (rock.topY < 0.75 || y >= rock.topY - 0.18) continue;
+      const dx = rock.x - x;
+      const dz = rock.z - z;
+      const d = Math.hypot(dx, dz);
+      const surfaceDist = d - rock.r;
+      if (surfaceDist < 0.82 && surfaceDist > -0.65) {
+        if (moveLen > 0.05) {
+          const dot = (dx * moveX + dz * moveZ) / (Math.max(0.001, d) * moveLen);
+          if (dot < 0.20) continue;
+        }
+        if (surfaceDist < bestDist) {
+          bestDist = surfaceDist;
+          best = rock;
+        }
+      }
+    }
+    return best;
   }
 
   /**
@@ -850,6 +894,12 @@ export class CoveEnvironment {
       }
       for (const c of this.worldCircleColliders) {
         pushCircle(c.x, c.z, c.r);
+      }
+      // Waterfall terraced cliff ledges & climbable boulders: 100% solid walls until climbed atop!
+      for (const rock of this.climbableRocks) {
+        if (curY < rock.topY - 0.38) {
+          pushCircle(rock.x, rock.z, rock.r);
+        }
       }
     }
 
@@ -1430,6 +1480,13 @@ export class CoveEnvironment {
       [0.0, 2.95, -3.75, 4.4, 3.9, 2.4, 7.2, true]
     ];
 
+    const wfCos = Math.cos(wfGroup.rotation.y);
+    const wfSin = Math.sin(wfGroup.rotation.y);
+    const wfLocalToWorld = (lx: number, lz: number): [number, number] => [
+      wfGroup.position.x + lx * wfCos + lz * wfSin,
+      wfGroup.position.z - lx * wfSin + lz * wfCos
+    ];
+
     ledges.forEach(([lx, ly, lz, rx, ry, rz, seed, hasMoss]) => {
       const rockGeo = this.createSculptedRockGeo(rx, ry, rz, seed, 'horizontal', 0.08, true, 3);
       const rock = new THREE.Mesh(rockGeo, cliffMat);
@@ -1437,6 +1494,14 @@ export class CoveEnvironment {
       rock.castShadow = true;
       rock.receiveShadow = true;
       wfGroup.add(rock);
+
+      const [rwx, rwz] = wfLocalToWorld(lx, lz);
+      this.climbableRocks.push({
+        x: rwx,
+        z: rwz,
+        r: Math.max(rx, rz) * 0.88,
+        topY: ly + ry * 0.56 + (hasMoss ? 0.18 : 0)
+      });
 
       if (hasMoss) {
         const mossGeo = this.createSculptedRockGeo(
@@ -1471,7 +1536,22 @@ export class CoveEnvironment {
       wRock.castShadow = true;
       wRock.receiveShadow = true;
       wfGroup.add(wRock);
+
+      const [wwx, wwz] = wfLocalToWorld(wx, wz);
+      this.climbableRocks.push({
+        x: wwx,
+        z: wwz,
+        r: Math.max(rx, rz) * 0.86,
+        topY: wy + ry * 0.52
+      });
     });
+
+    // Also allow climbing the big emergent lake boulders!
+    this.climbableRocks.push(
+      { x: 4.8, z: -2.4, r: 1.48, topY: 1.35 },
+      { x: -8.6, z: 9.8, r: 1.35, topY: 1.25 },
+      { x: 20.6, z: -9.8, r: 1.52, topY: 1.40 }
+    );
 
     // Upper emerald headwater spring pool feeding seamlessly into the spillway chute
     const headPoolGeo = new THREE.CircleGeometry(1.75, 32);

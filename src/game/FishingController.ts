@@ -694,6 +694,83 @@ export class FishingController {
     const pos = this.skiff.playerWorldPos;
     const prevY = pos.y;
     const boat = this.skiff.boatGroup;
+
+    // Rock & Waterfall Cliff Climbing (`leo trèo`):
+    // Push toward any tall waterfall ledge or boulder to latch on & climb hand-over-hand up to the mossy top!
+    const activeClimbRock = this.env.findClimbableRock(
+      pos.x,
+      pos.y,
+      pos.z,
+      hasMoveInput ? wishX : 0,
+      hasMoveInput ? wishZ : 0
+    );
+    if (this.skiff.isClimbing || (activeClimbRock && hasMoveInput && this.fishingState === 'idle')) {
+      const rock = activeClimbRock ?? this.env.findClimbableRock(pos.x, pos.y, pos.z, 0, 0);
+      if (rock && this.fishingState === 'idle') {
+        const toRockX = rock.x - pos.x;
+        const toRockZ = rock.z - pos.z;
+        const distToCenter = Math.max(0.001, Math.hypot(toRockX, toRockZ));
+        const inDirX = toRockX / distToCenter;
+        const inDirZ = toRockZ / distToCenter;
+        const pushDot = hasMoveInput ? wishX * inDirX + wishZ * inDirZ : 0;
+
+        if (!this.skiff.isClimbing && pushDot > 0.30) {
+          this.skiff.isClimbing = true;
+          this.isCharJumping = false;
+          this.jumpOffset = 0;
+          this.charJumpVy = 0;
+          this.skiff.isJumping = false;
+        }
+
+        if (this.skiff.isClimbing) {
+          // Face directly into the cliff wall
+          const wallYaw = Math.atan2(inDirX, inDirZ);
+          this.skiff.playerYaw += this.wrapAngle(wallYaw - this.skiff.playerYaw) * Math.min(1, dt * 14);
+
+          // Climb up when pressing toward wall, climb down when pulling back
+          const climbSpeed = pushDot > 0.15 ? 2.05 : pushDot < -0.20 ? -1.75 : 0;
+          const nextClimbY = pos.y + climbSpeed * dt;
+          if (Math.abs(climbSpeed) > 0.1) {
+            this.skiff.climbPhase += dt * climbSpeed * 4.5;
+          }
+
+          // Hug the outer wall surface cleanly
+          const clingDist = rock.r + 0.36;
+          let cx = rock.x - inDirX * clingDist;
+          let cz = rock.z - inDirZ * clingDist;
+
+          // Mantle cleanly up onto the mossy top of the rock when reaching the rim!
+          if (nextClimbY >= rock.topY - 0.14 && climbSpeed > 0) {
+            cx = rock.x - inDirX * Math.max(0.25, rock.r - 0.42);
+            cz = rock.z - inDirZ * Math.max(0.25, rock.r - 0.42);
+            pos.set(cx, rock.topY, cz);
+            this.skiff.isClimbing = false;
+            this.skiff.locomotionMode = 'onFoot';
+            this.skiff.waterDepth = 0;
+            this.sound.playFootstep('sand', false);
+            this.onStateChanged?.();
+            return;
+          }
+
+          // Detach smoothly when climbing back down to ground/water
+          const groundBelow = this.env.sampleWalkableSurface(cx, cz, 0);
+          if (climbSpeed < 0 && nextClimbY <= Math.max(0, groundBelow.height) + 0.08) {
+            pos.set(cx, Math.max(0, groundBelow.height), cz);
+            this.skiff.isClimbing = false;
+            return;
+          }
+
+          pos.set(cx, nextClimbY, cz);
+          this.skiff.locomotionMode = 'onFoot';
+          this.skiff.waterDepth = 0;
+          this.skiff.locoSpeed = Math.abs(climbSpeed) > 0.1 ? 0.8 : 0;
+          return;
+        }
+      } else {
+        this.skiff.isClimbing = false;
+      }
+    }
+
     const nextX = pos.x + this.charVelX * dt;
     const nextZ = pos.z + this.charVelZ * dt;
 

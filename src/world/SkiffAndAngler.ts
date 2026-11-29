@@ -96,6 +96,8 @@ export class SkiffAndAngler {
 
   // On-foot jump & extended idle physics / animations (`messenger.abeto.co`)
   public isJumping = false;
+  public isClimbing = false;
+  public climbPhase = 0;
   public jumpHeight = 0;
   public jumpRatio = 0;
   public jumpLandRecoil = 0;
@@ -2375,7 +2377,11 @@ export class SkiffAndAngler {
       undefined,
       false,
       0,
-      0
+      0,
+      0,
+      this.isClimbing ? 'focused' : 'idle',
+      this.isClimbing,
+      this.climbPhase
     );
   }
 }

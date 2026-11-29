@@ -719,7 +719,9 @@ export class MessengerSkinnedPlayer {
     torsoYaw = 0,
     torsoPitch = 0,
     pelvisYaw = 0,
-    expression: 'idle' | 'happy' | 'focused' | 'surprised' = 'idle'
+    expression: 'idle' | 'happy' | 'focused' | 'surprised' = 'idle',
+    isClimbing = false,
+    climbPhase = 0
   ): void {
     if (!this.isReady || this.bones.length < 22) return;
 
@@ -1027,12 +1029,88 @@ export class MessengerSkinnedPlayer {
       });
     } else {
       // -------------------------------------------------------------
-      // ON FOOT: Running, sprinting, jumping in air, idle & AFK fidgets OR Fishing
+      // ON FOOT: Climbing, Running, sprinting, jumping in air, idle & AFK fidgets OR Fishing
       // -------------------------------------------------------------
       this.root.position.set(0, 0, 0);
       this.root.rotation.set(0, 0, 0);
 
-      if (isFishing) {
+      if (isClimbing) {
+        // ROCK & WATERFALL CLIFF CLIMBING (`leo trèo`):
+        // Alternating hand-over-hand reaching Two-Bone IK + opposite high knee drive!
+        if (this.mixer) {
+          this.mixer.stopAllAction();
+        }
+
+        const cSin = Math.sin(climbPhase);
+        const cCos = Math.cos(climbPhase);
+        this.root.position.set(cSin * 0.035, 0.04, 0.06);
+        this.root.rotation.set(0.10, 0, cSin * 0.06);
+
+        if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
+        if (this.restQuaternions[0]) {
+          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -cSin * 0.16);
+          this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelv);
+        }
+
+        // Torso leans into wall, head tilts up looking at the next handhold!
+        this.bones[1].rotation.set(0.06, cSin * 0.08, -cSin * 0.04);
+        this.bones[2].rotation.set(0.04, cSin * 0.06, 0);
+        this.bones[3].rotation.set(0.02, cSin * 0.04, 0);
+        this.bones[4].rotation.set(-0.18, 0, 0);
+        this.bones[5].rotation.set(-0.24, 0, 0);
+
+        if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
+        if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
+
+        // Alternating opposite high knee-drive & foot push
+        ([1, -1] as const).forEach((side) => {
+          const hipIdx = side > 0 ? 14 : 18;
+          const kneeIdx = side > 0 ? 15 : 19;
+          const ankleIdx = side > 0 ? 16 : 20;
+          const toeIdx = side > 0 ? 17 : 21;
+
+          const lift = Math.max(0, side > 0 ? -cSin : cSin);
+          const hipFlex = -0.35 - lift * 0.92;
+          const kneeFlex = 0.55 + lift * 1.05;
+          const hipSplay = -side * (0.14 + lift * 0.20);
+
+          if (this.restQuaternions[hipIdx]) {
+            const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ'));
+            this.bones[hipIdx].quaternion.copy(this.restQuaternions[hipIdx]).multiply(qHip);
+          }
+          if (this.restQuaternions[kneeIdx]) {
+            const qKnee = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), kneeFlex);
+            this.bones[kneeIdx].quaternion.copy(this.restQuaternions[kneeIdx]).multiply(qKnee);
+          }
+          if (this.restQuaternions[ankleIdx]) {
+            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.25 - lift * 0.2);
+            this.bones[ankleIdx].quaternion.copy(this.restQuaternions[ankleIdx]).multiply(qAnkle);
+          }
+          if (this.restQuaternions[toeIdx]) {
+            this.bones[toeIdx].quaternion.copy(this.restQuaternions[toeIdx]);
+          }
+        });
+
+        // Alternating hand-over-hand reaching & pulling with Two-Bone IK
+        this.root.updateMatrixWorld(true);
+        ([1, -1] as const).forEach((side) => {
+          const shoulder = side > 0 ? this.bones[7] : this.bones[11];
+          const elbow = side > 0 ? this.bones[8] : this.bones[12];
+          const wrist = side > 0 ? this.bones[9] : this.bones[13];
+
+          const reach = side > 0 ? cSin : -cSin;
+          const reachOut = Math.max(0, side > 0 ? cCos : -cCos) * 0.06;
+          const handLocal = new THREE.Vector3(
+            side * (0.20 + reachOut),
+            1.36 + reach * 0.28,
+            0.26 + reachOut * 0.5
+          );
+          const handWorld = this.root.localToWorld(handLocal);
+          const climbPole = new THREE.Vector3(side * 0.72, -0.45, -0.35);
+          this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, climbPole, 0.03);
+          wrist.rotation.set(-0.35, 0, side * 0.15);
+        });
+      } else if (isFishing) {
         if (this.mixer) {
           this.mixer.stopAllAction();
         }
