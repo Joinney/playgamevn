@@ -130,14 +130,46 @@ export class MessengerSkinnedPlayer {
   async load(): Promise<void> {
     const texLoader = new THREE.TextureLoader();
 
-    // 1. Palette texture from messenger.abeto.co
-    const atlasTex = await texLoader.loadAsync('/assets/avatar/atlas.png');
+    // 1. Palette texture from messenger.abeto.co — enhanced via canvas for rich, deep, saturated colors
+    const rawAtlas = await texLoader.loadAsync('/assets/avatar/atlas.png');
+    let atlasTex: THREE.Texture = rawAtlas;
+    try {
+      const img = rawAtlas.image as HTMLImageElement;
+      if (img && img.width > 0 && img.height > 0) {
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const ctx = c.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          const imgData = ctx.getImageData(0, 0, c.width, c.height);
+          const d = imgData.data;
+          const satBoost = 1.42; // Boost color richness & vibrancy
+          const gamma = 1.16;    // Deepen midtones so outfits & skin aren't washed out by sunlight
+          for (let i = 0; i < d.length; i += 4) {
+            let r = Math.pow(d[i] / 255, gamma);
+            let g = Math.pow(d[i + 1] / 255, gamma);
+            let b = Math.pow(d[i + 2] / 255, gamma);
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = THREE.MathUtils.clamp(lum + (r - lum) * satBoost, 0, 1);
+            g = THREE.MathUtils.clamp(lum + (g - lum) * satBoost, 0, 1);
+            b = THREE.MathUtils.clamp(lum + (b - lum) * satBoost, 0, 1);
+            d[i] = Math.round(r * 255);
+            d[i + 1] = Math.round(g * 255);
+            d[i + 2] = Math.round(b * 255);
+          }
+          ctx.putImageData(imgData, 0, 0);
+          atlasTex = new THREE.CanvasTexture(c);
+        }
+      }
+    } catch (_) {}
+
     atlasTex.magFilter = THREE.NearestFilter;
     atlasTex.minFilter = THREE.NearestFilter;
     atlasTex.generateMipmaps = false;
     atlasTex.colorSpace = THREE.SRGBColorSpace;
 
-    // Soft bright 3-step anime toon gradient so shadows stay luminous and never turn muddy gray
+    // Rich 3-step anime toon gradient with proper shadow depth (no washed-out overexposure)
     const makeToonGradient = (steps: number[]): THREE.DataTexture => {
       const data = new Uint8Array(steps.length * 4);
       steps.forEach((v, idx) => {
@@ -153,24 +185,21 @@ export class MessengerSkinnedPlayer {
       return tex;
     };
 
-    const outfitGrad = makeToonGradient([182, 224, 255]);
-    const skinGrad = makeToonGradient([206, 236, 255]);
+    const outfitGrad = makeToonGradient([126, 194, 255]);
+    const skinGrad = makeToonGradient([152, 210, 255]);
 
     this.material = new THREE.MeshToonMaterial({
       map: atlasTex,
       gradientMap: outfitGrad,
-      emissive: new THREE.Color(0x16161a),
-      emissiveIntensity: 0.16,
+      color: new THREE.Color(0.90, 0.90, 0.92),
       side: THREE.DoubleSide
     });
 
-    // Bright, warm peach-ivory anime skin material for base body (head, face, hands, legs)
+    // Warm, rich, healthy anime peach skin tone (no white washout under bright sky!)
     this.skinMaterial = new THREE.MeshToonMaterial({
       map: atlasTex,
       gradientMap: skinGrad,
-      color: new THREE.Color(1.08, 0.99, 0.93),
-      emissive: new THREE.Color(0x633c2a),
-      emissiveIntensity: 0.24,
+      color: new THREE.Color(0.96, 0.83, 0.74),
       side: THREE.DoubleSide
     });
 
@@ -478,8 +507,8 @@ export class MessengerSkinnedPlayer {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Matching warm peach-ivory skin color for seamless eyelid/mouth masking
-    const skinFill = '#f4d9cf';
+    // Matching warm rich peach skin color for seamless eyelid/mouth masking
+    const skinFill = '#e2b294';
     const ink = '#241822';
     const lipInk = '#7a2e38';
     const mouthPink = '#e55c72';
