@@ -262,8 +262,9 @@ export function buildVietnameseVillageAndPark(
     let accumLen = 0;
     let prevPt = curve.getPoint(0);
 
-    // Pre-sample smoothed heights along the ribbon so the sidewalk never ripples or clips grass
-    const rawCenters: { x: number; z: number; nx: number; nz: number; y: number; dist: number }[] = [];
+    // Sample exact ground height at left & right edges so the sidewalk ALWAYS hugs the ground
+    // (+0.055m curb height — NEVER floating above the player!)
+    const samples: { x: number; z: number; nx: number; nz: number; yL: number; yR: number; dist: number }[] = [];
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const pt = curve.getPoint(t);
@@ -275,30 +276,19 @@ export function buildVietnameseVillageAndPark(
       const nx = -tan.z / tLen;
       const nz = tan.x / tLen;
 
-      const yC = getGroundY(pt.x, pt.z);
-      const yL = getGroundY(pt.x + nx * halfW, pt.z + nz * halfW);
-      const yR = getGroundY(pt.x - nx * halfW, pt.z - nz * halfW);
-      // Lift cleanly above terrain fbm ripple (+0.11m) + layerOffset so zero grass pokes through
-      const y = Math.max(yC, yL, yR) + 0.11 + layerOffset;
-      rawCenters.push({ x: pt.x, z: pt.z, nx, nz, y, dist: accumLen });
+      const yL = getGroundY(pt.x + nx * halfW, pt.z + nz * halfW) + 0.055 + layerOffset;
+      const yR = getGroundY(pt.x - nx * halfW, pt.z - nz * halfW) + 0.055 + layerOffset;
+      samples.push({ x: pt.x, z: pt.z, nx, nz, yL, yR, dist: accumLen });
     }
 
-    // 3-tap height smoothing pass for buttery-smooth ramps
-    const smoothY = rawCenters.map((c, idx) => {
-      const prev = rawCenters[Math.max(0, idx - 1)].y;
-      const next = rawCenters[Math.min(rawCenters.length - 1, idx + 1)].y;
-      return prev * 0.25 + c.y * 0.5 + next * 0.25;
-    });
-
     for (let i = 0; i <= steps; i++) {
-      const { x, z, nx, nz, dist } = rawCenters[i];
-      const yTop = smoothY[i];
+      const { x, z, nx, nz, yL, yR, dist } = samples[i];
       const vCoord = dist * tileScale;
 
-      // Left & Right top vertices for the tiled surface
-      positions.push(x + nx * halfW, yTop, z + nz * halfW);
+      // Left & Right top vertices hugging exact ground height
+      positions.push(x + nx * halfW, yL, z + nz * halfW);
       uvs.push(0, vCoord);
-      positions.push(x - nx * halfW, yTop, z - nz * halfW);
+      positions.push(x - nx * halfW, yR, z - nz * halfW);
       uvs.push(width * tileScale, vCoord);
 
       if (i < steps) {
@@ -309,22 +299,20 @@ export function buildVietnameseVillageAndPark(
         indices.push(a, c, b, b, c, d);
       }
 
-      // Continuous beveled stone curbs extending 0.30m down into the ground (never float!)
-      const yBot = yTop - 0.32;
-      const yCurbTop = withCurbs ? yTop + 0.045 : yTop;
+      // Low, clean Vietnamese stone curbs (4cm lip above tile, extending 0.22m into ground)
+      const yCurbL = withCurbs ? yL + 0.035 : yL;
+      const yCurbR = withCurbs ? yR + 0.035 : yR;
       const outer = halfW + (withCurbs ? curbW : 0.06);
 
-      // Left curb profile (4 verts per step: innerTop, outerTop, outerBot, innerBot -> 2 visible faces)
-      // Right curb profile (4 verts per step)
       curbPositions.push(
         // Left side (0, 1, 2)
-        x + nx * halfW, yCurbTop, z + nz * halfW,
-        x + nx * outer, yCurbTop, z + nz * outer,
-        x + nx * outer, yBot, z + nz * outer,
+        x + nx * halfW, yCurbL, z + nz * halfW,
+        x + nx * outer, yCurbL, z + nz * outer,
+        x + nx * outer, yL - 0.22, z + nz * outer,
         // Right side (3, 4, 5)
-        x - nx * halfW, yCurbTop, z - nz * halfW,
-        x - nx * outer, yCurbTop, z - nz * outer,
-        x - nx * outer, yBot, z - nz * outer
+        x - nx * halfW, yCurbR, z - nz * halfW,
+        x - nx * outer, yCurbR, z - nz * outer,
+        x - nx * outer, yR - 0.22, z - nz * outer
       );
 
       if (i < steps) {

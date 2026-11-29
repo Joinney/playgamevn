@@ -499,13 +499,13 @@ export class CoveEnvironment {
         t > 1.0 ? (Math.sin(x * 0.11 + 0.6) * Math.cos(z * 0.11 - 0.4) + 1.0) * (t - 1.0) * 0.65 : 0;
       let shoreH = Math.min(4.2, bankH + hillUndulation);
 
-      // Smoothly level the South / SW / SE inland terrace (y = 1.48) strictly OUTSIDE the shoreline
-      // (`dist > shoreRadius + 2.8`) so the lake water & sandy beach remain 100% untouched!
-      if (z > 8.0 && dist > shoreRadius + 2.8) {
-        const zBlend = THREE.MathUtils.smoothstep(z, 8.0, 18.0);
-        const rBlend = THREE.MathUtils.smoothstep(dist, shoreRadius + 2.8, shoreRadius + 5.8);
-        const terraceWeight = zBlend * rBlend;
-        shoreH = THREE.MathUtils.lerp(shoreH, 1.48, terraceWeight);
+      // Smoothly level the South / SW / SE inland terrace (y = 1.48) with NO ridge or dip:
+      // as soon as the sandy beach rises from water (y=0) to y=1.48, it levels cleanly onto the
+      // flat walkable Vietnamese promenade, park & village plateau!
+      if (z > 4.0 && dist > shoreRadius) {
+        const zBlend = THREE.MathUtils.smoothstep(z, 4.0, 14.0);
+        const flatShore = Math.min(shoreH, 1.48);
+        shoreH = THREE.MathUtils.lerp(shoreH, flatShore, zBlend);
       }
 
       h = Math.max(h, shoreH);
