@@ -1560,17 +1560,17 @@ export class MessengerSkinnedPlayer {
         if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
         if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
 
-        // Legs lie flat & relaxed along the ground/grass (hipFlex = -1.50 keeps shorts/skirt 100% smooth & intact!)
+        // Legs sit comfortably on the ground with knees gently bent up (sweet spot: zero skirt distortion!)
         ([1, -1] as const).forEach((side) => {
           const hipIdx = side > 0 ? 14 : 18;
           const kneeIdx = side > 0 ? 15 : 19;
           const ankleIdx = side > 0 ? 16 : 20;
           const toeIdx = side > 0 ? 17 : 21;
 
-          const hipFlex = (side > 0 ? -1.52 : -1.48) * s;
-          const hipSplay = -side * 0.16 * s;
-          const kneeFlex = (side > 0 ? 0.16 : 0.08) * s;
-          const ankleFlex = (side > 0 ? 0.12 : 0.18) * s;
+          const hipFlex = (side > 0 ? -1.72 : -1.66) * s;
+          const hipSplay = -side * 0.17 * s;
+          const kneeFlex = (side > 0 ? 0.72 : 0.56) * s;
+          const ankleFlex = (side > 0 ? -0.18 : -0.12) * s;
 
           if (this.restQuaternions[hipIdx]) {
             const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ'));
