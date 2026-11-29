@@ -130,22 +130,26 @@ export class MessengerSkinnedPlayer {
   async load(): Promise<void> {
     const texLoader = new THREE.TextureLoader();
 
-    // 1. Palette texture from messenger.abeto.co — enhanced via canvas for rich, deep, saturated colors
+    // 1. Palette textures from messenger.abeto.co:
+    //    - `atlasTex` (outfits, hair, shoes): boosted saturation & contrast for rich, vibrant colors
+    //    - `skinAtlasTex` (baseMesh only): warm Vietnamese golden-honey skin + natural dark brown/black eyes!
     const rawAtlas = await texLoader.loadAsync('/assets/avatar/atlas.png');
     let atlasTex: THREE.Texture = rawAtlas;
+    let skinAtlasTex: THREE.Texture = rawAtlas;
     try {
       const img = rawAtlas.image as HTMLImageElement;
       if (img && img.width > 0 && img.height > 0) {
-        const c = document.createElement('canvas');
-        c.width = img.width;
-        c.height = img.height;
-        const ctx = c.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0);
-          const imgData = ctx.getImageData(0, 0, c.width, c.height);
+        // A. Rich saturated palette for outfits, hair & shoes
+        const cOutfit = document.createElement('canvas');
+        cOutfit.width = img.width;
+        cOutfit.height = img.height;
+        const ctxO = cOutfit.getContext('2d');
+        if (ctxO) {
+          ctxO.drawImage(img, 0, 0);
+          const imgData = ctxO.getImageData(0, 0, cOutfit.width, cOutfit.height);
           const d = imgData.data;
-          const satBoost = 1.42; // Boost color richness & vibrancy
-          const gamma = 1.16;    // Deepen midtones so outfits & skin aren't washed out by sunlight
+          const satBoost = 1.42;
+          const gamma = 1.16;
           for (let i = 0; i < d.length; i += 4) {
             let r = Math.pow(d[i] / 255, gamma);
             let g = Math.pow(d[i + 1] / 255, gamma);
@@ -158,18 +162,68 @@ export class MessengerSkinnedPlayer {
             d[i + 1] = Math.round(g * 255);
             d[i + 2] = Math.round(b * 255);
           }
-          ctx.putImageData(imgData, 0, 0);
-          atlasTex = new THREE.CanvasTexture(c);
+          ctxO.putImageData(imgData, 0, 0);
+          atlasTex = new THREE.CanvasTexture(cOutfit);
+        }
+
+        // B. Dedicated Vietnamese skin & dark-brown eye palette for baseMesh
+        const cSkin = document.createElement('canvas');
+        cSkin.width = img.width;
+        cSkin.height = img.height;
+        const ctxS = cSkin.getContext('2d');
+        if (ctxS) {
+          ctxS.drawImage(img, 0, 0);
+          const imgData = ctxS.getImageData(0, 0, cSkin.width, cSkin.height);
+          const d = imgData.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const r = d[i] / 255;
+            const g = d[i + 1] / 255;
+            const b = d[i + 2] / 255;
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const maxC = Math.max(r, g, b);
+            const minC = Math.min(r, g, b);
+            const chroma = maxC - minC;
+
+            if (lum < 0.22) {
+              // Eyebrows / mouth / lashes -> rich dark espresso
+              d[i] = 36;
+              d[i + 1] = 22;
+              d[i + 2] = 18;
+            } else if (lum > 0.88 && chroma < 0.10) {
+              // Eye sclera -> crisp clean white
+              d[i] = 252;
+              d[i + 1] = 250;
+              d[i + 2] = 248;
+            } else if (g > r * 1.04 || b > r * 1.05) {
+              // Original teal/green iris pixels -> natural Vietnamese deep dark brown-black eyes!
+              d[i] = 44;
+              d[i + 1] = 26;
+              d[i + 2] = 18;
+            } else {
+              // Skin pixels -> warm sunlit Vietnamese golden-honey skin tone!
+              const baseLum = THREE.MathUtils.clamp(lum, 0.48, 0.92);
+              const sr = THREE.MathUtils.clamp(baseLum * 1.06, 0, 1);
+              const sg = THREE.MathUtils.clamp(baseLum * 0.85, 0, 1);
+              const sb = THREE.MathUtils.clamp(baseLum * 0.64, 0, 1);
+              d[i] = Math.round(sr * 255);
+              d[i + 1] = Math.round(sg * 255);
+              d[i + 2] = Math.round(sb * 255);
+            }
+          }
+          ctxS.putImageData(imgData, 0, 0);
+          skinAtlasTex = new THREE.CanvasTexture(cSkin);
         }
       }
     } catch (_) {}
 
-    atlasTex.magFilter = THREE.NearestFilter;
-    atlasTex.minFilter = THREE.NearestFilter;
-    atlasTex.generateMipmaps = false;
-    atlasTex.colorSpace = THREE.SRGBColorSpace;
+    [atlasTex, skinAtlasTex].forEach((t) => {
+      t.magFilter = THREE.NearestFilter;
+      t.minFilter = THREE.NearestFilter;
+      t.generateMipmaps = false;
+      t.colorSpace = THREE.SRGBColorSpace;
+    });
 
-    // Rich 3-step anime toon gradient with proper shadow depth (no washed-out overexposure)
+    // Rich 3-step anime toon gradient with proper shadow depth
     const makeToonGradient = (steps: number[]): THREE.DataTexture => {
       const data = new Uint8Array(steps.length * 4);
       steps.forEach((v, idx) => {
@@ -186,7 +240,7 @@ export class MessengerSkinnedPlayer {
     };
 
     const outfitGrad = makeToonGradient([126, 194, 255]);
-    const skinGrad = makeToonGradient([152, 210, 255]);
+    const skinGrad = makeToonGradient([158, 214, 255]);
 
     this.material = new THREE.MeshToonMaterial({
       map: atlasTex,
@@ -195,11 +249,11 @@ export class MessengerSkinnedPlayer {
       side: THREE.DoubleSide
     });
 
-    // Warm, rich, healthy anime peach skin tone (no white washout under bright sky!)
+    // Natural warm Vietnamese golden-honey skin + dark brown eyes
     this.skinMaterial = new THREE.MeshToonMaterial({
-      map: atlasTex,
+      map: skinAtlasTex,
       gradientMap: skinGrad,
-      color: new THREE.Color(0.96, 0.83, 0.74),
+      color: new THREE.Color(1.0, 0.97, 0.93),
       side: THREE.DoubleSide
     });
 
@@ -479,8 +533,9 @@ export class MessengerSkinnedPlayer {
     tex.colorSpace = THREE.SRGBColorSpace;
     this.faceTex = tex;
 
-    // Curved open-ended cylinder arc hugging the exact front face curvature of base.drc
-    const arcGeo = new THREE.CylinderGeometry(0.106, 0.104, 0.092, 24, 1, true, -0.68, 1.36);
+    // Tapered open-ended cylinder arc hugging base.drc's exact eye-to-mouth taper (0.114 top -> 0.123 bottom)
+    // so expressions sit cleanly 1-2mm outside the skin without clipping behind the nose/mouth OR protruding!
+    const arcGeo = new THREE.CylinderGeometry(0.114, 0.123, 0.090, 24, 1, true, -0.60, 1.20);
     const arcMat = new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
@@ -507,16 +562,16 @@ export class MessengerSkinnedPlayer {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Matching warm rich peach skin color for seamless eyelid/mouth masking
-    const skinFill = '#e2b294';
-    const ink = '#241822';
-    const lipInk = '#7a2e38';
-    const mouthPink = '#e55c72';
+    // Matching warm sunlit Vietnamese golden-honey skin color for seamless eyelid/mouth masking
+    const skinFill = '#dfb185';
+    const ink = '#241612';
+    const lipInk = '#7a2e2c';
+    const mouthPink = '#e25a6a';
 
     const leftEyeX = w * 0.31;
     const rightEyeX = w * 0.69;
-    const eyeY = h * 0.40;
-    const mouthY = h * 0.78;
+    const eyeY = h * 0.38;
+    const mouthY = h * 0.80;
 
     // 1. Soft rosy anime blush on both cheeks
     const blushAlpha = expression === 'happy' ? 0.56 : expression === 'surprised' ? 0.44 : 0.34;
