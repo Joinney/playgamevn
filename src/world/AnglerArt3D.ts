@@ -636,31 +636,77 @@ function createExactCargoShortsTexture(): THREE.CanvasTexture {
   return createMessengerBottomTexture(0);
 }
 
+function createBaseballCapVisorGeo(): THREE.BufferGeometry {
+  const wSegs = 18;
+  const lSegs = 10;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  const width = 0.142;
+  const length = 0.076;
+  const thickness = 0.0055;
+
+  for (let il = 0; il <= lSegs; il++) {
+    const t = il / lSegs;
+    const z = t * length;
+    const profileW = width * (1.0 - safePow(t - 0.35, 2.0) * 0.42);
+    const pitchY = -t * 0.010;
+
+    for (let iw = 0; iw <= wSegs; iw++) {
+      const u = (iw / wSegs) * 2.0 - 1.0;
+      const x = u * (profileW * 0.5);
+      const archY = -(u * u) * 0.014;
+
+      positions.push(x, pitchY + archY + thickness * 0.5, z);
+    }
+  }
+
+  const stride = wSegs + 1;
+  for (let il = 0; il < lSegs; il++) {
+    for (let iw = 0; iw < wSegs; iw++) {
+      const a = il * stride + iw;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, b, c);
+      indices.push(b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function createBaseballCapGroup(sharedInkOutlineMat: THREE.Material): THREE.Group {
   const capGroup = new THREE.Group();
-  capGroup.position.set(0, 0.026, 0.012);
+  // Seated comfortably over forehead and cranium (y = 0.046)
+  capGroup.position.set(0, 0.046, -0.006);
 
   const capMat = createMessengerCelMaterial(0x283344, 0x1b2330);
   const capBadgeMat = createMessengerCelMaterial(0xb4323d, 0x82222b);
 
-  const domeGeo = new THREE.SphereGeometry(0.118, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.48);
-  domeGeo.scale(1.02, 0.92, 1.04);
+  // 1. Cap Crown (6-panel dome cupping upper cranium and sides down to phi = 0.56*PI)
+  const domeGeo = new THREE.SphereGeometry(0.125, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  domeGeo.scale(1.02, 0.96, 1.05);
   const domeMesh = new THREE.Mesh(domeGeo, capMat);
   domeMesh.rotation.x = -0.06;
   domeMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(domeGeo, 0.0032, 1, 1, 1, false), sharedInkOutlineMat));
   capGroup.add(domeMesh);
 
-  const visorGeo = new THREE.BoxGeometry(0.142, 0.012, 0.088);
-  visorGeo.translate(0, 0, 0.044);
-  const visorMesh = new THREE.Mesh(visorGeo, capMat);
-  visorMesh.position.set(0, 0.040, 0.106);
-  visorMesh.rotation.x = 0.22;
-  visorMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(visorGeo, 0.0028, 1, 1, 1, false), sharedInkOutlineMat));
+  // 2. Visor / Brim (Curved forward bill projecting boldly above eyebrows)
+  const visorMesh = new THREE.Mesh(createBaseballCapVisorGeo(), capMat);
+  visorMesh.position.set(0, 0.008, 0.106);
+  visorMesh.rotation.x = 0.03;
+  visorMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(visorMesh.geometry, 0.0026, 1, 1, 1, false), sharedInkOutlineMat));
   capGroup.add(visorMesh);
 
-  const buttonGeo = new THREE.SphereGeometry(0.014, 8, 6);
+  // 3. Top Button
+  const buttonGeo = new THREE.SphereGeometry(0.015, 10, 8);
   const buttonMesh = new THREE.Mesh(buttonGeo, capBadgeMat);
-  buttonMesh.position.set(0, 0.134, -0.008);
+  buttonMesh.position.set(0, 0.128, -0.010);
   capGroup.add(buttonMesh);
 
   return capGroup;
@@ -668,23 +714,25 @@ function createBaseballCapGroup(sharedInkOutlineMat: THREE.Material): THREE.Grou
 
 function createBeanieGroup(sharedInkOutlineMat: THREE.Material): THREE.Group {
   const beanieGroup = new THREE.Group();
-  beanieGroup.position.set(0, 0.028, -0.010);
+  beanieGroup.position.set(0, 0.044, -0.008);
 
   const beanieMat = createMessengerCelMaterial(0xc84634, 0x8c2c20);
 
-  const cuffGeo = new THREE.CylinderGeometry(0.120, 0.122, 0.054, 18);
+  // Thick folded ribbed cuff around the brow & temples
+  const cuffGeo = new THREE.CylinderGeometry(0.126, 0.128, 0.052, 22);
   const cuffMesh = new THREE.Mesh(cuffGeo, beanieMat);
-  cuffMesh.position.set(0, 0.058, 0);
-  cuffMesh.rotation.x = -0.14;
-  cuffMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(cuffGeo, 0.0034, 1, 1, 1, false), sharedInkOutlineMat));
+  cuffMesh.position.set(0, 0.024, 0);
+  cuffMesh.rotation.x = -0.10;
+  cuffMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(cuffGeo, 0.0032, 1, 1, 1, false), sharedInkOutlineMat));
   beanieGroup.add(cuffMesh);
 
-  const domeGeo = new THREE.SphereGeometry(0.118, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
-  domeGeo.scale(1.02, 1.05, 1.08);
+  // Slouchy knit dome crown overlapping inside cuff
+  const domeGeo = new THREE.SphereGeometry(0.124, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.54);
+  domeGeo.scale(1.02, 1.08, 1.10);
   const domeMesh = new THREE.Mesh(domeGeo, beanieMat);
-  domeMesh.position.set(0, 0.082, -0.018);
-  domeMesh.rotation.x = -0.25;
-  domeMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(domeGeo, 0.0034, 1, 1, 1, false), sharedInkOutlineMat));
+  domeMesh.position.set(0, 0.042, -0.018);
+  domeMesh.rotation.x = -0.22;
+  domeMesh.add(new THREE.Mesh(buildWeldedOutlineGeometry(domeGeo, 0.0032, 1, 1, 1, false), sharedInkOutlineMat));
   beanieGroup.add(domeMesh);
 
   return beanieGroup;
@@ -1165,6 +1213,96 @@ function createExactMessengerHairMassGeo(): THREE.BufferGeometry {
     geo.setIndex(indices);
     geo.computeVertexNormals();
   }
+  return geo;
+}
+
+/**
+ * Clean under-hat hair geometry for caps and beanies:
+ * Keeps the cute frontal forehead bangs and nape flare, but tucks the top crown
+ * neatly under the brim so ZERO hair clips through the cap crown or visor!
+ */
+function createHairUnderHatGeo(): THREE.BufferGeometry {
+  const radSegs = 60;
+  const vSegs = 14;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  const evalHairBorder = (theta: number): { yBot: number; flareR: number; lockStep: number } => {
+    const absT = Math.abs(theta);
+    let yBot = 0.030;
+    let flareR = 0.0;
+    let lockStep = 0.0;
+
+    if (absT <= 0.94) {
+      yBot = 0.026;
+      const rightBrowNotch = Math.max(0, 1.0 - Math.abs(theta + 0.22) / 0.14);
+      const leftOuterNotch = Math.max(0, 1.0 - Math.abs(theta - 0.54) / 0.12);
+      yBot += rightBrowNotch * 0.026 + leftOuterNotch * 0.018;
+      const centerSlab = gauss1(theta - 0.16, 0.20);
+      const rightSlab = gauss1(theta + 0.64, 0.17);
+      yBot -= centerSlab * 0.008 + rightSlab * 0.007;
+      lockStep = centerSlab * 0.008 + rightSlab * 0.006;
+    } else if (absT <= 1.36) {
+      const st = (absT - 0.94) / 0.42;
+      const hook = Math.sin(st * Math.PI);
+      yBot = 0.028 - hook * 0.068;
+      lockStep = hook * 0.007;
+    } else if (absT <= 1.82) {
+      const et = (absT - 1.36) / 0.46;
+      const arch = Math.sin(et * Math.PI);
+      yBot = 0.016 + arch * 0.020 - et * 0.065;
+    } else {
+      const bt = (absT - 1.82) / (Math.PI - 1.82);
+      const smoothBack = THREE.MathUtils.smoothstep(bt, 0, 1);
+      const sideBobFlare = gauss1(bt - 0.30, 0.25);
+      yBot = THREE.MathUtils.lerp(-0.052, -0.092, smoothBack) - sideBobFlare * 0.012;
+      flareR = smoothBack * 0.018 + sideBobFlare * 0.018;
+      lockStep = Math.cos((theta - Math.PI) * 5.0) * 0.003 * smoothBack;
+    }
+
+    return { yBot, flareR, lockStep };
+  };
+
+  for (let iv = 0; iv <= vSegs; iv++) {
+    const v = iv / vSegs;
+    for (let iu = 0; iu <= radSegs; iu++) {
+      const u = iu / radSegs;
+      const theta = (u - 0.5) * Math.PI * 2;
+      const cosT = Math.cos(theta);
+
+      const sideburnCurl =
+        gauss1(Math.abs(theta) - 1.15, 0.16) * safePow(1.0 - THREE.MathUtils.clamp(v / 0.30, 0, 1), 1.5) * 0.12;
+      const effTheta = theta - Math.sign(theta) * sideburnCurl;
+
+      const { yBot, flareR, lockStep } = evalHairBorder(theta);
+      // Tucked strictly under the cap rim (yTop stays high at y = 0.062 so hair seamlessly slides into cap on all sides)
+      const yTop = 0.062;
+      const y = THREE.MathUtils.lerp(yBot, yTop, v);
+
+      const shellOffset = 0.003 + THREE.MathUtils.smoothstep(v, 0, 1) * 0.002;
+      const rx = (0.116 + shellOffset + flareR * (1.0 - v * 0.60) + lockStep * (1.0 - v * 0.5));
+      const baseRz = cosT >= 0 ? 0.115 : 0.124;
+      const rz = (baseRz + shellOffset + flareR * (1.0 - v * 0.55) + lockStep * (1.0 - v * 0.5));
+
+      positions.push(rx * Math.sin(effTheta), y, -0.003 + rz * Math.cos(effTheta));
+    }
+  }
+
+  const stride = radSegs + 1;
+  for (let iv = 0; iv < vSegs; iv++) {
+    for (let iu = 0; iu < radSegs; iu++) {
+      const a = iv * stride + iu;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -2324,6 +2462,15 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   hairMassMesh.add(hairOutlineMesh);
   headGroup.add(hairMassMesh);
 
+  // --- Under-Hat Hair Mesh (Bangs & Nape cleanly tucked under visor & brim) ---
+  const hairUnderHatGeo = createHairUnderHatGeo();
+  const hairUnderHatOutlineGeo = buildWeldedOutlineGeometry(hairUnderHatGeo, 0.0032, 1, 1, 1, false);
+  const hairUnderHatMesh = new THREE.Mesh(computeCrispFacetNormals(hairUnderHatGeo), hairMat);
+  hairUnderHatMesh.castShadow = true;
+  hairUnderHatMesh.add(new THREE.Mesh(hairUnderHatOutlineGeo, sharedInkOutlineMat));
+  hairUnderHatMesh.visible = false;
+  headGroup.add(hairUnderHatMesh);
+
   // --- Modular Hair / Headwear Accessories matching `messenger.abeto.co` ---
   const twinBunsGroup = new THREE.Group();
   headGroup.add(twinBunsGroup);
@@ -2627,6 +2774,10 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     const shoes = ((selection.shoesIndex % 6) + 6) % 6;
 
     // 1. Hair & Headwear
+    const isHat = hair === 2 || hair === 3;
+    hairMassMesh.visible = !isHat;
+    hairUnderHatMesh.visible = isHat;
+
     twinBunsGroup.visible = hair === 0;
     baseballCapGroup.visible = hair === 2;
     beanieGroup.visible = hair === 3;
