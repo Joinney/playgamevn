@@ -94,7 +94,15 @@ export class FishingController {
   private mantleStart = new THREE.Vector3();
   private mantleEnd = new THREE.Vector3();
   private mantleYaw = 0;
-  private lockedClimbRock: { x: number; z: number; r: number; topY: number } | null = null;
+  private lockedClimbRock: {
+    x: number;
+    z: number;
+    rx: number;
+    rz: number;
+    r: number;
+    yaw: number;
+    topY: number;
+  } | null = null;
 
   // Cast, Nibble, Bite & Heavy Fish-Fight Surge states
   private castStartPos = new THREE.Vector3();
@@ -829,14 +837,23 @@ export class FishingController {
             }
           }
 
-          // Hug the outer wall surface cleanly
-          const clingDist = rock.r + 0.34;
+          // Hug the exact rotated-ellipse outer wall surface cleanly (zero gap or clipping!)
+          const cosR = Math.cos(rock.yaw);
+          const sinR = Math.sin(rock.yaw);
+          const outX = -inDirX;
+          const outZ = -inDirZ;
+          const locX = outX * cosR - outZ * sinR;
+          const locZ = outX * sinR + outZ * cosR;
+          const ellipSurfR =
+            (rock.rx * rock.rz) /
+            Math.max(0.001, Math.hypot(rock.rz * locX, rock.rx * locZ));
+          const clingDist = ellipSurfR + 0.30;
           let cx = rock.x - inDirX * clingDist;
           let cz = rock.z - inDirZ * clingDist;
 
           // Trigger realistic 3-phase ledge-mantle when reaching near the top rim!
-          if (nextClimbY >= rock.topY - 0.62 && baseClimbSpeed > 0) {
-            const topDist = Math.max(0, Math.min(rock.r * 0.58, rock.r - 0.54));
+          if (nextClimbY >= rock.topY - 0.52 && baseClimbSpeed > 0) {
+            const topDist = Math.max(0, Math.min(ellipSurfR * 0.52, ellipSurfR - 0.45));
             this.isMantling = true;
             this.mantleTimer = 0;
             this.mantleStepPlayed = false;

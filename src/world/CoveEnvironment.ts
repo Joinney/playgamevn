@@ -18,6 +18,7 @@ import {
   updateFoliageMassWind
 } from './FoliageMassDecor';
 import {
+  ClimbableRock,
   buildEmergentLakeBoulders,
   buildRealisticWeepingWillow
 } from './TreesAndRocksArt3D';
@@ -151,7 +152,7 @@ export class CoveEnvironment {
   private mooredDinghy?: THREE.Group;
   private boathouseWindowMat: THREE.MeshBasicMaterial;
   private worldCircleColliders: VillageCircleCollider[] = [];
-  public readonly climbableRocks: { x: number; z: number; r: number; topY: number }[] = [];
+  public readonly climbableRocks: ClimbableRock[] = [];
   private villageBoxColliders: VillageBoxCollider[] = [];
   private villageCircleColliders: VillageCircleCollider[] = [];
   private villageWindowMaterials: THREE.MeshBasicMaterial[] = [];
@@ -704,11 +705,21 @@ export class CoveEnvironment {
       surface = 'rock';
     }
 
-    // Check climbable waterfall cliff ledges & emergent boulders when player is atop them
+    // Check climbable waterfall cliff ledges & emergent boulders using EXACT tight rotated ellipses (zero floating!)
     for (const rock of this.climbableRocks) {
-      if (Math.hypot(x - rock.x, z - rock.z) < rock.r + 0.14 && curY >= rock.topY - 0.62) {
-        if (rock.topY > height) {
-          height = rock.topY;
+      const dx = x - rock.x;
+      const dz = z - rock.z;
+      const cosY = Math.cos(rock.yaw);
+      const sinY = Math.sin(rock.yaw);
+      const lx = dx * cosY - dz * sinY;
+      const lz = dx * sinY + dz * cosY;
+      const normR = Math.hypot(lx / rock.rx, lz / rock.rz);
+      if (normR <= 0.98 && curY >= rock.topY - 0.55) {
+        // Gently follow rounded rock crown near outer 28% rim so feet never float over curved edges
+        const edgeDip = normR > 0.70 ? Math.pow((normR - 0.70) / 0.28, 2) * 0.14 : 0;
+        const surfY = rock.topY - edgeDip;
+        if (surfY > height) {
+          height = surfY;
           surface = 'rock';
         }
       }
@@ -719,7 +730,8 @@ export class CoveEnvironment {
   }
 
   /**
-   * Finds a nearby solid climbable rock/cliff wall when the player pushes toward it.
+   * Finds a nearby solid climbable rock/cliff wall when the player pushes toward it,
+   * using exact tight rotated-ellipse surface distance (zero oversized air bubbles!).
    */
   public findClimbableRock(
     x: number,
@@ -727,20 +739,30 @@ export class CoveEnvironment {
     z: number,
     moveX: number,
     moveZ: number
-  ): { x: number; z: number; r: number; topY: number } | null {
+  ): ClimbableRock | null {
     const moveLen = Math.hypot(moveX, moveZ);
-    let best: { x: number; z: number; r: number; topY: number } | null = null;
+    let best: ClimbableRock | null = null;
     let bestDist = Infinity;
     for (const rock of this.climbableRocks) {
-      if (rock.topY < 0.75 || y >= rock.topY - 0.18) continue;
-      const dx = rock.x - x;
-      const dz = rock.z - z;
+      if (rock.topY < 0.36 || y >= rock.topY - 0.14) continue;
+      const dx = x - rock.x;
+      const dz = z - rock.z;
       const d = Math.hypot(dx, dz);
-      const surfaceDist = d - rock.r;
-      if (surfaceDist < 0.82 && surfaceDist > -0.65) {
+      if (d < 0.001) continue;
+
+      const cosY = Math.cos(rock.yaw);
+      const sinY = Math.sin(rock.yaw);
+      const lx = dx * cosY - dz * sinY;
+      const lz = dx * sinY + dz * cosY;
+      const angLocal = Math.atan2(lz, lx);
+      const effR =
+        (rock.rx * rock.rz) /
+        Math.max(0.001, Math.hypot(rock.rz * Math.cos(angLocal), rock.rx * Math.sin(angLocal)));
+      const surfaceDist = d - effR;
+      if (surfaceDist < 0.78 && surfaceDist > -0.45) {
         if (moveLen > 0.05) {
-          const dot = (dx * moveX + dz * moveZ) / (Math.max(0.001, d) * moveLen);
-          if (dot < 0.20) continue;
+          const dot = (-dx * moveX - dz * moveZ) / (d * moveLen);
+          if (dot < 0.22) continue;
         }
         if (surfaceDist < bestDist) {
           bestDist = surfaceDist;
@@ -834,9 +856,6 @@ export class CoveEnvironment {
     pushCircle(14.25, 4.98, 0.52); // East Islet Cloud-Pad Bonsai trunk
     pushCircle(15.48, 5.68, 0.52); // East Islet Pine trunk
     pushCircle(11.8, 3.5, 0.36);   // East Islet channel beacon post
-    if (curY < 0.72) {
-      pushCircle(6.15, -1.75, 0.82); // Low small boulder beside emergent rock
-    }
 
     // Southeast Campsite A-Frame Tent & Stone Campfire Ring
     const [campBaseX, campBaseZ] = this.getShoreWorldPoint(0.74, 2.5);
@@ -893,10 +912,25 @@ export class CoveEnvironment {
       for (const c of this.worldCircleColliders) {
         pushCircle(c.x, c.z, c.r);
       }
-      // Waterfall terraced cliff ledges & climbable boulders: 100% solid walls until climbed atop!
+      // Waterfall terraced cliff ledges & climbable boulders: tight rotated-ellipse walls until climbed atop!
       for (const rock of this.climbableRocks) {
-        if (curY < rock.topY - 0.38) {
-          pushCircle(rock.x, rock.z, rock.r);
+        if (curY < rock.topY - 0.34) {
+          const dx = rx - rock.x;
+          const dz = rz - rock.z;
+          const cosY = Math.cos(rock.yaw);
+          const sinY = Math.sin(rock.yaw);
+          const lx = dx * cosY - dz * sinY;
+          const lz = dx * sinY + dz * cosY;
+          const ex = rock.rx + charRadius;
+          const ez = rock.rz + charRadius;
+          const q = Math.hypot(lx / ex, lz / ez);
+          if (q < 1.0) {
+            const scale = q > 0.0001 ? 1.0 / q : 1.0;
+            const nlx = q > 0.0001 ? lx * scale : ex;
+            const nlz = q > 0.0001 ? lz * scale : 0;
+            rx = rock.x + nlx * cosY + nlz * sinY;
+            rz = rock.z - nlx * sinY + nlz * cosY;
+          }
         }
       }
     }
@@ -1487,6 +1521,55 @@ export class CoveEnvironment {
       wfGroup.position.z - lx * wfSin + lz * wfCos
     ];
 
+    const measureTightRockBounds = (
+      geo: THREE.BufferGeometry,
+      baseY: number,
+      extraGeo?: THREE.BufferGeometry,
+      extraBaseY = 0
+    ): { rx: number; rz: number; topY: number } => {
+      const scan = (g: THREE.BufferGeometry, yOff: number) => {
+        const p = g.attributes.position;
+        let maxY = -Infinity;
+        let maxX = 0;
+        let maxZ = 0;
+        for (let i = 0; i < p.count; i++) {
+          const vx = p.getX(i);
+          const vy = p.getY(i) + yOff;
+          const vz = p.getZ(i);
+          if (vy > maxY) maxY = vy;
+          if (vy >= -0.08) {
+            if (Math.abs(vx) > maxX) maxX = Math.abs(vx);
+            if (Math.abs(vz) > maxZ) maxZ = Math.abs(vz);
+          }
+        }
+        let sumTop = 0;
+        let cntTop = 0;
+        for (let i = 0; i < p.count; i++) {
+          const vy = p.getY(i) + yOff;
+          if (vy >= maxY - 0.14) {
+            sumTop += vy;
+            cntTop++;
+          }
+        }
+        return {
+          maxX,
+          maxZ,
+          topY: cntTop > 0 ? sumTop / cntTop : maxY
+        };
+      };
+      const main = scan(geo, baseY);
+      let topY = main.topY;
+      if (extraGeo) {
+        const cap = scan(extraGeo, extraBaseY);
+        topY = Math.max(topY, cap.topY);
+      }
+      return {
+        rx: Math.max(0.40, main.maxX * 0.90),
+        rz: Math.max(0.40, main.maxZ * 0.90),
+        topY: topY - 0.02
+      };
+    };
+
     ledges.forEach(([lx, ly, lz, rx, ry, rz, seed, hasMoss]) => {
       const rockGeo = this.createSculptedRockGeo(rx, ry, rz, seed, 'horizontal', 0.08, true, 3);
       const rock = new THREE.Mesh(rockGeo, cliffMat);
@@ -1495,16 +1578,10 @@ export class CoveEnvironment {
       rock.receiveShadow = true;
       wfGroup.add(rock);
 
-      const [rwx, rwz] = wfLocalToWorld(lx, lz);
-      this.climbableRocks.push({
-        x: rwx,
-        z: rwz,
-        r: Math.max(rx, rz) * 0.88,
-        topY: ly + ry * 0.56 + (hasMoss ? 0.18 : 0)
-      });
-
+      let mossGeo: THREE.BufferGeometry | undefined;
+      const mossY = ly + ry * 0.53;
       if (hasMoss) {
-        const mossGeo = this.createSculptedRockGeo(
+        mossGeo = this.createSculptedRockGeo(
           rx * 0.86,
           0.42,
           rz * 0.86,
@@ -1515,10 +1592,22 @@ export class CoveEnvironment {
           2
         );
         const moss = new THREE.Mesh(mossGeo, mossCapMat);
-        moss.position.set(lx, ly + ry * 0.53, lz);
+        moss.position.set(lx, mossY, lz);
         moss.receiveShadow = true;
         wfGroup.add(moss);
       }
+
+      const [rwx, rwz] = wfLocalToWorld(lx, lz);
+      const tight = measureTightRockBounds(rockGeo, ly, mossGeo, mossY);
+      this.climbableRocks.push({
+        x: rwx,
+        z: rwz,
+        rx: tight.rx,
+        rz: tight.rz,
+        r: (tight.rx + tight.rz) * 0.5,
+        yaw: wfGroup.rotation.y,
+        topY: tight.topY
+      });
     });
 
     // Wet dark rock spillway sill, recessed chute wall, and mid-stream deflection stones
@@ -1538,20 +1627,17 @@ export class CoveEnvironment {
       wfGroup.add(wRock);
 
       const [wwx, wwz] = wfLocalToWorld(wx, wz);
+      const tight = measureTightRockBounds(wGeo, wy);
       this.climbableRocks.push({
         x: wwx,
         z: wwz,
-        r: Math.max(rx, rz) * 0.86,
-        topY: wy + ry * 0.52
+        rx: tight.rx,
+        rz: tight.rz,
+        r: (tight.rx + tight.rz) * 0.5,
+        yaw: wfGroup.rotation.y,
+        topY: tight.topY
       });
     });
-
-    // Also allow climbing the big emergent lake boulders!
-    this.climbableRocks.push(
-      { x: 4.8, z: -2.4, r: 1.48, topY: 1.35 },
-      { x: -8.6, z: 9.8, r: 1.35, topY: 1.25 },
-      { x: 20.6, z: -9.8, r: 1.52, topY: 1.40 }
-    );
 
     // Upper emerald headwater spring pool feeding seamlessly into the spillway chute
     const headPoolGeo = new THREE.CircleGeometry(1.75, 32);
@@ -2439,8 +2525,8 @@ export class CoveEnvironment {
       subStaticRoot.add(mesh);
     });
 
-    // Scenic Emergent Lake Boulders protruding naturally above the water surface with wet tide-lines & moss!
-    buildEmergentLakeBoulders(this.group, this.underwaterUniforms, this.obstacles);
+    // Scenic Emergent Lake Boulders protruding naturally above the water surface with exact mesh-fitted colliders!
+    buildEmergentLakeBoulders(this.group, this.underwaterUniforms, this.obstacles, this.climbableRocks);
 
     const reedMat = new THREE.MeshStandardMaterial({
       color: 0x266954,

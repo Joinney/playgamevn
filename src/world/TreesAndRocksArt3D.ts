@@ -783,10 +783,21 @@ export function buildRealisticWeepingWillow(
  *   sun-warmed granite above, and lush green moss + sedge grass tufts on upper ledges!
  * - Form-hugging scalloped white waterline foam collar wrapping the exact `y = 0` boulder contour!
  */
+export interface ClimbableRock {
+  x: number;
+  z: number;
+  rx: number;
+  rz: number;
+  r: number;
+  yaw: number;
+  topY: number;
+}
+
 export function buildEmergentLakeBoulders(
   parentGroup: THREE.Group,
   underwaterUniforms: UnderwaterShaderUniforms,
-  obstaclesOut: { x: number; z: number; r: number }[]
+  obstaclesOut: { x: number; z: number; r: number }[],
+  climbableOut?: ClimbableRock[]
 ): void {
   const rockTex = createPainterlyRockTexture();
   const emergentRockMat = new THREE.MeshStandardMaterial({
@@ -924,6 +935,46 @@ export function buildEmergentLakeBoulders(
       rockMesh.castShadow = true;
       rockMesh.receiveShadow = true;
       ocGroup.add(rockMesh);
+
+      // Compute exact tight physics collider directly from actual sculpted mesh vertices (zero floating/excess!)
+      if (climbableOut) {
+        let maxVy = -Infinity;
+        let maxAbsX = 0;
+        let maxAbsZ = 0;
+        for (let i = 0; i < pos.count; i++) {
+          const vx = pos.getX(i);
+          const vy = pos.getY(i);
+          const vz = pos.getZ(i);
+          if (vy > maxVy) maxVy = vy;
+          if (by + vy >= -0.05) {
+            if (Math.abs(vx) > maxAbsX) maxAbsX = Math.abs(vx);
+            if (Math.abs(vz) > maxAbsZ) maxAbsZ = Math.abs(vz);
+          }
+        }
+        let topSum = 0;
+        let topCnt = 0;
+        for (let i = 0; i < pos.count; i++) {
+          const vy = pos.getY(i);
+          if (vy >= maxVy - 0.12) {
+            topSum += vy;
+            topCnt++;
+          }
+        }
+        const exactTopY = by + (topCnt > 0 ? topSum / topCnt : maxVy) - 0.02;
+        const tightRx = Math.max(0.35, maxAbsX * 0.90);
+        const tightRz = Math.max(0.35, maxAbsZ * 0.90);
+        if (exactTopY > 0.18) {
+          climbableOut.push({
+            x: oc.x + ox,
+            z: oc.z + oz,
+            rx: tightRx,
+            rz: tightRz,
+            r: (tightRx + tightRz) * 0.5,
+            yaw: 0,
+            topY: exactTopY
+          });
+        }
+      }
 
       // Form-hugging 3D Scalloped Waterline Foam Collar around exact `worldY = 0` slice!
       const uySlice = (0.03 - by) / ry;
