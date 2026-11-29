@@ -214,23 +214,46 @@ export function buildVietnameseVillageAndPark(
 
   const sidewalkTex = createVietnameseSidewalkTexture();
   const terracottaTex = createTerracottaTileTexture();
-  const parkGrassTex = createRealisticGrassTexture();
-  parkGrassTex.repeat.set(16, 10);
 
-  // Lush textured grass lawn strictly on the dry South/SW/SE park & village terrace (never touches lake seabed!)
-  const lawnGeo = new THREE.PlaneGeometry(88, 36, 1, 1);
-  lawnGeo.rotateX(-Math.PI / 2);
-  const lawnMat = new THREE.MeshStandardMaterial({
+  // Only place textured grass strictly on dry terrain vertices (`getGroundY(x, z) > 1.25`)
+  // so it NEVER overlaps or covers a single centimeter of the lake!
+  const parkGrassTex = createRealisticGrassTexture();
+  parkGrassTex.repeat.set(14, 10);
+  const dryLawnGeo = new THREE.PlaneGeometry(86, 40, 48, 28);
+  dryLawnGeo.rotateX(-Math.PI / 2);
+  const posAttr = dryLawnGeo.attributes.position;
+  const isDry: boolean[] = new Array(posAttr.count);
+  for (let i = 0; i < posAttr.count; i++) {
+    const wx = posAttr.getX(i) + 6;
+    const wz = posAttr.getZ(i) + 46;
+    const gy = getGroundY(wx, wz);
+    isDry[i] = gy > 1.32;
+    posAttr.setY(i, gy + 0.015);
+  }
+  const srcIdx = dryLawnGeo.index;
+  if (srcIdx) {
+    const dryTris: number[] = [];
+    const arr = srcIdx.array;
+    for (let t = 0; t < arr.length; t += 3) {
+      const a = arr[t], b = arr[t + 1], c = arr[t + 2];
+      if (isDry[a] && isDry[b] && isDry[c]) {
+        dryTris.push(a, b, c);
+      }
+    }
+    dryLawnGeo.setIndex(dryTris);
+  }
+  dryLawnGeo.computeVertexNormals();
+  const dryLawnMat = new THREE.MeshStandardMaterial({
     map: parkGrassTex,
     roughness: 0.92,
     metalness: 0.02,
     polygonOffset: true,
     polygonOffsetFactor: -1
   });
-  const lawnMesh = new THREE.Mesh(lawnGeo, lawnMat);
-  lawnMesh.position.set(6, 1.495, 45);
-  lawnMesh.receiveShadow = true;
-  group.add(lawnMesh);
+  const dryLawnMesh = new THREE.Mesh(dryLawnGeo, dryLawnMat);
+  dryLawnMesh.position.set(6, 0, 46);
+  dryLawnMesh.receiveShadow = true;
+  group.add(dryLawnMesh);
 
   // Shared materials
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xd9d4c9, roughness: 0.85 });
