@@ -85,7 +85,8 @@ export class FishingController {
   private treadRippleTimer = 0;
   private isMantling = false;
   private mantleTimer = 0;
-  private mantleDuration = 0.52;
+  private mantleDuration = 0.84;
+  private mantleStepPlayed = false;
   private mantleStart = new THREE.Vector3();
   private mantleEnd = new THREE.Vector3();
   private mantleYaw = 0;
@@ -701,23 +702,49 @@ export class FishingController {
     const prevY = pos.y;
     const boat = this.skiff.boatGroup;
 
-    // Ledge-mantle / pull-up transition (`vượt mép đá`):
-    // Plays a smooth pull-up & step-onto-rock motion before returning to standing idle!
+    // Ledge-mantle / cliff top-out (`vượt mép đá`):
+    // Realistic 3-phase climb top-out:
+    //   1) Pull chest up to rim (Y rises while staying close to rock face)
+    //   2) Press palms & hook high knee onto ledge (weight shifts forward over rock top)
+    //   3) Step up & counterbalance cleanly into upright standing!
     if (this.isMantling) {
       this.mantleTimer += dt;
       const t = Math.min(1, this.mantleTimer / this.mantleDuration);
       this.skiff.playerYaw += this.wrapAngle(this.mantleYaw - this.skiff.playerYaw) * Math.min(1, dt * 16);
 
-      // Phase 1 lifts body smoothly up to rim height; Phase 2 steps forward onto top surface
-      const yT = Math.min(1, t / 0.65);
-      const yEase = 1 - Math.pow(1 - yT, 3);
-      const xzT = THREE.MathUtils.clamp((t - 0.16) / 0.74, 0, 1);
-      const xzEase = xzT * xzT * (3 - 2 * xzT);
+      // Weighted 3-phase Y curve (pulls up to rim in Phase 1-2, settles smoothly in Phase 3)
+      let yRatio = 1;
+      if (t < 0.35) {
+        const u = t / 0.35;
+        yRatio = 0.56 * (u * u * (3 - 2 * u));
+      } else if (t < 0.70) {
+        const u = (t - 0.35) / 0.35;
+        yRatio = 0.56 + 0.44 * (u * u * (3 - 2 * u));
+      }
+
+      // Weighted 3-phase XZ curve (stays close to wall during pull-up, transfers weight over rim in Phase 2-3)
+      let xzRatio = 1;
+      if (t < 0.35) {
+        const u = t / 0.35;
+        xzRatio = 0.12 * (u * u);
+      } else if (t < 0.70) {
+        const u = (t - 0.35) / 0.35;
+        xzRatio = 0.12 + 0.72 * (u * u * (3 - 2 * u));
+      } else {
+        const u = (t - 0.70) / 0.30;
+        xzRatio = 0.84 + 0.16 * (1 - Math.pow(1 - u, 2));
+      }
+
+      // Mid-mantle foothold sound when lead shoe plants onto the rock ledge
+      if (!this.mantleStepPlayed && t >= 0.56) {
+        this.mantleStepPlayed = true;
+        this.sound.playFootstep('sand', false);
+      }
 
       pos.set(
-        THREE.MathUtils.lerp(this.mantleStart.x, this.mantleEnd.x, xzEase),
-        THREE.MathUtils.lerp(this.mantleStart.y, this.mantleEnd.y, yEase),
-        THREE.MathUtils.lerp(this.mantleStart.z, this.mantleEnd.z, xzEase)
+        THREE.MathUtils.lerp(this.mantleStart.x, this.mantleEnd.x, xzRatio),
+        THREE.MathUtils.lerp(this.mantleStart.y, this.mantleEnd.y, yRatio),
+        THREE.MathUtils.lerp(this.mantleStart.z, this.mantleEnd.z, xzRatio)
       );
 
       this.charVelX = 0;
@@ -731,6 +758,7 @@ export class FishingController {
       if (t >= 1) {
         pos.copy(this.mantleEnd);
         this.isMantling = false;
+        this.mantleStepPlayed = false;
         this.skiff.mantleProgress = 0;
         this.sound.playFootstep('sand', false);
         this.onStateChanged?.();
@@ -770,23 +798,30 @@ export class FishingController {
           const wallYaw = Math.atan2(inDirX, inDirZ);
           this.skiff.playerYaw += this.wrapAngle(wallYaw - this.skiff.playerYaw) * Math.min(1, dt * 14);
 
-          // Climb up when pressing toward wall, climb down when pulling back
-          const climbSpeed = pushDot > 0.15 ? 2.05 : pushDot < -0.20 ? -1.75 : 0;
+          // Climb up with rhythmic pull-up heave surges instead of robotic constant speed
+          const baseClimbSpeed = pushDot > 0.15 ? 1.68 : pushDot < -0.20 ? -1.48 : 0;
+          const heavePulse = 0.72 + 0.56 * Math.abs(Math.sin(this.skiff.climbPhase));
+          const climbSpeed = baseClimbSpeed * heavePulse;
           const nextClimbY = pos.y + climbSpeed * dt;
-          if (Math.abs(climbSpeed) > 0.1) {
-            this.skiff.climbPhase += dt * climbSpeed * 4.5;
+          if (Math.abs(baseClimbSpeed) > 0.1) {
+            const prevStep = Math.floor(this.skiff.climbPhase / Math.PI);
+            this.skiff.climbPhase += dt * baseClimbSpeed * 3.8;
+            if (Math.floor(this.skiff.climbPhase / Math.PI) !== prevStep) {
+              this.sound.playFootstep('sand', false);
+            }
           }
 
           // Hug the outer wall surface cleanly
-          const clingDist = rock.r + 0.36;
+          const clingDist = rock.r + 0.34;
           let cx = rock.x - inDirX * clingDist;
           let cz = rock.z - inDirZ * clingDist;
 
-          // Trigger smooth ledge-mantle pull-up animation before standing on the mossy top!
-          if (nextClimbY >= rock.topY - 0.55 && climbSpeed > 0) {
-            const topDist = Math.max(0.22, rock.r - 0.44);
+          // Trigger realistic 3-phase ledge-mantle when reaching near the top rim!
+          if (nextClimbY >= rock.topY - 0.62 && baseClimbSpeed > 0) {
+            const topDist = Math.max(0.18, rock.r - 0.54);
             this.isMantling = true;
             this.mantleTimer = 0;
+            this.mantleStepPlayed = false;
             this.mantleYaw = wallYaw;
             this.mantleStart.set(cx, nextClimbY, cz);
             this.mantleEnd.set(

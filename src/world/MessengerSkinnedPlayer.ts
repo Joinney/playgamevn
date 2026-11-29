@@ -1044,9 +1044,10 @@ export class MessengerSkinnedPlayer {
       const isMantling = mantleProgress > 0;
 
       if (isMantling) {
-        // LEDGE-MANTLE / PULL-UP ANIMATION (`vượt mép đá`):
-        // Phase 1 (0..0.48): Plant both hands on top rim, lean torso forward, swing right knee onto ledge
-        // Phase 2 (0.48..1.0): Press up with both arms, step onto rock top & straighten smoothly to standing!
+        // REALISTIC 3-PHASE CLIFF / BOULDER MANTLE (`vượt mép đá`):
+        //   Phase 1 (0.00..0.35): Rim hook & chest pull-up (both hands grip lip, elbows drop, legs push wall)
+        //   Phase 2 (0.35..0.70): Palm press & high-foot mantle (torso leans forward over center of gravity, right knee hooks onto ledge)
+        //   Phase 3 (0.70..1.00): Step-up, outward arm counterbalance & stand tall smoothly into idle!
         if (this.mixer) {
           this.mixer.stopAllAction();
           this.currentAction = null;
@@ -1055,66 +1056,107 @@ export class MessengerSkinnedPlayer {
 
         const m = THREE.MathUtils.clamp(mantleProgress, 0, 1);
         let pitch = 0;
+        let roll = 0;
+        let rootX = 0;
         let rootY = 0;
         let rootZ = 0;
         let headPitch = 0;
         let rHipX = 0;
         let rKneeX = 0;
+        let rSplay = 0;
         let lHipX = 0;
         let lKneeX = 0;
-        let handY = 0.80;
-        let handZ = 0.05;
-        let handX = 0.22;
+        let lSplay = 0;
+        let handX = 0.21;
+        let handY = 0.78;
+        let handZ = 0.04;
+        let wristPitch = 0;
 
-        if (m < 0.48) {
-          const u = m / 0.48;
+        if (m < 0.35) {
+          // Phase 1: Hook both hands on top rim & pull chest up toward the edge
+          const u = m / 0.35;
           const e = u * u * (3 - 2 * u);
-          pitch = THREE.MathUtils.lerp(0.12, 0.58, e);
-          rootY = THREE.MathUtils.lerp(0.04, -0.08, e);
-          rootZ = THREE.MathUtils.lerp(0.06, 0.04, e);
-          headPitch = THREE.MathUtils.lerp(-0.22, 0.14, e);
+          pitch = THREE.MathUtils.lerp(0.14, 0.36, e);
+          roll = THREE.MathUtils.lerp(0.0, -0.04, e);
+          rootX = THREE.MathUtils.lerp(0.0, -0.02, e);
+          rootY = THREE.MathUtils.lerp(0.02, -0.05, e);
+          rootZ = THREE.MathUtils.lerp(0.05, 0.08, e);
+          headPitch = THREE.MathUtils.lerp(-0.22, -0.06, e);
 
-          // Right leg drives high onto the ledge; left leg trails/pushes off
-          rHipX = THREE.MathUtils.lerp(-0.45, -1.42, e);
-          rKneeX = THREE.MathUtils.lerp(0.65, 1.55, e);
-          lHipX = THREE.MathUtils.lerp(-0.30, 0.22, e);
-          lKneeX = THREE.MathUtils.lerp(0.55, 0.48, e);
+          rHipX = THREE.MathUtils.lerp(-0.48, -0.82, e);
+          rKneeX = THREE.MathUtils.lerp(0.70, 1.02, e);
+          rSplay = THREE.MathUtils.lerp(-0.26, -0.34, e);
+          lHipX = THREE.MathUtils.lerp(-0.36, -0.48, e);
+          lKneeX = THREE.MathUtils.lerp(0.62, 0.76, e);
+          lSplay = THREE.MathUtils.lerp(0.24, 0.22, e);
 
-          // Both hands plant firmly on the mossy edge & press downward
-          handX = THREE.MathUtils.lerp(0.22, 0.26, e);
-          handY = THREE.MathUtils.lerp(1.48, 0.94, e);
-          handZ = THREE.MathUtils.lerp(0.30, 0.26, e);
+          handX = THREE.MathUtils.lerp(0.22, 0.27, e);
+          handY = THREE.MathUtils.lerp(1.50, 1.12, e);
+          handZ = THREE.MathUtils.lerp(0.28, 0.26, e);
+          wristPitch = THREE.MathUtils.lerp(-0.35, -0.68, e);
+        } else if (m < 0.70) {
+          // Phase 2: Press palms down onto rock top, shift center of gravity forward & hook right foot onto ledge
+          const u = (m - 0.35) / 0.35;
+          const e = u * u * (3 - 2 * u);
+          pitch = THREE.MathUtils.lerp(0.36, 0.64, e);
+          roll = THREE.MathUtils.lerp(-0.04, -0.10, e);
+          rootX = THREE.MathUtils.lerp(-0.02, -0.05, e);
+          rootY = THREE.MathUtils.lerp(-0.05, -0.12, e);
+          rootZ = THREE.MathUtils.lerp(0.08, 0.05, e);
+          headPitch = THREE.MathUtils.lerp(-0.06, 0.24, e);
+
+          // High-heel mantle: right knee swings wide & high onto rock top; left leg trails for balance
+          rHipX = THREE.MathUtils.lerp(-0.82, -1.48, e);
+          rKneeX = THREE.MathUtils.lerp(1.02, 1.62, e);
+          rSplay = THREE.MathUtils.lerp(-0.34, -0.36, e);
+          lHipX = THREE.MathUtils.lerp(-0.48, 0.28, e);
+          lKneeX = THREE.MathUtils.lerp(0.76, 0.56, e);
+          lSplay = THREE.MathUtils.lerp(0.22, 0.14, e);
+
+          handX = THREE.MathUtils.lerp(0.27, 0.29, e);
+          handY = THREE.MathUtils.lerp(1.12, 0.84, e);
+          handZ = THREE.MathUtils.lerp(0.26, 0.22, e);
+          wristPitch = THREE.MathUtils.lerp(-0.68, -0.92, e);
         } else {
-          const u = (m - 0.48) / 0.52;
+          // Phase 3: Drive up through planted right leg, bring left foot up, flare arms briefly for balance & stand tall!
+          const u = (m - 0.70) / 0.30;
           const e = u * u * (3 - 2 * u);
-          pitch = THREE.MathUtils.lerp(0.58, 0.0, e);
-          rootY = THREE.MathUtils.lerp(-0.08, 0.0, e);
-          rootZ = THREE.MathUtils.lerp(0.04, 0.0, e);
-          headPitch = THREE.MathUtils.lerp(0.14, 0.0, e);
+          const balanceArc = Math.sin(u * Math.PI);
+          pitch = THREE.MathUtils.lerp(0.64, 0.0, e);
+          roll = THREE.MathUtils.lerp(-0.10, 0.0, e);
+          rootX = THREE.MathUtils.lerp(-0.05, 0.0, e);
+          rootY = THREE.MathUtils.lerp(-0.12, 0.0, e);
+          rootZ = THREE.MathUtils.lerp(0.05, 0.0, e);
+          headPitch = THREE.MathUtils.lerp(0.24, 0.0, e);
 
-          // Straighten both legs smoothly into upright standing stance
-          rHipX = THREE.MathUtils.lerp(-1.42, 0.0, e);
-          rKneeX = THREE.MathUtils.lerp(1.55, 0.0, e);
-          lHipX = THREE.MathUtils.lerp(0.22, 0.0, e);
-          lKneeX = THREE.MathUtils.lerp(0.48, 0.0, e);
+          rHipX = THREE.MathUtils.lerp(-1.48, 0.0, e);
+          rKneeX = THREE.MathUtils.lerp(1.62, 0.0, e);
+          rSplay = THREE.MathUtils.lerp(-0.36, 0.0, e);
+          lHipX = THREE.MathUtils.lerp(0.28, 0.0, e);
+          lKneeX = THREE.MathUtils.lerp(0.56, 0.0, e);
+          lSplay = THREE.MathUtils.lerp(0.14, 0.0, e);
 
-          // Push off the rim and relax arms down to natural sides
-          handX = THREE.MathUtils.lerp(0.26, 0.22, e);
-          handY = THREE.MathUtils.lerp(0.94, 0.78, e);
-          handZ = THREE.MathUtils.lerp(0.26, 0.04, e);
+          // Outward counterbalance arm sweep while rising from crouch
+          handX = THREE.MathUtils.lerp(0.29, 0.21, e) + balanceArc * 0.11;
+          handY = THREE.MathUtils.lerp(0.84, 0.78, e) + balanceArc * 0.08;
+          handZ = THREE.MathUtils.lerp(0.22, 0.04, e);
+          wristPitch = THREE.MathUtils.lerp(-0.92, 0.0, e);
         }
 
-        this.root.position.set(0, rootY, rootZ);
-        this.root.rotation.set(pitch, 0, 0);
+        this.root.position.set(rootX, rootY, rootZ);
+        this.root.rotation.set(pitch, 0, roll);
 
         if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
-        if (this.restQuaternions[0]) this.bones[0].quaternion.copy(this.restQuaternions[0]);
+        if (this.restQuaternions[0]) {
+          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), roll * 1.4);
+          this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelv);
+        }
 
         const spineCurl = pitch * 0.28;
-        this.bones[1].rotation.set(spineCurl, 0, 0);
-        this.bones[2].rotation.set(spineCurl * 0.8, 0, 0);
+        this.bones[1].rotation.set(spineCurl, -roll * 0.5, -roll * 0.35);
+        this.bones[2].rotation.set(spineCurl * 0.8, -roll * 0.3, 0);
         this.bones[3].rotation.set(spineCurl * 0.5, 0, 0);
-        this.bones[4].rotation.set(headPitch * 0.5, 0, 0);
+        this.bones[4].rotation.set(headPitch * 0.45, 0, 0);
         this.bones[5].rotation.set(headPitch, 0, 0);
 
         if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
@@ -1127,10 +1169,11 @@ export class MessengerSkinnedPlayer {
           const toeIdx = side > 0 ? 17 : 21;
           const hipFlex = side > 0 ? rHipX : lHipX;
           const kneeFlex = side > 0 ? rKneeX : lKneeX;
+          const hipSplay = side > 0 ? rSplay : lSplay;
 
           if (this.restQuaternions[hipIdx]) {
             const qHip = new THREE.Quaternion().setFromEuler(
-              new THREE.Euler(hipFlex, 0, -side * Math.min(0.18, Math.abs(hipFlex) * 0.14), 'XYZ')
+              new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ')
             );
             this.bones[hipIdx].quaternion.copy(this.restQuaternions[hipIdx]).multiply(qHip);
           }
@@ -1139,7 +1182,7 @@ export class MessengerSkinnedPlayer {
             this.bones[kneeIdx].quaternion.copy(this.restQuaternions[kneeIdx]).multiply(qKnee);
           }
           if (this.restQuaternions[ankleIdx]) {
-            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -kneeFlex * 0.22);
+            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -kneeFlex * 0.24);
             this.bones[ankleIdx].quaternion.copy(this.restQuaternions[ankleIdx]).multiply(qAnkle);
           }
           if (this.restQuaternions[toeIdx]) {
@@ -1154,51 +1197,59 @@ export class MessengerSkinnedPlayer {
           const wrist = side > 0 ? this.bones[9] : this.bones[13];
           const handLocal = new THREE.Vector3(side * handX, handY, handZ);
           const handWorld = this.root.localToWorld(handLocal);
-          const mantlePole = new THREE.Vector3(side * 0.65, -0.35, -0.55);
+          const mantlePole = new THREE.Vector3(side * 0.72, -0.25, -0.58);
           this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, mantlePole, 0.03);
-          wrist.rotation.set(-0.25 * (1 - m), 0, side * 0.15 * (1 - m));
+          wrist.rotation.set(wristPitch, 0, side * 0.12 * (1 - m));
         });
       } else if (isClimbing) {
-        // ROCK & WATERFALL CLIFF CLIMBING (`leo trèo`):
-        // Alternating hand-over-hand reaching Two-Bone IK + opposite high knee drive!
+        // REALISTIC 3-POINT-OF-CONTACT ROCK & CLIFF CLIMBING (`leo núi / vách đá`):
+        // Shaped reach-grip-pull cycle, lateral weight shift over supporting foot, frog-stance splayed knees & hip-in wall balance!
         if (this.mixer) {
           this.mixer.stopAllAction();
-        this.currentAction = null;
-        this.currentActionName = '';
+          this.currentAction = null;
+          this.currentActionName = '';
         }
 
         const cSin = Math.sin(climbPhase);
         const cCos = Math.cos(climbPhase);
-        this.root.position.set(cSin * 0.035, 0.04, 0.06);
-        this.root.rotation.set(0.10, 0, cSin * 0.06);
+        // Subtle vertical body heave during each pull-up stroke
+        const heave = Math.abs(cSin) * 0.045;
+        // Weight shifts laterally toward the supporting leg (opposite the reaching hand)
+        const weightShiftX = -cSin * 0.055;
+        this.root.position.set(weightShiftX, 0.02 + heave, 0.05);
+        this.root.rotation.set(0.13, 0, -cSin * 0.075);
 
+        // Hip-in twist: opens the reaching shoulder upward toward the next handhold
         if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
         if (this.restQuaternions[0]) {
-          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -cSin * 0.16);
+          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -cSin * 0.22);
           this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelv);
         }
 
-        // Torso leans into wall, head tilts up looking at the next handhold!
-        this.bones[1].rotation.set(0.06, cSin * 0.08, -cSin * 0.04);
-        this.bones[2].rotation.set(0.04, cSin * 0.06, 0);
-        this.bones[3].rotation.set(0.02, cSin * 0.04, 0);
-        this.bones[4].rotation.set(-0.18, 0, 0);
-        this.bones[5].rotation.set(-0.24, 0, 0);
+        // Torso hugs wall, head tilts up & glances toward whichever hand is reaching!
+        this.bones[1].rotation.set(0.08, cSin * 0.11, cSin * 0.04);
+        this.bones[2].rotation.set(0.05, cSin * 0.08, 0);
+        this.bones[3].rotation.set(0.03, cSin * 0.05, 0);
+        this.bones[4].rotation.set(-0.20, -cSin * 0.12, 0);
+        this.bones[5].rotation.set(-0.26, -cSin * 0.18, 0);
 
         if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
         if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
 
-        // Alternating opposite high knee-drive & foot push
+        // Authentic frog-stance climbing legs: knees splay outward so hips stay tucked close to cliff face!
         ([1, -1] as const).forEach((side) => {
           const hipIdx = side > 0 ? 14 : 18;
           const kneeIdx = side > 0 ? 15 : 19;
           const ankleIdx = side > 0 ? 16 : 20;
           const toeIdx = side > 0 ? 17 : 21;
 
-          const lift = Math.max(0, side > 0 ? -cSin : cSin);
-          const hipFlex = -0.35 - lift * 0.92;
-          const kneeFlex = 0.55 + lift * 1.05;
-          const hipSplay = -side * (0.14 + lift * 0.20);
+          // Shaped step-up (foot lifts cleanly onto next foothold, then plants & pushes steadily)
+          const rawLift = side > 0 ? -cSin : cSin;
+          const lift = Math.pow(Math.max(0, rawLift), 1.35);
+          const hipFlex = -0.44 - lift * 0.88;
+          const kneeFlex = 0.68 + lift * 0.96;
+          // Outward knee turnout ("frog" climbing posture) keeps center of mass close to the rock!
+          const hipSplay = -side * (0.28 + lift * 0.24);
 
           if (this.restQuaternions[hipIdx]) {
             const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ'));
@@ -1209,7 +1260,8 @@ export class MessengerSkinnedPlayer {
             this.bones[kneeIdx].quaternion.copy(this.restQuaternions[kneeIdx]).multiply(qKnee);
           }
           if (this.restQuaternions[ankleIdx]) {
-            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.25 - lift * 0.2);
+            // Stand firmly on toes/inside shoe edge against the rock face
+            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.32 - lift * 0.22);
             this.bones[ankleIdx].quaternion.copy(this.restQuaternions[ankleIdx]).multiply(qAnkle);
           }
           if (this.restQuaternions[toeIdx]) {
@@ -1217,24 +1269,29 @@ export class MessengerSkinnedPlayer {
           }
         });
 
-        // Alternating hand-over-hand reaching & pulling with Two-Bone IK
+        // Shaped reach-grip-pull Two-Bone IK: one hand stays firmly planted on the rock while the other reaches!
         this.root.updateMatrixWorld(true);
         ([1, -1] as const).forEach((side) => {
           const shoulder = side > 0 ? this.bones[7] : this.bones[11];
           const elbow = side > 0 ? this.bones[8] : this.bones[12];
           const wrist = side > 0 ? this.bones[9] : this.bones[13];
 
-          const reach = side > 0 ? cSin : -cSin;
-          const reachOut = Math.max(0, side > 0 ? cCos : -cCos) * 0.06;
+          const phaseSide = side > 0 ? climbPhase : climbPhase + Math.PI;
+          const s = Math.sin(phaseSide);
+          const c = Math.cos(phaseSide);
+          // When c > 0, hand is actively releasing & arcing slightly away from wall to reach higher hold;
+          // when c <= 0, hand is firmly gripped & pulling downward along the rock face!
+          const reachArc = Math.max(0, c);
+          const gripHeight = 1.34 + Math.tanh(s * 1.45) * 0.30;
           const handLocal = new THREE.Vector3(
-            side * (0.20 + reachOut),
-            1.36 + reach * 0.28,
-            0.26 + reachOut * 0.5
+            side * (0.21 + reachArc * 0.07),
+            gripHeight,
+            0.27 - reachArc * 0.04
           );
           const handWorld = this.root.localToWorld(handLocal);
-          const climbPole = new THREE.Vector3(side * 0.72, -0.45, -0.35);
+          const climbPole = new THREE.Vector3(side * 0.78, -0.42, -0.38);
           this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, climbPole, 0.03);
-          wrist.rotation.set(-0.35, 0, side * 0.15);
+          wrist.rotation.set(-0.42 + reachArc * 0.18, 0, side * 0.14);
         });
       } else if (isFishing) {
         if (this.mixer) {
