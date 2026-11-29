@@ -954,12 +954,11 @@ export class FishingController {
     let landedDropHeight = 0;
     if (this.isCharJumping) {
       this.fallPeakY = Math.max(this.fallPeakY, pos.y);
-      // Graceful rising gravity (10.8) & slow readable falling speed (capped at -3.4 m/s!)
-      // so jumping off a high rock/waterfall shows the full mid-air falling animation clearly!
+      // Realistic Earth gravity (9.81 m/s^2 falling, 11.2 rising) with natural acceleration & momentum!
       if (this.charJumpVy > 0) {
-        this.charJumpVy -= 10.8 * dt;
+        this.charJumpVy -= 11.2 * dt;
       } else {
-        this.charJumpVy = Math.max(-3.4, this.charJumpVy - 6.8 * dt);
+        this.charJumpVy = Math.max(-11.5, this.charJumpVy - 9.81 * dt);
       }
       nextY = pos.y + this.charJumpVy * dt;
 

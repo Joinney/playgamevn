@@ -1044,7 +1044,7 @@ export class MessengerSkinnedPlayer {
       this.root.position.set(0, 0, 0);
       this.root.rotation.set(0, 0, 0);
       const isMantling = mantleProgress > 0;
-      const isHighFalling = isJumping && fallTime > 0.16;
+      const isHighFalling = isJumping && fallTime > 0.12;
       const isLandRecovering = !isJumping && landRecoveryProgress > 0;
 
       if (isMantling) {
@@ -1366,8 +1366,8 @@ export class MessengerSkinnedPlayer {
           this.currentActionName = '';
         }
 
-        const ft = Math.max(0, fallTime - 0.16);
-        const blend = Math.min(1, ft / 0.18);
+        const ft = Math.max(0, fallTime - 0.12);
+        const blend = Math.min(1, ft / 0.12);
         const e = blend * blend * (3 - 2 * blend);
         const windWave = Math.sin(ft * 6.2);
         const windCos = Math.cos(ft * 6.2);
