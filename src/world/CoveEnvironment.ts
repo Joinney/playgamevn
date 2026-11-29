@@ -313,7 +313,10 @@ export class CoveEnvironment {
     this.buildLilyPads();
 
     // Expanded Vietnamese lakeside hamlet (xóm thôn), tiled sidewalks & walkable park!
-    const village = buildVietnameseVillageAndPark((x, z) => this.getBedHeight(x, z));
+    const village = buildVietnameseVillageAndPark(
+      (x, z) => this.getBedHeight(x, z),
+      (ang, extraOut) => this.getShoreWorldPoint(ang, extraOut)
+    );
     this.aboveWaterGroup.add(village.group);
     this.villageBoxColliders = village.boxColliders;
     this.villageCircleColliders = village.circleColliders;
@@ -495,11 +498,11 @@ export class CoveEnvironment {
         t > 1.0 ? (Math.sin(x * 0.11 + 0.6) * Math.cos(z * 0.11 - 0.4) + 1.0) * (t - 1.0) * 0.65 : 0;
       let shoreH = Math.min(4.2, bankH + hillUndulation);
 
-      // Smoothly level the South / SW / SE lakeside terrace (y = 1.48) for the Vietnamese village,
-      // tiled sidewalk promenade, and expanded walkable lakeside park!
-      if (z > 6.0 && dist > shoreRadius + 1.2) {
-        const zBlend = THREE.MathUtils.smoothstep(z, 6.0, 18.0);
-        const rBlend = THREE.MathUtils.smoothstep(dist, shoreRadius + 1.2, shoreRadius + 4.8);
+      // Smoothly level the South / SW / SE inland terrace (y = 1.48) strictly OUTSIDE the shoreline
+      // (`dist > shoreRadius + 2.8`) so the lake water & sandy beach remain 100% untouched!
+      if (z > 8.0 && dist > shoreRadius + 2.8) {
+        const zBlend = THREE.MathUtils.smoothstep(z, 8.0, 18.0);
+        const rBlend = THREE.MathUtils.smoothstep(dist, shoreRadius + 2.8, shoreRadius + 5.8);
         const terraceWeight = zBlend * rBlend;
         shoreH = THREE.MathUtils.lerp(shoreH, 1.48, terraceWeight);
       }

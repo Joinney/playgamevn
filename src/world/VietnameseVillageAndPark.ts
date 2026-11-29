@@ -201,7 +201,8 @@ export function createRealisticGrassTexture(): THREE.CanvasTexture {
  * cozy clustered houses, stone benches, streetlamps, flamboyant trees, and lakeside park plaza!
  */
 export function buildVietnameseVillageAndPark(
-  getGroundY: (x: number, z: number) => number
+  getGroundY: (x: number, z: number) => number,
+  getShorePoint: (ang: number, extraOut: number) => [number, number]
 ): VillageBuildResult {
   const group = new THREE.Group();
   group.name = 'VietnameseVillageAndPark';
@@ -214,46 +215,6 @@ export function buildVietnameseVillageAndPark(
 
   const sidewalkTex = createVietnameseSidewalkTexture();
   const terracottaTex = createTerracottaTileTexture();
-
-  // Only place textured grass strictly on dry terrain vertices (`getGroundY(x, z) > 1.25`)
-  // so it NEVER overlaps or covers a single centimeter of the lake!
-  const parkGrassTex = createRealisticGrassTexture();
-  parkGrassTex.repeat.set(14, 10);
-  const dryLawnGeo = new THREE.PlaneGeometry(86, 40, 48, 28);
-  dryLawnGeo.rotateX(-Math.PI / 2);
-  const posAttr = dryLawnGeo.attributes.position;
-  const isDry: boolean[] = new Array(posAttr.count);
-  for (let i = 0; i < posAttr.count; i++) {
-    const wx = posAttr.getX(i) + 6;
-    const wz = posAttr.getZ(i) + 46;
-    const gy = getGroundY(wx, wz);
-    isDry[i] = gy > 1.32;
-    posAttr.setY(i, gy + 0.015);
-  }
-  const srcIdx = dryLawnGeo.index;
-  if (srcIdx) {
-    const dryTris: number[] = [];
-    const arr = srcIdx.array;
-    for (let t = 0; t < arr.length; t += 3) {
-      const a = arr[t], b = arr[t + 1], c = arr[t + 2];
-      if (isDry[a] && isDry[b] && isDry[c]) {
-        dryTris.push(a, b, c);
-      }
-    }
-    dryLawnGeo.setIndex(dryTris);
-  }
-  dryLawnGeo.computeVertexNormals();
-  const dryLawnMat = new THREE.MeshStandardMaterial({
-    map: parkGrassTex,
-    roughness: 0.92,
-    metalness: 0.02,
-    polygonOffset: true,
-    polygonOffsetFactor: -1
-  });
-  const dryLawnMesh = new THREE.Mesh(dryLawnGeo, dryLawnMat);
-  dryLawnMesh.position.set(6, 0, 46);
-  dryLawnMesh.receiveShadow = true;
-  group.add(dryLawnMesh);
 
   // Shared materials
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xd9d4c9, roughness: 0.85 });
@@ -636,59 +597,49 @@ export function buildVietnameseVillageAndPark(
 
   // =========================================================================
   // 1. VIETNAMESE LAKESIDE TILED SIDEWALK PROMENADE (`vỉa hè lát gạch ven hồ`)
-  //    Curves smoothly from the SW Fishing Pier all along the South shore to SE!
+  //    Strictly 6.0m INLAND outside `getShoreRadius(ang)` so it NEVER touches the lake!
   // =========================================================================
-  const promenadePoints: [number, number][] = [
-    [-26, 22],
-    [-19, 30],
-    [-9, 35],
-    [2, 37],
-    [14, 36],
-    [25, 32],
-    [34, 24],
-    [39, 13]
-  ];
-  buildTiledPath(promenadePoints, 3.8, false, true, 0.0);
+  const promenadeAngles = [0.42, 0.68, 0.94, 1.20, 1.46, 1.72, 1.98, 2.22];
+  const promenadePoints: [number, number][] = promenadeAngles.map((a) => getShorePoint(a, 6.0));
+  buildTiledPath(promenadePoints, 3.6, false, true, 0.0);
 
   // =========================================================================
   // 2. EXPANDED LAKESIDE PARK PLAZA & HEXAGONAL PAVILION (`công viên & chòi lục giác`)
-  //    Located on the South-East sunlit waterfront terrace at (24, 42)
+  //    Positioned 14.5m INLAND on the sunlit SE shore!
   // =========================================================================
-  const parkCenterX = 24;
-  const parkCenterZ = 42;
+  const [parkCenterX, parkCenterZ] = getShorePoint(0.76, 14.5);
   const parkY = getGroundY(parkCenterX, parkCenterZ);
 
   // Circular tiled park plaza (cleanly raised above paths so zero Z-fighting at entry points!)
   const plazaTex = createVietnameseSidewalkTexture();
   plazaTex.repeat.set(8, 8);
   const plazaSlab = new THREE.Mesh(
-    new THREE.CylinderGeometry(8.5, 8.8, 0.24, 32),
+    new THREE.CylinderGeometry(8.2, 8.5, 0.28, 32),
     new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.84 })
   );
-  plazaSlab.position.set(parkCenterX, parkY + 0.05, parkCenterZ);
+  plazaSlab.position.set(parkCenterX, parkY + 0.06, parkCenterZ);
   plazaSlab.receiveShadow = true;
   group.add(plazaSlab);
 
-  // Connect promenade to park plaza & park walking loop
+  // Connect promenade to park plaza & scenic park walking loop (strictly inland!)
   buildTiledPath(
     [
-      [14, 36],
-      [18, 39],
-      [24, 42],
-      [33, 44],
-      [41, 37],
-      [42, 26],
-      [34, 24]
+      getShorePoint(0.94, 6.0),
+      getShorePoint(0.86, 10.5),
+      [parkCenterX, parkCenterZ],
+      getShorePoint(0.62, 18.0),
+      getShorePoint(0.46, 13.5),
+      getShorePoint(0.42, 6.0)
     ],
-    2.8,
+    2.6,
     false,
     true,
-    0.014
+    0.016
   );
 
   // Traditional Vietnamese Hexagonal Park Pavilion (`chòi lục giác ven hồ` — walkable inside!)
   const pavGroup = new THREE.Group();
-  pavGroup.position.set(parkCenterX, parkY + 0.12, parkCenterZ);
+  pavGroup.position.set(parkCenterX, parkY + 0.20, parkCenterZ);
   const pavFloor = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 0.18, 6), curbMat);
   pavFloor.position.y = 0.09;
   pavFloor.receiveShadow = true;
@@ -713,93 +664,133 @@ export function buildVietnameseVillageAndPark(
   pavGroup.add(pavFinial);
   group.add(pavGroup);
 
-  // Park benches & lampposts around promenade & plaza
-  addParkBench(-11, 33.2, 0.35);
-  addParkBench(2, 34.8, 0.05);
-  addParkBench(14, 33.8, -0.25);
-  addParkBench(18.5, 44.8, 2.65);
-  addParkBench(29.5, 44.5, -2.55);
-  addParkBench(38.5, 34.0, -1.25);
+  // Park benches facing the lake along the inland edge of the promenade
+  for (const bAng of [0.58, 1.08, 1.48, 1.88]) {
+    const [bx, bz] = getShorePoint(bAng, 8.3);
+    addParkBench(bx, bz, Math.atan2(-bx, -bz));
+  }
+  // Benches around the park plaza
+  const [pb1x, pb1z] = getShorePoint(0.70, 20.5);
+  addParkBench(pb1x, pb1z, Math.atan2(parkCenterX - pb1x, parkCenterZ - pb1z));
+  const [pb2x, pb2z] = getShorePoint(0.84, 20.2);
+  addParkBench(pb2x, pb2z, Math.atan2(parkCenterX - pb2x, parkCenterZ - pb2z));
 
-  addStreetLamp(-18, 28.5, true);
-  addStreetLamp(-5, 34.0, false);
-  addStreetLamp(8, 35.5, true);
-  addStreetLamp(21, 35.2, false);
-  addStreetLamp(32, 30.5, true);
-  addStreetLamp(24, 50.2, true);
-  addStreetLamp(39, 41.0, false);
+  // Vintage park streetlamps along the promenade & park plaza
+  const lampSpecs: [number, number, boolean][] = [
+    [0.50, 8.2, true],
+    [0.88, 8.2, false],
+    [1.26, 8.2, true],
+    [1.64, 8.2, false],
+    [2.02, 8.2, true],
+    [0.76, 22.8, true]
+  ];
+  for (const [a, extra, lit] of lampSpecs) {
+    const [lx, lz] = getShorePoint(a, extra);
+    addStreetLamp(lx, lz, lit);
+  }
 
   // Shady flamboyant (`cây phượng đỏ`) & green park trees
-  addParkTree(15.5, 48.0, 1.25, true);
-  addParkTree(33.5, 49.5, 1.30, false);
-  addParkTree(45.5, 34.0, 1.20, true);
-  addParkTree(44.0, 20.5, 1.15, false);
-  addParkTree(-24.0, 33.5, 1.22, true);
-  addParkTree(-12.5, 47.5, 1.25, false);
+  const treeSpecs: [number, number, number, boolean][] = [
+    [0.54, 19.5, 1.25, true],
+    [0.92, 21.0, 1.30, false],
+    [0.36, 12.5, 1.18, true],
+    [1.12, 10.5, 1.15, false],
+    [2.28, 11.5, 1.22, true],
+    [1.55, 25.5, 1.28, false]
+  ];
+  for (const [a, extra, sc, flamb] of treeSpecs) {
+    const [tx, tz] = getShorePoint(a, extra);
+    addParkTree(tx, tz, sc, flamb);
+  }
 
   // =========================================================================
   // 3. COZY VIETNAMESE VILLAGE HAMLET (`xóm thôn nhà cửa san sát nhau`)
-  //    Red terracotta brick alley (`ngõ xóm lát gạch đỏ`) branching South & West
+  //    Red terracotta brick alley (`ngõ xóm lát gạch đỏ`) 15m INLAND from the lake
   //    with 14 charming closely-clustered Vietnamese houses!
   // =========================================================================
   const villageMainLane: [number, number][] = [
-    [-9, 35],
-    [-9, 43],
-    [-4, 49],
-    [6, 51],
-    [16, 48],
-    [24, 42]
+    getShorePoint(2.08, 6.0),
+    getShorePoint(2.05, 14.5),
+    getShorePoint(1.80, 15.5),
+    getShorePoint(1.52, 16.0),
+    getShorePoint(1.24, 15.5),
+    getShorePoint(0.98, 15.0),
+    [parkCenterX, parkCenterZ]
   ];
-  buildTiledPath(villageMainLane, 3.2, true, true, 0.024);
+  buildTiledPath(villageMainLane, 3.0, true, true, 0.026);
 
-  const westAlley: [number, number][] = [
-    [-19, 30],
-    [-25, 37],
-    [-22, 46],
-    [-9, 43]
-  ];
-  buildTiledPath(westAlley, 2.6, true, false, 0.032);
+  // Connecting shortcut alley from middle promenade to village lane
+  buildTiledPath(
+    [
+      getShorePoint(1.46, 6.0),
+      getShorePoint(1.48, 11.0),
+      getShorePoint(1.52, 16.0)
+    ],
+    2.5,
+    true,
+    false,
+    0.034
+  );
 
   // Village alley lamps
-  addStreetLamp(-8.5, 45.5, true);
-  addStreetLamp(4.5, 50.0, true);
-  addStreetLamp(-21.0, 41.0, false);
-
-  // Warm Vietnamese pastel wall palette (`vàng kem, trắng ngà, xanh cốm, cam đào nhạt, xanh dương nhạt`)
-  const wallPalette = [
-    0xf2dfaa, // Iconic Vietnamese heritage yellow (`vàng phố cổ`)
-    0xf5eee0, // Warm cream white
-    0xd7e8d4, // Soft mint green (`xanh cốm`)
-    0xf5d6bf, // Warm peach plaster
-    0xd5e4ee, // Soft coastal blue
-    0xefe0b9  // Warm ochre cream
-  ];
-
-  // Row A: Clustered houses lining the South side of the village lane (`nhà san sát nhau`)
-  const southHouses: [number, number, number, number, number, number, number, boolean, boolean, boolean][] = [
-    [-25.5, 49.8, 0.25, 4.6, 4.4, 3.2, wallPalette[0], false, true, true],
-    [-19.8, 51.2, 0.15, 4.4, 4.2, 4.8, wallPalette[1], true, true, false],
-    [-14.4, 52.0, 0.10, 4.5, 4.4, 3.3, wallPalette[2], false, true, true],
-    [-8.6, 53.6, -0.05, 4.8, 4.5, 5.1, wallPalette[0], true, true, true],
-    [-2.8, 55.2, -0.12, 4.5, 4.4, 3.2, wallPalette[3], false, true, false],
-    [3.0, 56.2, -0.08, 4.6, 4.4, 5.0, wallPalette[4], true, true, true],
-    [8.8, 56.0, 0.06, 4.4, 4.2, 3.3, wallPalette[5], false, true, true],
-    [14.5, 54.4, 0.22, 4.6, 4.4, 4.9, wallPalette[1], true, true, false]
-  ];
-
-  // Row B: Clustered houses tucked between the promenade and village lane (`xóm nhỏ sát hồ`)
-  const innerHouses: [number, number, number, number, number, number, number, boolean, boolean, boolean][] = [
-    [-16.2, 38.2, 2.95, 4.2, 4.0, 3.2, wallPalette[5], false, true, false],
-    [-29.5, 34.0, 1.05, 4.5, 4.2, 4.7, wallPalette[0], true, true, true],
-    [-31.0, 41.2, 1.35, 4.4, 4.2, 3.2, wallPalette[2], false, true, false],
-    [1.8, 43.2, 3.05, 4.4, 4.0, 3.3, wallPalette[1], false, true, true],
-    [7.4, 43.0, -3.02, 4.2, 4.0, 4.8, wallPalette[3], true, true, false],
-    [31.0, 36.5, -1.95, 4.4, 4.2, 3.2, wallPalette[0], false, true, true]
-  ];
-
-  for (const h of [...southHouses, ...innerHouses]) {
-    addVietnameseHouse(...h);
+  for (const [a, extra, lit] of [
+    [1.82, 13.2, true],
+    [1.36, 13.2, true],
+    [1.04, 13.2, false]
+  ] as [number, number, boolean][]) {
+    const [lx, lz] = getShorePoint(a, extra);
+    addStreetLamp(lx, lz, lit);
   }
+
+  // Warm Vietnamese pastel wall palette (`vàng phố cổ, trắng kem, xanh cốm, cam đào, xanh nhạt`)
+  const wallPalette = [
+    0xf2dfaa,
+    0xf5eee0,
+    0xd7e8d4,
+    0xf5d6bf,
+    0xd5e4ee,
+    0xefe0b9
+  ];
+
+  // Row A: 9 closely-clustered Vietnamese houses lining the outer side of the village lane (`extra = +21.5m`)
+  const outerAngles = [1.02, 1.15, 1.28, 1.41, 1.54, 1.67, 1.80, 1.93, 2.06];
+  outerAngles.forEach((a, idx) => {
+    const [hx, hz] = getShorePoint(a, 21.5);
+    const faceLaneYaw = Math.atan2(-hx, -hz);
+    const twoStory = idx % 2 === 1;
+    addVietnameseHouse(
+      hx,
+      hz,
+      faceLaneYaw,
+      4.5 + (idx % 3) * 0.2,
+      4.3,
+      twoStory ? 4.9 : 3.25,
+      wallPalette[idx % wallPalette.length],
+      twoStory,
+      true,
+      idx % 2 === 0
+    );
+  });
+
+  // Row B: 5 cozy houses tucked between promenade and village lane (`extra = +10.8m`, leaving walkway gaps!)
+  const innerAngles = [1.18, 1.32, 1.68, 1.82, 1.96];
+  innerAngles.forEach((a, idx) => {
+    const [hx, hz] = getShorePoint(a, 10.8);
+    const faceOutYaw = Math.atan2(hx, hz);
+    const twoStory = idx % 2 === 0;
+    addVietnameseHouse(
+      hx,
+      hz,
+      faceOutYaw,
+      4.2,
+      3.9,
+      twoStory ? 4.7 : 3.2,
+      wallPalette[(idx + 2) % wallPalette.length],
+      twoStory,
+      true,
+      idx % 2 === 1
+    );
+  });
 
   return {
     group,
