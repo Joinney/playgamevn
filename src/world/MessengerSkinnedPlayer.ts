@@ -472,12 +472,15 @@ export class MessengerSkinnedPlayer {
   public fadeToAction(name: string, duration = 0.22): void {
     if (!this.isReady || !this.mixer) return;
     const nextAction = this.actions[name];
-    if (!nextAction || nextAction === this.currentAction) return;
+    if (!nextAction || (nextAction === this.currentAction && nextAction.isRunning())) return;
 
-    if (this.currentAction) {
+    if (this.currentAction && this.currentAction.isRunning()) {
       this.currentAction.fadeOut(duration);
+      nextAction.reset().setEffectiveWeight(1).fadeIn(duration).play();
+    } else {
+      // Returning from procedural mode (climbing, swimming, boating, fishing): snap cleanly back to animation!
+      nextAction.reset().setEffectiveWeight(1).play();
     }
-    nextAction.reset().fadeIn(duration).play();
     this.currentAction = nextAction;
     this.currentActionName = name;
   }
@@ -750,6 +753,8 @@ export class MessengerSkinnedPlayer {
       // -------------------------------------------------------------
       if (this.mixer) {
         this.mixer.stopAllAction();
+        this.currentAction = null;
+        this.currentActionName = '';
       }
 
       // Biomechanical rowing stroke:
@@ -856,6 +861,8 @@ export class MessengerSkinnedPlayer {
       // -------------------------------------------------------------
       if (this.mixer) {
         this.mixer.stopAllAction();
+        this.currentAction = null;
+        this.currentActionName = '';
       }
 
       this.swimElapsed += dt;
@@ -1039,6 +1046,8 @@ export class MessengerSkinnedPlayer {
         // Alternating hand-over-hand reaching Two-Bone IK + opposite high knee drive!
         if (this.mixer) {
           this.mixer.stopAllAction();
+        this.currentAction = null;
+        this.currentActionName = '';
         }
 
         const cSin = Math.sin(climbPhase);
@@ -1113,6 +1122,8 @@ export class MessengerSkinnedPlayer {
       } else if (isFishing) {
         if (this.mixer) {
           this.mixer.stopAllAction();
+        this.currentAction = null;
+        this.currentActionName = '';
         }
 
         if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
@@ -1200,7 +1211,7 @@ export class MessengerSkinnedPlayer {
         }
       }
 
-      if (!isFishing && this.mixer) {
+      if (!isFishing && !isClimbing && this.mixer) {
         this.mixer.update(dt);
       }
     }
