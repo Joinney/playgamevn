@@ -4,12 +4,14 @@ import { FishingPhase, LocomotionMode, LureId, SkiffColorwayId, SpeciesDef, Ward
 import { DetailedFishRig, animateDetailedFishRig, createDetailedFishRig } from './FishArt3D';
 import { DetailedAnglerRig, createDetailedAnglerRig } from './AnglerArt3D';
 import { createWoodPlankTexture } from './ProceduralArt';
+import { MessengerSkinnedPlayer } from './MessengerSkinnedPlayer';
 
 export class SkiffAndAngler {
   public readonly boatGroup = new THREE.Group();
   public readonly onFootGroup = new THREE.Group();
   public readonly worldGroup = new THREE.Group();
   public readonly bowLanternLight: THREE.PointLight;
+  public readonly messengerPlayer = new MessengerSkinnedPlayer();
 
   private hullMats: THREE.MeshStandardMaterial[] = [];
   private trimMats: THREE.MeshStandardMaterial[] = [];
@@ -263,9 +265,13 @@ export class SkiffAndAngler {
     }
 
     const rig = this.anglerRig;
+    rig.root.visible = false;
     if (mode === 'boating') {
       if (rig.root.parent !== this.boatGroup) {
         this.boatGroup.add(rig.root);
+      }
+      if (this.messengerPlayer.root.parent !== this.boatGroup) {
+        this.boatGroup.add(this.messengerPlayer.root);
       }
       this.onFootGroup.visible = false;
       this.swimFoamCollarMesh.visible = false;
@@ -292,6 +298,9 @@ export class SkiffAndAngler {
         rig.pelvisGroup.rotation.set(0, 0, 0);
         rig.lumbarSpine.rotation.set(0, 0, 0);
         rig.chestGroup.rotation.set(0, 0, 0);
+      }
+      if (this.messengerPlayer.root.parent !== this.onFootGroup) {
+        this.onFootGroup.add(this.messengerPlayer.root);
       }
       this.onFootGroup.visible = true;
       this.onFootGroup.position.copy(this.playerWorldPos);
@@ -654,10 +663,20 @@ export class SkiffAndAngler {
     this.anglerRig = createDetailedAnglerRig(this.ribbonMat);
     this.anglerPivot = this.anglerRig.chestGroup;
     this.boatGroup.add(this.anglerRig.root);
+    this.anglerRig.root.visible = false;
+
+    this.messengerPlayer.load().then(() => {
+      if (this.locomotionMode === 'boating') {
+        this.boatGroup.add(this.messengerPlayer.root);
+      } else {
+        this.onFootGroup.add(this.messengerPlayer.root);
+      }
+    });
   }
 
   public setWardrobe(selection: WardrobeSelection): void {
     this.anglerRig.setWardrobe(selection);
+    this.messengerPlayer.setWardrobe(selection);
   }
 
   private solveArmIK(
@@ -936,6 +955,15 @@ export class SkiffAndAngler {
     leapProgress = 0
   ): void {
     this.churnUniforms.uTime.value = elapsed;
+
+    this.messengerPlayer.update(
+      dt,
+      this.locomotionMode,
+      this.locoSpeed,
+      this.isJumping,
+      this.oarPhase,
+      this.oarActivity
+    );
 
     // 1. Physical Spring-Damper Hull Buoyancy, Heave, Pitch & Roll!
     // Every oar heave, fish yank, and catch landing rocks the wooden skiff with real mass!

@@ -40,6 +40,8 @@ export interface DetailedAnglerRig {
   upperArmLen: number;
   forearmLen: number;
 
+  hideProceduralMeshes?: () => void;
+
   /** Wardrobe costume/outfit customizer matching `messenger.abeto.co` */
   setWardrobe: (selection: WardrobeSelection) => void;
 }
@@ -2271,6 +2273,8 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   const root = new THREE.Group();
   root.position.set(0, 0.44, -0.09);
 
+  const proceduralFootwear: THREE.Object3D[] = [];
+
   // --- Warm Rosy-Peach `messenger.abeto.co` Cel Palette ---
   const skinMat = createMessengerCelMaterial(0xe8ccc9, 0xb1959e);
   const headSkinMat = createMessengerCelMaterial(0xe8ccc9, 0xaf939c, undefined, THREE.FrontSide, true);
@@ -2617,6 +2621,7 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     addSkinnedInkOutline(skinnedArm, armSkeleton, shoulder, 0.0032);
 
     const bindArmDir = bindTarget.clone().sub(shPos).normalize();
+    proceduralFootwear.push(skinnedArm);
     return { shoulder, forearm, wrist, shoulderBone, bindArmDir };
   };
 
@@ -2740,6 +2745,7 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     sneakerGroup.position.set(0, 0, shinLen + 0.004);
     sneakerGroup.rotation.x = -1.14;
     knee.add(sneakerGroup);
+    proceduralFootwear.push(sockMesh, sneakerGroup, skinnedLeg);
 
     return { hip, knee, ankle: sneakerGroup, hipBone, kneeBone };
   };
@@ -2850,6 +2856,29 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     setCelColors(sockWhiteMat, shoeDef.sock, shoeDef.sockShadow);
   };
 
+  const proceduralMeshes: THREE.Object3D[] = [
+    skinnedHeadAndNeck,
+    hairMassMesh,
+    hairUnderHatMesh,
+    twinBunsGroup,
+    baseballCapGroup,
+    beanieGroup,
+    bobGroup,
+    headphonesGroup,
+    skinnedUnifiedShirt,
+    strapMesh,
+    satchelGroup,
+    skinnedShorts,
+    ...pocketMeshes,
+    ...proceduralFootwear
+  ];
+
+  const hideProceduralMeshes = (): void => {
+    proceduralMeshes.forEach((m) => {
+      m.visible = false;
+    });
+  };
+
   return {
     root,
     pelvisGroup,
@@ -2878,6 +2907,7 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     satchelGroup,
     upperArmLen,
     forearmLen,
+    hideProceduralMeshes,
     setWardrobe
   };
 }

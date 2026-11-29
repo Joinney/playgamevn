@@ -9,7 +9,6 @@ import { SkiffAndAngler } from './world/SkiffAndAngler';
 import { WaterVFX } from './world/WaterVFX';
 import { WaveSimulation } from './world/WaveSimulation';
 import { WildlifeAndFish } from './world/WildlifeAndFish';
-import { loadMessengerAvatar } from './world/MessengerAvatarLoader';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -29,14 +28,6 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
 const scene = new THREE.Scene();
-
-// Authentic 100% original 3D Messenger Avatar from messenger.abeto.co
-loadMessengerAvatar(scene).then((avatar) => {
-  // Position standing on the dock/pier right near the starting skiff
-  avatar.group.position.set(-0.35, 1.15, -0.75);
-  avatar.group.rotation.y = 2.45;
-  avatar.group.scale.set(0.68, 0.68, 0.68);
-});
 
 // Telephoto isometric-feel camera (28 deg FOV) matching the clean parallel lines of https://fishing-3d.pages.dev/!
 const camera = new THREE.PerspectiveCamera(
