@@ -304,40 +304,66 @@ export class MessengerSkinnedPlayer {
    * with sub-millimeter precision to the target world coordinates (e.g. oar grips).
    */
   /**
-   * Direct target-guided arm alignment:
-   * Given shoulder, elbow, wrist and target elbow/wrist positions in world space,
-   * rotates shoulder to point elbow toward desiredElbowWorld,
-   * and rotates elbow to point wrist toward desiredWristWorld.
+   * World-transform-invariant Analytic Two-Bone IK for Messenger Skinned Arm.
+   * Uses poleDirInRoot (a direction vector in character-root local space) so the
+   * elbow always bends naturally outward/downward regardless of boat world position or yaw.
    */
-  public alignArmToWorldTargets(
+  public solveTwoBoneIK(
     shoulder: THREE.Bone,
     elbow: THREE.Bone,
     wrist: THREE.Bone,
-    desiredElbowWorld: THREE.Vector3,
-    desiredWristWorld: THREE.Vector3
+    targetWorld: THREE.Vector3,
+    poleDirInRoot: THREE.Vector3,
+    palmOffset = 0.042
   ): void {
+    const L1 = elbow.position.length();
+    const L2 = wrist.position.length() + palmOffset;
+
     const clavicle = shoulder.parent;
     if (!clavicle) return;
     clavicle.updateMatrixWorld(true);
 
-    // 1. Shoulder rotation: point local (0, 1, 0) toward desiredElbow in clavicle space
     const S = shoulder.position.clone();
-    const E = clavicle.worldToLocal(desiredElbowWorld.clone());
+    const T = clavicle.worldToLocal(targetWorld.clone());
+
+    const toT = T.clone().sub(S);
+    const maxReach = (L1 + L2) * 0.998;
+    const dist = THREE.MathUtils.clamp(toT.length(), 0.05, maxReach);
+    const u = toT.clone().normalize();
+
+    // Convert pole direction from character-root local space into clavicle local space via pure rotation
+    const qRootWorld = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const qClavWorld = clavicle.getWorldQuaternion(new THREE.Quaternion());
+    const poleDir = poleDirInRoot
+      .clone()
+      .normalize()
+      .applyQuaternion(qRootWorld)
+      .applyQuaternion(qClavWorld.invert())
+      .normalize();
+
+    let N = new THREE.Vector3().crossVectors(u, poleDir).normalize();
+    if (N.lengthSq() < 0.001) N = new THREE.Vector3(0, 0, 1);
+
+    const v = new THREE.Vector3().crossVectors(N, u).normalize();
+
+    const cosS = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+    const sinS = Math.sqrt(Math.max(0, 1 - cosS * cosS));
+
+    const E = S.clone().add(u.clone().multiplyScalar(L1 * cosS)).add(v.clone().multiplyScalar(L1 * sinS));
     const upperArmDir = E.clone().sub(S).normalize();
 
+    // Rotate shoulder local +Y bone axis to upperArmDir
     shoulder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), upperArmDir);
     shoulder.updateMatrixWorld(true);
+    elbow.updateMatrixWorld(true);
 
-    // 2. Elbow rotation: point local (0, 1, 0) toward desiredWrist in shoulder space
-    const W_in_world = desiredWristWorld.clone();
-    const E_in_world = elbow.getWorldPosition(new THREE.Vector3());
-    const forearmDirWorld = W_in_world.clone().sub(E_in_world).normalize();
-
+    // Rotate elbow local +Y bone axis to point directly from actual elbowWorld to targetWorld
+    const elbowWorld = elbow.getWorldPosition(new THREE.Vector3());
+    const forearmDirWorld = targetWorld.clone().sub(elbowWorld).normalize();
     const qShoulderWorld = shoulder.getWorldQuaternion(new THREE.Quaternion());
-    const forearmDirInShoulder = forearmDirWorld.clone().applyQuaternion(qShoulderWorld.clone().invert());
+    const forearmDirInShoulder = forearmDirWorld.clone().applyQuaternion(qShoulderWorld.invert()).normalize();
 
     elbow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), forearmDirInShoulder);
-    shoulder.updateMatrixWorld(true);
     elbow.updateMatrixWorld(true);
     wrist.updateMatrixWorld(true);
   }
@@ -434,14 +460,18 @@ export class MessengerSkinnedPlayer {
         this.bones[21].quaternion.copy(this.restQuaternions[21]);
       }
 
-      // Arm alignment to grips and elbows
+      // Two-Bone Analytic IK locking both palms onto oar handles / rod grips
       this.root.updateMatrixWorld(true);
       if (rightHandTargetWorld && leftHandTargetWorld) {
-        const rightElbow = rightElbowTargetWorld ?? this.root.localToWorld(new THREE.Vector3(0.24, -0.15, 0.05));
-        const leftElbow = leftElbowTargetWorld ?? this.root.localToWorld(new THREE.Vector3(-0.24, -0.15, 0.05));
+        const rightPole = isFishing
+          ? new THREE.Vector3(0.45, -0.80, -0.15)
+          : new THREE.Vector3(0.55, -0.70, -0.20);
+        const leftPole = isFishing
+          ? new THREE.Vector3(-0.45, -0.80, -0.15)
+          : new THREE.Vector3(-0.55, -0.70, -0.20);
 
-        this.alignArmToWorldTargets(this.bones[7], this.bones[8], this.bones[9], rightElbow, rightHandTargetWorld);
-        this.alignArmToWorldTargets(this.bones[11], this.bones[12], this.bones[13], leftElbow, leftHandTargetWorld);
+        this.solveTwoBoneIK(this.bones[7], this.bones[8], this.bones[9], rightHandTargetWorld, rightPole);
+        this.solveTwoBoneIK(this.bones[11], this.bones[12], this.bones[13], leftHandTargetWorld, leftPole);
 
         if (isFishing) {
           this.bones[9].rotation.set(0.12, 0.0, 0.45);
@@ -495,13 +525,25 @@ export class MessengerSkinnedPlayer {
           this.bones[21].quaternion.copy(this.restQuaternions[21]);
         }
 
+        if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
+        if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
+
         this.root.updateMatrixWorld(true);
         if (rightHandTargetWorld && leftHandTargetWorld) {
-          const rightElbow = rightElbowTargetWorld ?? this.root.localToWorld(new THREE.Vector3(0.24, -0.15, 0.05));
-          const leftElbow = leftElbowTargetWorld ?? this.root.localToWorld(new THREE.Vector3(-0.24, -0.15, 0.05));
-
-          this.alignArmToWorldTargets(this.bones[7], this.bones[8], this.bones[9], rightElbow, rightHandTargetWorld);
-          this.alignArmToWorldTargets(this.bones[11], this.bones[12], this.bones[13], leftElbow, leftHandTargetWorld);
+          this.solveTwoBoneIK(
+            this.bones[7],
+            this.bones[8],
+            this.bones[9],
+            rightHandTargetWorld,
+            new THREE.Vector3(0.45, -0.80, -0.15)
+          );
+          this.solveTwoBoneIK(
+            this.bones[11],
+            this.bones[12],
+            this.bones[13],
+            leftHandTargetWorld,
+            new THREE.Vector3(-0.45, -0.80, -0.15)
+          );
           this.bones[9].rotation.set(0.12, 0.0, 0.45);
           this.bones[13].rotation.set(0.12, 0.0, -0.45);
         }

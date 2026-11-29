@@ -1350,8 +1350,8 @@ export class SkiffAndAngler {
       this.boatGroup.updateMatrixWorld(true);
       const leftGripWorld = this.leftGripNode.getWorldPosition(new THREE.Vector3());
       const rightGripWorld = this.rightGripNode.getWorldPosition(new THREE.Vector3());
-      const leftGripLocal = rig.chestGroup.worldToLocal(leftGripWorld);
-      const rightGripLocal = rig.chestGroup.worldToLocal(rightGripWorld);
+      const leftGripLocal = rig.chestGroup.worldToLocal(leftGripWorld.clone());
+      const rightGripLocal = rig.chestGroup.worldToLocal(rightGripWorld.clone());
 
       this.solveArmIK(rig.leftShoulder, rig.leftForearm, leftGripLocal, -1);
       this.solveArmIK(rig.rightShoulder, rig.rightForearm, rightGripLocal, 1);
