@@ -1222,6 +1222,10 @@ export class SkiffAndAngler {
       this.currentTorsoYaw = curYaw;
       this.currentTorsoPitch = leapProgress < 0.45 ? -0.44 * Math.sin((leapProgress / 0.45) * Math.PI * 0.85) : 0.12;
 
+      rig.root.updateMatrixWorld(true);
+      const rightElbowWorld = rig.rightForearm.getWorldPosition(new THREE.Vector3());
+      const leftElbowWorld = rig.leftForearm.getWorldPosition(new THREE.Vector3());
+
       this.messengerPlayer.update(
         dt,
         this.locomotionMode,
@@ -1233,7 +1237,9 @@ export class SkiffAndAngler {
         this.dynamicRodLeftGripWorld,
         true,
         this.currentTorsoYaw,
-        this.currentTorsoPitch
+        this.currentTorsoPitch,
+        rightElbowWorld,
+        leftElbowWorld
       );
       return;
     }
@@ -1288,6 +1294,10 @@ export class SkiffAndAngler {
       this.currentTorsoYaw = curYaw;
       this.currentTorsoPitch = targetPitch;
 
+      rig.root.updateMatrixWorld(true);
+      const rightElbowWorld = rig.rightForearm.getWorldPosition(new THREE.Vector3());
+      const leftElbowWorld = rig.leftForearm.getWorldPosition(new THREE.Vector3());
+
       this.messengerPlayer.update(
         dt,
         this.locomotionMode,
@@ -1299,7 +1309,9 @@ export class SkiffAndAngler {
         this.dynamicRodLeftGripWorld,
         true,
         this.currentTorsoYaw,
-        this.currentTorsoPitch
+        this.currentTorsoPitch,
+        rightElbowWorld,
+        leftElbowWorld
       );
       return;
     }
@@ -1346,6 +1358,10 @@ export class SkiffAndAngler {
       rig.leftWrist.rotation.set(0.22, 0, -0.18);
       rig.rightWrist.rotation.set(0.22, 0, 0.18);
 
+      rig.root.updateMatrixWorld(true);
+      const rightElbowWorld = rig.rightForearm.getWorldPosition(new THREE.Vector3());
+      const leftElbowWorld = rig.leftForearm.getWorldPosition(new THREE.Vector3());
+
       this.messengerPlayer.update(
         dt,
         this.locomotionMode,
@@ -1357,7 +1373,9 @@ export class SkiffAndAngler {
         leftGripWorld,
         false,
         0,
-        0
+        0,
+        rightElbowWorld,
+        leftElbowWorld
       );
       return;
     }
@@ -1467,6 +1485,10 @@ export class SkiffAndAngler {
     this.currentTorsoYaw = curFacingYaw;
     this.currentTorsoPitch = activeSpinPitch;
 
+    rig.root.updateMatrixWorld(true);
+    const rightElbowWorld = rig.rightForearm.getWorldPosition(new THREE.Vector3());
+    const leftElbowWorld = rig.leftForearm.getWorldPosition(new THREE.Vector3());
+
     this.messengerPlayer.update(
       dt,
       this.locomotionMode,
@@ -1478,7 +1500,9 @@ export class SkiffAndAngler {
       this.dynamicRodLeftGripWorld,
       true,
       this.currentTorsoYaw,
-      this.currentTorsoPitch
+      this.currentTorsoPitch,
+      rightElbowWorld,
+      leftElbowWorld
     );
 
     // Bobber
