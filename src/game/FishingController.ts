@@ -83,6 +83,12 @@ export class FishingController {
   private prevStepCos = 1;
   private prevSwimCycle = 0;
   private treadRippleTimer = 0;
+  private isMantling = false;
+  private mantleTimer = 0;
+  private mantleDuration = 0.52;
+  private mantleStart = new THREE.Vector3();
+  private mantleEnd = new THREE.Vector3();
+  private mantleYaw = 0;
 
   // Cast, Nibble, Bite & Heavy Fish-Fight Surge states
   private castStartPos = new THREE.Vector3();
@@ -695,6 +701,43 @@ export class FishingController {
     const prevY = pos.y;
     const boat = this.skiff.boatGroup;
 
+    // Ledge-mantle / pull-up transition (`vượt mép đá`):
+    // Plays a smooth pull-up & step-onto-rock motion before returning to standing idle!
+    if (this.isMantling) {
+      this.mantleTimer += dt;
+      const t = Math.min(1, this.mantleTimer / this.mantleDuration);
+      this.skiff.playerYaw += this.wrapAngle(this.mantleYaw - this.skiff.playerYaw) * Math.min(1, dt * 16);
+
+      // Phase 1 lifts body smoothly up to rim height; Phase 2 steps forward onto top surface
+      const yT = Math.min(1, t / 0.65);
+      const yEase = 1 - Math.pow(1 - yT, 3);
+      const xzT = THREE.MathUtils.clamp((t - 0.16) / 0.74, 0, 1);
+      const xzEase = xzT * xzT * (3 - 2 * xzT);
+
+      pos.set(
+        THREE.MathUtils.lerp(this.mantleStart.x, this.mantleEnd.x, xzEase),
+        THREE.MathUtils.lerp(this.mantleStart.y, this.mantleEnd.y, yEase),
+        THREE.MathUtils.lerp(this.mantleStart.z, this.mantleEnd.z, xzEase)
+      );
+
+      this.charVelX = 0;
+      this.charVelZ = 0;
+      this.skiff.isClimbing = false;
+      this.skiff.mantleProgress = t;
+      this.skiff.locomotionMode = 'onFoot';
+      this.skiff.waterDepth = 0;
+      this.skiff.locoSpeed = 0;
+
+      if (t >= 1) {
+        pos.copy(this.mantleEnd);
+        this.isMantling = false;
+        this.skiff.mantleProgress = 0;
+        this.sound.playFootstep('sand', false);
+        this.onStateChanged?.();
+      }
+      return;
+    }
+
     // Rock & Waterfall Cliff Climbing (`leo trèo`):
     // Push toward any tall waterfall ledge or boulder to latch on & climb hand-over-hand up to the mossy top!
     const activeClimbRock = this.env.findClimbableRock(
@@ -739,16 +782,23 @@ export class FishingController {
           let cx = rock.x - inDirX * clingDist;
           let cz = rock.z - inDirZ * clingDist;
 
-          // Mantle cleanly up onto the mossy top of the rock when reaching the rim!
-          if (nextClimbY >= rock.topY - 0.14 && climbSpeed > 0) {
-            cx = rock.x - inDirX * Math.max(0.25, rock.r - 0.42);
-            cz = rock.z - inDirZ * Math.max(0.25, rock.r - 0.42);
-            pos.set(cx, rock.topY, cz);
+          // Trigger smooth ledge-mantle pull-up animation before standing on the mossy top!
+          if (nextClimbY >= rock.topY - 0.55 && climbSpeed > 0) {
+            const topDist = Math.max(0.22, rock.r - 0.44);
+            this.isMantling = true;
+            this.mantleTimer = 0;
+            this.mantleYaw = wallYaw;
+            this.mantleStart.set(cx, nextClimbY, cz);
+            this.mantleEnd.set(
+              rock.x - inDirX * topDist,
+              rock.topY,
+              rock.z - inDirZ * topDist
+            );
             this.skiff.isClimbing = false;
+            this.skiff.mantleProgress = 0.001;
             this.skiff.locomotionMode = 'onFoot';
             this.skiff.waterDepth = 0;
-            this.sound.playFootstep('sand', false);
-            this.onStateChanged?.();
+            this.skiff.locoSpeed = 0;
             return;
           }
 
