@@ -130,8 +130,8 @@ export class MessengerSkinnedPlayer {
 
   constructor() {
     this.root.name = 'MessengerSkinnedPlayer';
-    // Slightly larger, hero-proportioned scale (~1.25m) for clear visibility in boat and cove
-    this.root.scale.set(0.78, 0.78, 0.78);
+    // Generous, hero-proportioned scale (~1.45m) so character & facial expressions read clearly
+    this.root.scale.set(0.90, 0.90, 0.90);
   }
 
   async load(): Promise<void> {
@@ -238,9 +238,10 @@ export class MessengerSkinnedPlayer {
       this.baseMesh = bindAccessory(baseGeo, true, this.skinMaterial);
     }
 
-    // 4b. Attach expressive animated 3D anime face onto head bone (bone_5)
+    // 4b. Attach expressive animated 3D anime face directly to this.root (synced to bone_5 every frame
+    // so it NEVER inherits hidden accessory visibility!)
     if (this.bones[5]) {
-      this.buildExpressiveFace(this.bones[5]);
+      this.buildExpressiveFace();
     }
 
     // 5. Load Hairs (1..7)
@@ -436,51 +437,51 @@ export class MessengerSkinnedPlayer {
   /**
    * Builds a charming, expressive 3D anime face (sparkling blinking eyes, happy ^ ^ eye arcs,
    * expressive eyebrows, soft rosy blush cheeks, and dynamic smile / surprised / open mouth)
-   * attached directly to bone_5 (head bone) so it tracks every head tilt, swim, and emote!
+   * attached directly to this.root and synced to bone_5 (head) every frame so it always renders!
    */
-  private buildExpressiveFace(headBone: THREE.Bone): void {
+  private buildExpressiveFace(): void {
     const face = new THREE.Group();
     face.name = 'MessengerExpressiveFace';
-    headBone.add(face);
+    this.root.add(face);
     this.faceGroup = face;
 
-    const irisMat = new THREE.MeshBasicMaterial({ color: 0x261d24 });
+    const irisMat = new THREE.MeshBasicMaterial({ color: 0x1f1620 });
     const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const browMat = new THREE.MeshBasicMaterial({ color: 0x2e2124 });
-    const mouthLineMat = new THREE.MeshBasicMaterial({ color: 0x6b3234 });
-    const mouthInsideMat = new THREE.MeshBasicMaterial({ color: 0xd95f6a });
+    const browMat = new THREE.MeshBasicMaterial({ color: 0x2a1d20 });
+    const mouthLineMat = new THREE.MeshBasicMaterial({ color: 0x732d32 });
+    const mouthInsideMat = new THREE.MeshBasicMaterial({ color: 0xe35665 });
     const blushMat = new THREE.MeshBasicMaterial({
-      color: 0xff8ea0,
+      color: 0xff8299,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.50,
       depthWrite: false
     });
 
     const buildEye = (side: -1 | 1): { open: THREE.Group; happy: THREE.Mesh } => {
       const open = new THREE.Group();
-      open.position.set(side * 0.044, 0.112, 0.104);
+      open.position.set(side * 0.045, 0.108, 0.109);
       open.rotation.y = side * 0.22;
 
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0155, 10, 8), irisMat);
-      pupil.scale.set(0.86, 1.12, 0.35);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0195, 12, 10), irisMat);
+      pupil.scale.set(0.86, 1.15, 0.36);
       open.add(pupil);
 
-      const glintTop = new THREE.Mesh(new THREE.SphereGeometry(0.0056, 8, 6), catchlightMat);
-      glintTop.position.set(side * 0.0045, 0.006, 0.005);
+      const glintTop = new THREE.Mesh(new THREE.SphereGeometry(0.0072, 8, 6), catchlightMat);
+      glintTop.position.set(side * 0.0052, 0.0072, 0.0065);
       glintTop.scale.set(1, 1, 0.4);
       open.add(glintTop);
 
-      const glintBot = new THREE.Mesh(new THREE.SphereGeometry(0.0028, 6, 6), catchlightMat);
-      glintBot.position.set(-side * 0.004, -0.0055, 0.0048);
+      const glintBot = new THREE.Mesh(new THREE.SphereGeometry(0.0036, 6, 6), catchlightMat);
+      glintBot.position.set(-side * 0.0048, -0.0068, 0.0062);
       glintBot.scale.set(1, 1, 0.4);
       open.add(glintBot);
 
       face.add(open);
 
       // Happy ^ ^ curved smiling eye arc
-      const happyGeo = new THREE.TorusGeometry(0.015, 0.0034, 6, 12, Math.PI * 0.85);
+      const happyGeo = new THREE.TorusGeometry(0.019, 0.0044, 6, 12, Math.PI * 0.85);
       const happy = new THREE.Mesh(happyGeo, irisMat);
-      happy.position.set(side * 0.044, 0.107, 0.105);
+      happy.position.set(side * 0.045, 0.103, 0.110);
       happy.rotation.set(0, side * 0.22, Math.PI * 0.075);
       happy.visible = false;
       face.add(happy);
@@ -496,49 +497,49 @@ export class MessengerSkinnedPlayer {
     this.leftEyeHappy = leftEye.happy;
 
     // Eyebrows
-    const browGeo = new THREE.CapsuleGeometry(0.0032, 0.022, 4, 6);
+    const browGeo = new THREE.CapsuleGeometry(0.0040, 0.026, 4, 6);
     browGeo.rotateZ(Math.PI / 2);
     this.rightBrow = new THREE.Mesh(browGeo, browMat);
-    this.rightBrow.position.set(0.044, 0.138, 0.101);
+    this.rightBrow.position.set(0.045, 0.140, 0.100);
     this.rightBrow.rotation.y = 0.22;
     this.leftBrow = new THREE.Mesh(browGeo, browMat);
-    this.leftBrow.position.set(-0.044, 0.138, 0.101);
+    this.leftBrow.position.set(-0.045, 0.140, 0.100);
     this.leftBrow.rotation.y = -0.22;
     face.add(this.rightBrow, this.leftBrow);
 
     // Rosy translucent anime blush cheeks
-    const blushGeo = new THREE.CircleGeometry(0.019, 12);
+    const blushGeo = new THREE.CircleGeometry(0.023, 14);
     this.rightBlush = new THREE.Mesh(blushGeo, blushMat);
-    this.rightBlush.position.set(0.070, 0.078, 0.097);
-    this.rightBlush.scale.set(1.25, 0.72, 1);
-    this.rightBlush.rotation.y = 0.42;
+    this.rightBlush.position.set(0.072, 0.075, 0.095);
+    this.rightBlush.scale.set(1.28, 0.72, 1);
+    this.rightBlush.rotation.y = 0.46;
 
     this.leftBlush = new THREE.Mesh(blushGeo, blushMat);
-    this.leftBlush.position.set(-0.070, 0.078, 0.097);
-    this.leftBlush.scale.set(1.25, 0.72, 1);
-    this.leftBlush.rotation.y = -0.42;
+    this.leftBlush.position.set(-0.072, 0.075, 0.095);
+    this.leftBlush.scale.set(1.28, 0.72, 1);
+    this.leftBlush.rotation.y = -0.46;
     face.add(this.rightBlush, this.leftBlush);
 
     // Mouth variants:
     // 1. Gentle warm smile arc
-    const smileGeo = new THREE.TorusGeometry(0.016, 0.0028, 6, 12, Math.PI * 0.72);
+    const smileGeo = new THREE.TorusGeometry(0.020, 0.0038, 6, 12, Math.PI * 0.74);
     this.mouthSmile = new THREE.Mesh(smileGeo, mouthLineMat);
-    this.mouthSmile.position.set(0, 0.058, 0.106);
-    this.mouthSmile.rotation.z = Math.PI + Math.PI * 0.14;
+    this.mouthSmile.position.set(0, 0.056, 0.112);
+    this.mouthSmile.rotation.z = Math.PI + Math.PI * 0.13;
     face.add(this.mouthSmile);
 
     // 2. Joyful open laugh mouth (when catching a fish!)
-    const openGeo = new THREE.CircleGeometry(0.017, 12, Math.PI, Math.PI);
+    const openGeo = new THREE.CircleGeometry(0.022, 14, Math.PI, Math.PI);
     this.mouthOpen = new THREE.Mesh(openGeo, mouthInsideMat);
-    this.mouthOpen.position.set(0, 0.056, 0.107);
+    this.mouthOpen.position.set(0, 0.054, 0.113);
     this.mouthOpen.visible = false;
     face.add(this.mouthOpen);
 
     // 3. Cute surprised 'O' mouth (fish bite or water plunge!)
-    const surpGeo = new THREE.SphereGeometry(0.011, 10, 8);
+    const surpGeo = new THREE.SphereGeometry(0.014, 10, 8);
     this.mouthSurprised = new THREE.Mesh(surpGeo, mouthInsideMat);
-    this.mouthSurprised.position.set(0, 0.049, 0.106);
-    this.mouthSurprised.scale.set(0.88, 1.12, 0.35);
+    this.mouthSurprised.position.set(0, 0.047, 0.112);
+    this.mouthSurprised.scale.set(0.88, 1.15, 0.35);
     this.mouthSurprised.visible = false;
     face.add(this.mouthSurprised);
   }
@@ -656,7 +657,7 @@ export class MessengerSkinnedPlayer {
       // cleanly into the aft footwell when facing 180 deg astern!
       const benchSeatZ = -0.070 + Math.cos(pelvisYaw) * 0.055;
       const activeZ = isFishing || Math.abs(pelvisYaw) > 0.02 ? benchSeatZ : -0.015 + surgeZ;
-      this.root.position.set(0, -0.15, activeZ);
+      this.root.position.set(0, -0.25, activeZ);
       this.root.rotation.set(0, pelvisYaw, 0);
 
       // 1. Pelvis (bone_0): Pitch slightly backward (-0.12 rad) so skirt sits on bench thwart
@@ -772,11 +773,11 @@ export class MessengerSkinnedPlayer {
         plungePitch = Math.sin(plungeProgress * Math.PI * 1.15) * 0.36 * this.waterPlungeIntensity;
       }
 
-      // 2. Root waterline height & prone tilt (calibrated for scale = 0.78 so face & hair stay dry!)
-      const treadY = -0.94 + Math.sin(this.swimElapsed * 2.3) * 0.028;
-      const proneY = -0.34 + strokeSurge * (0.045 + sprintBoost * 0.015);
+      // 2. Root waterline height & prone tilt (calibrated for scale = 0.90 so face & hair stay dry!)
+      const treadY = -1.08 + Math.sin(this.swimElapsed * 2.3) * 0.030;
+      const proneY = -0.40 + strokeSurge * (0.048 + sprintBoost * 0.016);
       const rootY = THREE.MathUtils.lerp(treadY, proneY, prone) + plungeDipY;
-      const rootZ = -0.40 * prone;
+      const rootZ = -0.46 * prone;
 
       const treadPitch = 0.18 + Math.sin(this.swimElapsed * 1.8) * 0.03;
       const pronePitch = 1.14 - strokeSurge * 0.11;
@@ -1019,6 +1020,14 @@ export class MessengerSkinnedPlayer {
       if (!isFishing && this.mixer) {
         this.mixer.update(dt);
       }
+    }
+
+    // Sync expressive 3D face (child of always-visible this.root) to bone_5 (head bone) every frame!
+    if (this.faceGroup && this.bones[5]) {
+      this.root.updateMatrixWorld(true);
+      const invRoot = this.root.matrixWorld.clone().invert();
+      const headLocalMat = invRoot.multiply(this.bones[5].matrixWorld);
+      headLocalMat.decompose(this.faceGroup.position, this.faceGroup.quaternion, this.faceGroup.scale);
     }
   }
 }
