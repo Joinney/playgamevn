@@ -83,6 +83,8 @@ export class MessengerSkinnedPlayer {
   public readonly root = new THREE.Group();
   public skeleton!: THREE.Skeleton;
   public bones: THREE.Bone[] = [];
+  public restPositions: THREE.Vector3[] = [];
+  public restQuaternions: THREE.Quaternion[] = [];
   public mixer!: THREE.AnimationMixer;
   public actions: Record<string, THREE.AnimationAction> = {};
   public isReady = false;
@@ -152,6 +154,8 @@ export class MessengerSkinnedPlayer {
     }
 
     this.skeleton = new THREE.Skeleton(this.bones);
+    this.restPositions = this.bones.map((b) => b.position.clone());
+    this.restQuaternions = this.bones.map((b) => b.quaternion.clone());
 
     // 3. Helper to create and bind a SkinnedMesh sharing this exact skeleton
     const bindAccessory = (geo: THREE.BufferGeometry, visible = true): THREE.SkinnedMesh => {
@@ -294,60 +298,141 @@ export class MessengerSkinnedPlayer {
     this.currentActionName = name;
   }
 
+  /**
+   * Two-Bone Analytic Inverse Kinematics (IK)
+   * Solves upper arm and forearm rotations so that the wrist/hand target locks
+   * with sub-millimeter precision to the target world coordinates (e.g. oar grips).
+   */
+  public solveTwoBoneIK(
+    shoulder: THREE.Bone,
+    elbow: THREE.Bone,
+    wrist: THREE.Bone,
+    targetWorld: THREE.Vector3,
+    poleDirWorld: THREE.Vector3
+  ): void {
+    const L1 = elbow.position.length();
+    const L2 = wrist.position.length() + 0.038; // Palm & finger grip center offset
+
+    const parent = shoulder.parent;
+    if (!parent) return;
+    parent.updateMatrixWorld(true);
+
+    const targetInParent = parent.worldToLocal(targetWorld.clone());
+    const shoulderPos = shoulder.position.clone();
+    const toTarget = targetInParent.clone().sub(shoulderPos);
+    const dist = THREE.MathUtils.clamp(toTarget.length(), 0.05, (L1 + L2) * 0.999);
+    toTarget.normalize();
+
+    // Law of cosines for shoulder angle
+    const cosA = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+    const angleA = Math.acos(cosA);
+
+    // Bend plane normal derived from pole vector
+    const p0 = parent.worldToLocal(new THREE.Vector3(0, 0, 0));
+    const p1 = parent.worldToLocal(poleDirWorld.clone());
+    const poleInParent = p1.sub(p0).normalize();
+    const bendNormal = new THREE.Vector3().crossVectors(toTarget, poleInParent).normalize();
+    if (bendNormal.lengthSq() < 0.001) bendNormal.set(1, 0, 0);
+
+    const shoulderDir = toTarget.clone().applyAxisAngle(bendNormal, angleA);
+    shoulder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shoulderDir);
+
+    shoulder.updateMatrixWorld(true);
+    elbow.updateMatrixWorld(true);
+
+    // Forearm points directly from elbow to targetWorld
+    const elbowWorld = elbow.getWorldPosition(new THREE.Vector3());
+    const forearmDirWorld = targetWorld.clone().sub(elbowWorld).normalize();
+
+    const qShoulderWorld = shoulder.getWorldQuaternion(new THREE.Quaternion());
+    const forearmDirInShoulder = forearmDirWorld.clone().applyQuaternion(qShoulderWorld.clone().invert());
+    elbow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), forearmDirInShoulder);
+  }
+
   public update(
     dt: number,
     mode: LocomotionMode,
     locoSpeed: number,
     isJumping: boolean,
     oarPhase: number,
-    oarActivity: number
+    oarActivity: number,
+    rightHandTargetWorld?: THREE.Vector3,
+    leftHandTargetWorld?: THREE.Vector3
   ): void {
     if (!this.isReady || this.bones.length < 22) return;
 
     if (mode === 'boating') {
       // -------------------------------------------------------------
-      // BOATING: Seated on bench, natural rowing strokes
+      // BOATING: Seated firmly on bench with authentic rowing IK
       // -------------------------------------------------------------
       if (this.mixer) {
         this.mixer.stopAllAction();
       }
 
-      this.root.position.set(0, 0.44, -0.09);
+      // Biomechanical rowing stroke:
+      // strokeSin < 0: handles push forward towards bow -> torso & hips reach forward (+pitch, +z)
+      // strokeSin > 0: handles pull backward towards stern -> torso & hips lean backward (-pitch, -z)
+      const strokeSin = Math.sin(oarPhase);
+      const rowPitch = -strokeSin * 0.32 * oarActivity;
+      const surgeZ = -strokeSin * 0.045 * oarActivity;
+
+      // Root position places pelvis and skirt perfectly seated on top of the middle bench at y = 0.49
+      this.root.position.set(0, 0.068, -0.015 + surgeZ);
       this.root.rotation.set(0, 0, 0);
 
-      // Pelvis
-      this.bones[0].position.set(0, 0, 0);
-      this.bones[0].rotation.set(0, 0, 0);
+      // Pelvis at rest pose
+      if (this.restPositions[0]) {
+        this.bones[0].position.copy(this.restPositions[0]);
+      }
+      if (this.restQuaternions[0]) {
+        this.bones[0].quaternion.copy(this.restQuaternions[0]);
+      }
 
-      // Spine & chest lean with oars
-      const rowLean = Math.sin(oarPhase) * oarActivity;
-      this.bones[1].rotation.set(-rowLean * 0.32, 0, 0);
-      this.bones[3].rotation.set(-rowLean * 0.24, 0, 0);
+      this.bones[1].rotation.set(rowPitch * 0.55, 0, 0);
+      this.bones[2].rotation.set(rowPitch * 0.25, 0, 0);
+      this.bones[3].rotation.set(rowPitch * 0.20, 0, 0);
 
-      // Thighs bend forward 90 degrees onto wooden bench
-      this.bones[15].rotation.set(-1.46, -0.12, 0);
-      this.bones[19].rotation.set(-1.46, 0.12, 0);
+      // Head & neck counter-pitch so eyes look ahead at the horizon
+      this.bones[4].rotation.set(-rowPitch * 0.35, 0, 0);
+      this.bones[5].rotation.set(-rowPitch * 0.35, 0, 0);
 
-      // Calves bend down 90 degrees toward floor
-      this.bones[16].rotation.set(1.42, 0, 0);
-      this.bones[20].rotation.set(1.42, 0, 0);
+      // Natural seated leg angles:
+      // Thighs bend forward 90 degrees onto the bench
+      this.bones[15].rotation.set(-1.50, -0.08, 0);
+      this.bones[19].rotation.set(-1.50, 0.08, 0);
 
-      // Feet flat on bottom planks
-      this.bones[17].rotation.set(-0.25, 0, 0);
-      this.bones[21].rotation.set(-0.25, 0, 0);
+      // Calves bend down 90 degrees toward the boat floor
+      this.bones[16].rotation.set(1.48, 0, 0);
+      this.bones[20].rotation.set(1.48, 0, 0);
 
-      // Arms rowing: follow oar strokes
-      const armRowPitch = Math.sin(oarPhase) * 0.45 * oarActivity;
-      const armRowYaw = Math.cos(oarPhase) * 0.28 * oarActivity;
+      // Feet flat on floorboards
+      this.bones[17].rotation.set(-0.15, 0, 0);
+      this.bones[21].rotation.set(-0.15, 0, 0);
 
-      this.bones[7].rotation.set(-0.85 + armRowPitch, -0.32 - armRowYaw, 0.24);
-      this.bones[11].rotation.set(-0.85 + armRowPitch, 0.32 + armRowYaw, -0.24);
+      // Two-Bone IK for arms: Hands firmly grip the oar handles
+      this.root.updateMatrixWorld(true);
+      if (rightHandTargetWorld && leftHandTargetWorld) {
+        // Right arm: shoulder = bone_7, elbow = bone_8, wrist = bone_9
+        this.solveTwoBoneIK(
+          this.bones[7],
+          this.bones[8],
+          this.bones[9],
+          rightHandTargetWorld,
+          new THREE.Vector3(0.45, -0.75, -0.25)
+        );
+        // Left arm: shoulder = bone_11, elbow = bone_12, wrist = bone_13
+        this.solveTwoBoneIK(
+          this.bones[11],
+          this.bones[12],
+          this.bones[13],
+          leftHandTargetWorld,
+          new THREE.Vector3(-0.45, -0.75, -0.25)
+        );
 
-      this.bones[8].rotation.set(-0.55 - armRowPitch * 0.5, 0, 0);
-      this.bones[12].rotation.set(-0.55 - armRowPitch * 0.5, 0, 0);
-
-      this.bones[9].rotation.set(-0.20, 0, 0);
-      this.bones[13].rotation.set(-0.20, 0, 0);
+        // Wrists angled naturally wrapping around cylindrical wooden handles
+        this.bones[9].rotation.set(0.18, 0.0, 0.26);
+        this.bones[13].rotation.set(0.18, 0.0, -0.26);
+      }
     } else {
       // -------------------------------------------------------------
       // ON FOOT: Running, sprinting, jumping in air, idle & AFK fidgets

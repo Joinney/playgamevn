@@ -630,12 +630,12 @@ export class SkiffAndAngler {
       shaft.castShadow = true;
       pivot.add(shaft);
 
-      const handleGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.030, 0.24, 8), gripMat);
+      const handleGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.030, 0.28, 8), gripMat);
       handleGrip.rotation.z = side * (Math.PI / 2);
-      handleGrip.position.x = -side * 0.52;
+      handleGrip.position.x = -side * 0.55;
       pivot.add(handleGrip);
 
-      gripNode.position.set(-side * 0.52, 0, 0);
+      gripNode.position.set(-side * 0.55, 0, 0);
       pivot.add(gripNode);
 
       const bladeWood = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.032, 0.17), shaftMat);
@@ -956,15 +956,6 @@ export class SkiffAndAngler {
   ): void {
     this.churnUniforms.uTime.value = elapsed;
 
-    this.messengerPlayer.update(
-      dt,
-      this.locomotionMode,
-      this.locoSpeed,
-      this.isJumping,
-      this.oarPhase,
-      this.oarActivity
-    );
-
     // 1. Physical Spring-Damper Hull Buoyancy, Heave, Pitch & Roll!
     // Every oar heave, fish yank, and catch landing rocks the wooden skiff with real mass!
     const kHeave = 28.0;
@@ -1021,10 +1012,13 @@ export class SkiffAndAngler {
     // Sharpen catch bite & finish release so oars visibly dig deep into water during pull!
     const bladeDig = strokeCos < 0 ? -Math.pow(-strokeCos, 0.72) : Math.pow(strokeCos, 0.85);
 
-    const rowSweepL = strokeSin * 0.58 * this.oarActivity * this.leftOarEffort;
-    const rowSweepR = -strokeSin * 0.58 * this.oarActivity * this.rightOarEffort;
-    const rowDipL = 0.14 + bladeDig * 0.24 * this.oarActivity * this.leftOarEffort;
-    const rowDipR = -0.14 - bladeDig * 0.24 * this.oarActivity * this.rightOarEffort;
+    // Realistic Rowing Stroke Amplitudes:
+    // Ergonomic sweep (~22 deg) and dipping keeps oars in water during drive, feathering cleanly
+    // during recovery, while keeping handle grips perfectly within the character's arm reach!
+    const rowSweepL = strokeSin * 0.38 * this.oarActivity * this.leftOarEffort;
+    const rowSweepR = -strokeSin * 0.38 * this.oarActivity * this.rightOarEffort;
+    const rowDipL = 0.08 + bladeDig * 0.14 * this.oarActivity * this.leftOarEffort;
+    const rowDipR = -0.08 - bladeDig * 0.14 * this.oarActivity * this.rightOarEffort;
 
     const tuckSweepL = -1.32;
     const tuckSweepR = 1.32;
@@ -1035,6 +1029,32 @@ export class SkiffAndAngler {
     this.leftOarPivot.rotation.z = THREE.MathUtils.lerp(rowDipL, tuckDipL, this.tuckBlend);
     this.rightOarPivot.rotation.y = THREE.MathUtils.lerp(rowSweepR, tuckSweepR, this.tuckBlend);
     this.rightOarPivot.rotation.z = THREE.MathUtils.lerp(rowDipR, tuckDipR, this.tuckBlend);
+
+    // Update Messenger Skinned Player with exact world-space Two-Bone IK targets
+    this.boatGroup.updateMatrixWorld(true);
+    let rightGripTarget: THREE.Vector3;
+    let leftGripTarget: THREE.Vector3;
+
+    if (fishingState === 'idle' || isOffBoat) {
+      rightGripTarget = this.rightGripNode.getWorldPosition(new THREE.Vector3());
+      leftGripTarget = this.leftGripNode.getWorldPosition(new THREE.Vector3());
+    } else {
+      const rodGripR = new THREE.Vector3(0.08, 0.65, 0.26);
+      const rodGripL = new THREE.Vector3(-0.04, 0.72, 0.36);
+      rightGripTarget = this.boatGroup.localToWorld(rodGripR);
+      leftGripTarget = this.boatGroup.localToWorld(rodGripL);
+    }
+
+    this.messengerPlayer.update(
+      dt,
+      this.locomotionMode,
+      this.locoSpeed,
+      this.isJumping,
+      this.oarPhase,
+      this.oarActivity,
+      rightGripTarget,
+      leftGripTarget
+    );
 
     // Natural Human Eye Blinks & Facial Expressions!
     const rig = this.anglerRig;
