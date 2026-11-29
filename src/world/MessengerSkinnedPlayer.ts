@@ -1523,10 +1523,10 @@ export class MessengerSkinnedPlayer {
           wrist.rotation.set(-0.20 * c, 0, side * 0.15 * c);
         });
       } else if (isSitting) {
-        // REALISTIC GROUNDED KNEES-UP SITTING POSE (`phím F — ngồi bệt co gối thư giãn`):
-        // - Pelvis rests flush on the ground/rock (`y = -0.64`)
-        // - Both thighs angle up & forward (`hipFlex = -2.12`), knees bent (`1.92`), sneakers planted 100% FLAT on the ground!
-        // - Both hands lock directly onto the LIVE world positions of the knees via Two-Bone IK (zero floating/clipping!)
+        // RELAXED LAKESIDE LEGS-FORWARD SIT (`phím F — ngồi duỗi chân chống tay ngắm hồ`):
+        // - Keeps hip flexion safely at -1.44 rad (~82 deg) so skirts & shorts drape 100% smoothly with ZERO mesh tearing!
+        // - Pelvis sits flush on the ground/rock (`y = -0.74`), legs extend comfortably forward,
+        //   and both hands plant cleanly on the surface beside/behind the hips while leaning back slightly!
         if (this.mixer) {
           this.mixer.stopAllAction();
           this.currentAction = null;
@@ -1535,39 +1535,40 @@ export class MessengerSkinnedPlayer {
 
         this.sitElapsed += dt;
         const s = sitBlend * sitBlend * (3 - 2 * sitBlend);
-        const breath = Math.sin(this.sitElapsed * 1.85);
-        const gazeYaw = Math.sin(this.sitElapsed * 0.68) * 0.16 * s;
+        const breath = Math.sin(this.sitElapsed * 1.8);
+        const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.18 * s;
 
-        this.root.position.set(0, -0.64 * s, 0.02 * s);
-        this.root.rotation.set((-0.08 + breath * 0.012) * s, 0, 0);
+        this.root.position.set(0, -0.74 * s, 0.04 * s);
+        this.root.rotation.set((-0.16 + breath * 0.012) * s, 0, 0);
 
         if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
         if (this.restQuaternions[0]) {
-          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.14 * s);
+          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.08 * s);
           this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelv);
         }
 
-        // Relaxed natural forward upper-back curve leaning comfortably toward knees + gentle lakeside gaze
-        this.bones[1].rotation.set((0.12 + breath * 0.014) * s, 0, 0);
-        this.bones[2].rotation.set((0.10 + breath * 0.012) * s, gazeYaw * 0.25, 0);
-        this.bones[3].rotation.set(0.06 * s, gazeYaw * 0.25, 0);
-        this.bones[4].rotation.set(-0.04 * s, gazeYaw * 0.45, 0);
-        this.bones[5].rotation.set((-0.06 - breath * 0.01) * s, gazeYaw * 0.55, 0);
+        // Relaxed slight lean-back with gentle breathing & calm lakeside head look-around
+        this.bones[1].rotation.set((0.04 + breath * 0.012) * s, 0, 0);
+        this.bones[2].rotation.set((0.04 + breath * 0.010) * s, gazeYaw * 0.25, 0);
+        this.bones[3].rotation.set(0.03 * s, gazeYaw * 0.25, 0);
+        this.bones[4].rotation.set(0.08 * s, gazeYaw * 0.45, 0);
+        this.bones[5].rotation.set((0.10 - breath * 0.01) * s, gazeYaw * 0.55, 0);
 
         if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
         if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
 
-        // Knees bent up comfortably, sneakers planted 100% flat on the surface right in front!
+        // Legs extend comfortably forward along the rock/grass (hipFlex = -1.44 keeps shorts/skirt 100% smooth & intact!)
         ([1, -1] as const).forEach((side) => {
           const hipIdx = side > 0 ? 14 : 18;
           const kneeIdx = side > 0 ? 15 : 19;
           const ankleIdx = side > 0 ? 16 : 20;
           const toeIdx = side > 0 ? 17 : 21;
 
-          const hipFlex = -2.12 * s;
-          const hipSplay = -side * 0.16 * s;
-          const kneeFlex = 1.92 * s;
-          const ankleFlex = 0.20 * s; // Keeps sneaker soles perfectly horizontal & flat on ground!
+          // Subtle natural asymmetry between left & right legs so it looks organic, not robotic
+          const hipFlex = (side > 0 ? -1.46 : -1.40) * s;
+          const hipSplay = -side * 0.14 * s;
+          const kneeFlex = (side > 0 ? 0.34 : 0.18) * s;
+          const ankleFlex = (side > 0 ? 0.18 : 0.26) * s;
 
           if (this.restQuaternions[hipIdx]) {
             const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ'));
@@ -1586,27 +1587,22 @@ export class MessengerSkinnedPlayer {
           }
         });
 
-        // Update matrices FIRST so we can lock each hand directly onto the EXACT live world position of its knee!
+        // Both hands prop comfortably on the ground/rock slightly beside & behind the hips!
         this.root.updateMatrixWorld(true);
-        const kneeWorld = new THREE.Vector3();
-        const standHandWorld = new THREE.Vector3();
         ([1, -1] as const).forEach((side) => {
           const shoulder = side > 0 ? this.bones[7] : this.bones[11];
           const elbow = side > 0 ? this.bones[8] : this.bones[12];
           const wrist = side > 0 ? this.bones[9] : this.bones[13];
-          const kneeBone = side > 0 ? this.bones[15] : this.bones[19];
 
-          // Exact top of knee cap in world space (zero floating, zero clipping!)
-          kneeBone.getWorldPosition(kneeWorld);
-          kneeWorld.y += 0.055;
-
-          standHandWorld.set(side * 0.21, 0.78, 0.04);
-          this.root.localToWorld(standHandWorld);
-          standHandWorld.lerp(kneeWorld, s);
-
-          const sitPole = new THREE.Vector3(side * 0.80, -0.35, -0.35);
-          this.solveTwoBoneIK(shoulder, elbow, wrist, standHandWorld, sitPole, 0.03);
-          wrist.rotation.set(0.18 * s, 0, -side * 0.35 * s);
+          const handLocal = new THREE.Vector3(
+            THREE.MathUtils.lerp(side * 0.21, side * 0.30, s),
+            THREE.MathUtils.lerp(0.78, 0.78, s),
+            THREE.MathUtils.lerp(0.04, -0.15, s)
+          );
+          const handWorld = this.root.localToWorld(handLocal);
+          const sitPole = new THREE.Vector3(side * 0.55, -0.25, -0.75);
+          this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, sitPole, 0.03);
+          wrist.rotation.set(-0.75 * s, 0, side * 0.14 * s);
         });
       } else if (isJumping) {
         this.fadeToAction('air', 0.12);
