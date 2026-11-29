@@ -33,7 +33,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(
   28.5,
   window.innerWidth / window.innerHeight,
-  0.35,
+  0.22,
   260
 );
 camera.position.set(-1.4, 22.8, 21.4);
@@ -117,7 +117,7 @@ window.addEventListener('keyup', (e) => {
 // Smooth User Scroll/Pinch Zoom + Optional Right-Drag Camera Orbit + Dynamic Action Zoom!
 let targetUserZoom = 1.0;
 let currentUserZoom = 1.0;
-const MIN_ZOOM = 0.14; // Close-up character portrait & macro wildlife inspection view
+const MIN_ZOOM = 0.085; // Extreme face portrait & macro wildlife inspection view
 const MAX_ZOOM = 2.55; // Grand panoramic view across the expanded multi-bay lake
 
 let targetOrbitYaw = 0.0;
@@ -306,7 +306,7 @@ function animate(): void {
   sound.updateAmbience(dt, controller.tod, controller.weather, wfProx);
 
   let focusX = activeFocusPos.x;
-  let focusY = skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y * 0.85;
+  let focusY = skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y;
   let focusZ = activeFocusPos.z;
   if (
     controller.fishingState !== 'idle' &&
@@ -349,25 +349,34 @@ function animate(): void {
     controller.mode === 'showcase' ? Math.sin(elapsed * 0.18) * 0.12 : 0;
   const totalYaw = currentOrbitYaw + showcaseAzimuth;
 
-  // When zoomed in close (< 0.68), smoothly glide into `messenger.abeto.co`'s ~22 deg street-level portrait framing!
-  const closePortraitBlend = THREE.MathUtils.clamp((0.68 - currentUserZoom) / 0.46, 0, 1);
-  const portraitLiftY = closePortraitBlend * (skiff.locomotionMode === 'boating' ? 0.50 : 0.60);
+  // Two-stage portrait framing:
+  // - Medium close-up (`zoom < 0.72`) frames full body cleanly at ~21 deg street-level
+  // - Extreme macro (`zoom -> 0.085`) glides lookAt smoothly up to exact eye/nose height (+1.02m) at ~11 deg eye-level!
+  const closePortraitBlend = THREE.MathUtils.clamp((0.72 - currentUserZoom) / 0.44, 0, 1);
+  const macroFaceBlend = THREE.MathUtils.clamp((0.28 - currentUserZoom) / 0.195, 0, 1);
+  const baseChestLift = skiff.locomotionMode === 'boating' ? 0.50 : 0.58;
+  const macroHeadLift = skiff.locomotionMode === 'boating' ? 0.86 : 1.02;
+  const portraitLiftY =
+    closePortraitBlend * THREE.MathUtils.lerp(baseChestLift, macroHeadLift, macroFaceBlend);
+  const targetPortraitPitch = THREE.MathUtils.lerp(0.36, 0.19, macroFaceBlend);
   const effectivePitch = THREE.MathUtils.lerp(
     currentOrbitPitch,
-    Math.min(currentOrbitPitch, 0.36),
-    closePortraitBlend * 0.85
+    Math.min(currentOrbitPitch, targetPortraitPitch),
+    closePortraitBlend * 0.90
   );
 
   const horizDist = Math.cos(effectivePitch) * effectiveDist;
   const vertDist = Math.sin(effectivePitch) * effectiveDist;
+  const lookAtY = camLookTarget.y - 0.15 * (1 - closePortraitBlend) + portraitLiftY;
+  const lookAtZ = camLookTarget.z - 0.6 * (1 - closePortraitBlend * 0.96);
 
   desiredCamPos.set(
     camLookTarget.x + Math.sin(totalYaw) * horizDist,
-    camLookTarget.y + portraitLiftY * 0.55 + vertDist,
-    camLookTarget.z + Math.cos(totalYaw) * horizDist
+    lookAtY + vertDist,
+    lookAtZ + Math.cos(totalYaw) * horizDist
   );
-  camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.2));
-  camera.lookAt(camLookTarget.x, camLookTarget.y - 0.15 + portraitLiftY, camLookTarget.z - 0.6 * (1 - closePortraitBlend * 0.88));
+  camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.8));
+  camera.lookAt(camLookTarget.x, lookAtY, lookAtZ);
 
   // 1. Step GPU 2D Shallow-Water Wave PDE Simulation
   waveSim.step(renderer, dt);

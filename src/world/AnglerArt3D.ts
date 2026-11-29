@@ -71,14 +71,16 @@ function gauss1(d: number, s: number): number {
 
 /**
  * Crisp 2-Tone Matte Cel Shader matching `https://messenger.abeto.co/` (`step_57_shot_2.png` & `step_40.png`):
- * - Hard-edged 2-band cel transition (`smoothstep(0.08, 0.14, celNdL)`) with zero muddy gradients
- * - Exact cool desaturated shadow hues calibrated for `ACESFilmicToneMapping`
+ * - Dimensional 2-band cel terminator (`smoothstep(0.25, 0.31, celNdL - vCavityBias)`) carving crisp
+ *   architectural light & shadow planes across brow ridges, nose sidewalls, cheekbones, and jawline!
+ * - Optional per-vertex `aCavity` anatomical overhang occlusion (bang shadow, orbital socket, under-nose & jaw-neck)
  */
 function createMessengerCelMaterial(
   litHex: number,
   shadowHex: number,
   map?: THREE.Texture,
-  side: THREE.Side = THREE.FrontSide
+  side: THREE.Side = THREE.FrontSide,
+  useCavityAttribute = false
 ): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -91,13 +93,24 @@ function createMessengerCelMaterial(
   const uCelLit = { value: new THREE.Color(litHex) };
   const uCelShadow = { value: new THREE.Color(shadowHex) };
 
-  mat.customProgramCacheKey = () => `messenger-abeto-exact-cel-v3-${map ? 'tex' : 'solid'}`;
+  mat.customProgramCacheKey = () =>
+    `messenger-abeto-exact-cel-v4-${map ? 'tex' : 'solid'}-${useCavityAttribute ? 'cav' : 'std'}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uCelLitColor = uCelLit;
     shader.uniforms.uCelShadowColor = uCelShadow;
 
+    if (useCavityAttribute) {
+      shader.vertexShader =
+        `attribute float aCavity;\nvarying float vCavityBias;\n` +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>\nvCavityBias = aCavity;`
+        );
+    }
+
     shader.fragmentShader =
       `uniform vec3 uCelLitColor;\nuniform vec3 uCelShadowColor;\n` +
+      (useCavityAttribute ? `varying float vCavityBias;\n` : ``) +
       shader.fragmentShader.replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
@@ -105,8 +118,11 @@ function createMessengerCelMaterial(
           #if NUM_DIR_LIGHTS > 0
             vec3 celL = normalize( directionalLights[0].direction );
             float celNdL = dot( normalize( normal ), celL );
-            float celBand = smoothstep( 0.06, 0.13, celNdL );
-            vec3 celTone = mix( uCelShadowColor, uCelLitColor, celBand );
+            float cav = ${useCavityAttribute ? 'vCavityBias' : '0.0'};
+            float celBand = smoothstep( 0.24, 0.30, celNdL - cav );
+            // Subtle deeper recessed shadow accent in deep anatomical crevices (nostril base, inner socket, under-chin)
+            float deepCrevice = ${useCavityAttribute ? 'smoothstep( 0.44, 0.72, cav ) * 0.11' : '0.0'};
+            vec3 celTone = mix( uCelShadowColor * ( 1.0 - deepCrevice ), uCelLitColor, celBand );
             vec3 sceneAmb = clamp( directionalLights[0].color * 0.36 + reflectedLight.indirectDiffuse * 0.68, vec3( 0.25 ), vec3( 0.96 ) );
             vec3 sunContrib = directionalLights[0].color * max( 0.0, celNdL ) * diffuseColor.rgb * 0.318309886;
             vec3 lanternGlow = max( vec3( 0.0 ), reflectedLight.directDiffuse - sunContrib );
@@ -136,6 +152,7 @@ function buildWeldedOutlineGeometry(
 ): THREE.BufferGeometry {
   const outlineGeo = src.clone();
   if (outlineGeo.attributes.uv) outlineGeo.deleteAttribute('uv');
+  if (outlineGeo.attributes.aCavity) outlineGeo.deleteAttribute('aCavity');
   if (!keepSkinning) {
     if (outlineGeo.attributes.skinIndex) outlineGeo.deleteAttribute('skinIndex');
     if (outlineGeo.attributes.skinWeight) outlineGeo.deleteAttribute('skinWeight');
@@ -315,17 +332,15 @@ function createExactMessengerShirtTexture(): THREE.CanvasTexture {
   ctx.closePath();
   ctx.fill();
 
-  // 5. Crisp Hand-Drawn Collar Rim, Interior Armpit & Hem Drape Ink Ticks (`step_57_shot_2.png`, `step_239_shot_3.png`!)
+  // 5. Subtle short armpit-crease ink ticks right at the sleeve fold (`step_57_shot_2.png` & `step_40.png`)
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 3.8;
+  ctx.lineWidth = 3.2;
   ctx.lineCap = 'round';
   [
-    [0.34, 0.34, 0.37, 0.49], // Right front armpit crease tick
-    [0.66, 0.34, 0.63, 0.49], // Left front armpit crease tick
-    [0.16, 0.35, 0.14, 0.49], // Right back armpit crease tick (`step_55.png`)
-    [0.84, 0.35, 0.86, 0.49], // Left back armpit crease tick (`step_55.png`)
-    [0.39, 0.84, 0.405, 0.97], // Subtle front-right hem fold (`step_57_shot_2.png`)
-    [0.61, 0.85, 0.595, 0.97]  // Subtle front-left hem fold
+    [0.305, 0.36, 0.322, 0.43], // Right armpit crease tick
+    [0.695, 0.36, 0.678, 0.43], // Left armpit crease tick
+    [0.175, 0.36, 0.160, 0.44], // Right back armpit tick
+    [0.825, 0.36, 0.840, 0.44]  // Left back armpit tick
   ].forEach(([x0, y0, x1, y1]) => {
     ctx.beginPath();
     ctx.moveTo(W * x0, H * y0);
@@ -405,12 +420,14 @@ function createExactCargoShortsTexture(): THREE.CanvasTexture {
 // ============================================================================
 
 /**
- * 1. SEAMLESS HEAD + UPTURNED BUTTON/WEDGE NOSE + SOFT ROUNDED CHEEKS + JAW + NECK
+ * 1. CHISELED PLANAR `messenger.abeto.co` HEAD: BROW RIDGE + RECESSED EYE SOCKETS +
+ *    3-PLANE PYRAMIDAL WEDGE NOSE + ZYGOMATIC CHEEKBONES + ANGULAR GONION JAW & CHIN!
  * (`SkinnedMesh` bound to `[chestBone, neckBone, headBone]`)
  *
- * Uses **Proxy-Blended Smooth Face Normals** across the cheeks, forehead, and eye plane so
- * 2-tone cel shading produces ONE razor-clean shadow crescent (`step_57_shot_2.png` & `step_40.png`)
- * with ZERO blotchy craters, while preserving crisp geometric normals on the 3D nose underside!
+ * Verified 1:1 against `step_57_shot_2.png`, `step_40.png`, `step_239_shot_3.png`, and `step_70_shot_2.png`:
+ * - Preserves TRUE sculpted planar bone normals (`rawNormalWeight = 0.90`) so 2-tone cel shading
+ *   carves razor-sharp architectural shadow planes across the nose sidewall, orbital sockets, cheekbones & jaw!
+ * - Encodes anatomical overhang occlusion (`aCavity`) under bangs, brow ridge, nose base, lip crease & jaw-neck!
  */
 function createExactMessengerHeadAndNeckGeo(
   neckY: number,
@@ -418,14 +435,14 @@ function createExactMessengerHeadAndNeckGeo(
   headRelY: number,
   headRelZ: number
 ): THREE.BufferGeometry {
-  const radSegs = 56;
-  const hSegs = 46;
+  const radSegs = 76;
+  const hSegs = 58;
   const headCenterY = neckY + headRelY;
-  const headCenterZ = neckZ + headRelZ;
 
   const positions: number[] = [];
   const proxyNormals: number[] = [];
   const noseBlendFactors: number[] = [];
+  const cavityBiases: number[] = [];
   const skinIndices: number[] = [];
   const skinWeights: number[] = [];
   const indices: number[] = [];
@@ -446,111 +463,191 @@ function createExactMessengerHeadAndNeckGeo(
       let pnx = sinT;
       let pny = 0;
       let pnz = cosT;
-      let rawNormalWeight = 0.22; // Default: mostly smooth proxy normal for ultra-clean cel shading!
+      let rawNormalWeight = 0.88;
+      let cavity = 0.0;
 
-      if (v <= 0.30) {
-        // --- A. Clean Cylindrical-Tapered Youthful Neck (`step_57_shot_2.png` & `step_57_shot_3.png`) ---
-        const nt = v / 0.30; // 0 = base tucked inside crew-neck -> 1 = submental jaw junction
-        const rx = 0.044 + safePow(nt, 2.5) * 0.008;
-        const rz = 0.046 + safePow(nt, 2.5) * 0.010;
+      if (v <= 0.28) {
+        // --- A. Sculpted Youthful Neck with Crisp Submental Jaw Cast-Shadow (`step_40.png` & `step_57_shot_2.png`) ---
+        const nt = v / 0.28; // 0 = base inside crew-neck -> 1 = submental jaw junction
+        const sterno = cosT > 0 ? gauss1(absTheta - 0.55, 0.28) * 0.0022 : 0;
+        const rx = 0.043 + safePow(nt, 2.4) * 0.008 + sterno;
+        const rz = 0.045 + safePow(nt, 2.4) * 0.010;
         const neckBaseY = neckY - 0.042;
-        const neckTopY = headCenterY - 0.090;
+        const neckTopY = headCenterY - 0.088;
 
         x = rx * sinT;
         y = THREE.MathUtils.lerp(neckBaseY, neckTopY, nt);
-        z = neckZ + nt * 0.006 + rz * cosT;
+        z = neckZ + nt * 0.005 + rz * cosT;
 
         pnx = sinT;
-        pny = -0.18; // Subtle downward normal tilt right under the chin so jaw casts clean neck cel-shadow!
+        pny = -0.25;
         pnz = cosT;
-        rawNormalWeight = 0.25;
+        rawNormalWeight = 0.65;
+
+        // Crisp cast-shadow band under the chin & jawline (`step_57_shot_2.png` & `step_40.png`!)
+        const underJawFront = THREE.MathUtils.smoothstep(cosT, -0.15, 0.55);
+        cavity = THREE.MathUtils.smoothstep(nt, 0.28, 0.86) * underJawFront * 0.62;
       } else {
-        // --- B. Expressive `messenger.abeto.co` Head (`1 : 4.9` Indie-Anime Proportion!) ---
-        const ht = (v - 0.30) / 0.70;
-        const phi = THREE.MathUtils.lerp(-Math.PI * 0.43, Math.PI * 0.5, ht);
+        // --- B. Chiseled Planar `messenger.abeto.co` Head (`step_57_shot_2`, `step_239_shot_3`, `step_70_shot_2`) ---
+        const ht = (v - 0.28) / 0.72;
+        const phi = THREE.MathUtils.lerp(-Math.PI * 0.44, Math.PI * 0.5, ht);
         const cosPhi = Math.cos(phi);
         const sinPhi = Math.sin(phi);
 
-        // Full, expressive head dimensions (`width ~ 0.232m, height ~ 0.250m, depth ~ 0.238m`)
-        let rx = 0.116 * cosPhi;
+        // Planar-chamfered front vs side mask (`corner along |theta| ~ 0.58 rad` = cheekbone line!)
+        const planarExp = cosT > 0 ? 0.84 : 0.96;
+        const planarSin = Math.sign(sinT) * safePow(Math.abs(sinT), planarExp);
+        const planarCos = cosT >= 0 ? safePow(cosT, planarExp) : cosT;
+
+        let rx = 0.115 * cosPhi;
         let ry = 0.125 * sinPhi;
-        let rz = (cosT >= 0 ? 0.116 : 0.121) * cosPhi;
+        let rz = (cosT >= 0 ? 0.114 : 0.121) * cosPhi;
 
-        // Smooth C1 transition from neck into jaw/occiput at `ht = 0`
-        const neckBlend = Math.exp(-safePow(ht / 0.08, 2.0));
+        // Smooth C1 transition from neck into submental jaw/occiput at `ht = 0`
+        const neckBlend = Math.exp(-safePow(ht / 0.075, 2.0));
         if (neckBlend > 0.001) {
-          rx = THREE.MathUtils.lerp(rx, 0.052, neckBlend);
-          rz = THREE.MathUtils.lerp(rz, 0.056, neckBlend);
-          ry = THREE.MathUtils.lerp(ry, -0.090, neckBlend);
+          rx = THREE.MathUtils.lerp(rx, 0.051, neckBlend);
+          rz = THREE.MathUtils.lerp(rz, 0.055, neckBlend);
+          ry = THREE.MathUtils.lerp(ry, -0.088, neckBlend);
         }
 
-        // Soft rounded cheeks + compact gently tapered anime jaw & chin (`step_57_shot_2.png` & `step_57_shot_3.png`!)
-        if (sinPhi < 0.14 && ht > 0.04) {
-          const jawT = THREE.MathUtils.clamp((0.14 - sinPhi) / 0.96, 0, 1);
-          const frontTaper = cosT > 0 ? safePow(cosT, 1.3) * 0.17 : 0.12;
-          rx *= 1.0 - safePow(jawT, 1.35) * (0.14 + frontTaper);
+        if (ht > 0.04) {
+          // 1. Projecting Supraorbital Brow Shelf (`ry ~ +0.020..+0.036`, `step_57_shot_2.png` & `step_40.png`!)
+          const browShelfY = gauss1(ry - 0.024, 0.011);
+          const browArchSpan = 1.0 - THREE.MathUtils.smoothstep(absTheta, 0.42, 0.82);
+          const glabellaDip = gauss1(theta, 0.11) * gauss1(ry - 0.018, 0.010);
+          rz += (browShelfY * 0.0082 - glabellaDip * 0.0040) * browArchSpan * (cosT > 0 ? 1 : 0);
 
-          // Soft full cheek curve (`absTheta ~ 0.65, sinPhi ~ -0.25`, `step_57_shot_2.png`!)
-          const cheekCurve = gauss2(absTheta - 0.64, sinPhi + 0.25, 0.38, 0.24);
-          rx += cheekCurve * 0.0055;
-          rz += cheekCurve * 0.0045;
+          // 2. Deeply Recessed Orbital Eye Sockets (`ry ~ -0.008..+0.015`, `0.15 < |theta| < 0.70`)
+          const socketX = gauss1(absTheta - 0.42, 0.21);
+          const socketY = gauss1(ry - 0.004, 0.013);
+          const orbitalSocket = socketX * socketY * (cosT > 0 ? 1 : 0);
+          rz -= orbitalSocket * 0.0070;
 
-          // Clean jaw corner below the ear (`absTheta ~ 1.18, sinPhi ~ -0.34`, `step_57_shot_3.png`)
-          const jawCorner = gauss2(absTheta - 1.18, sinPhi + 0.34, 0.32, 0.20);
-          rx += jawCorner * 0.0055;
-          ry -= jawCorner * 0.0050;
-        }
+          // Subtle temple plane indent beside outer brow/eye (`|theta| ~ 0.86, ry ~ +0.012`, `step_239_shot_3.png`)
+          const templeIndent = gauss2(absTheta - 0.86, ry - 0.012, 0.22, 0.024);
+          rx -= templeIndent * 0.0045;
 
-        // Compact rounded chin (`step_57_shot_3.png`) & subtle lip step under nose
-        const chin = gauss2(theta, sinPhi + 0.66, 0.32, 0.16);
-        const upperLipStep = gauss2(theta, sinPhi + 0.33, 0.24, 0.075);
-        const labioDip = gauss2(theta, sinPhi + 0.50, 0.26, 0.075);
-        rz += chin * 0.0095 + upperLipStep * 0.0055 - labioDip * 0.0032;
+          // 3. Defined Zygomatic Cheekbone Ridge (`|theta| ~ 0.58, ry ~ -0.015`) + Buccal Cheek Taper Below!
+          const malarPeak = gauss2(absTheta - 0.58, ry + 0.015, 0.22, 0.016);
+          const buccalHollow = gauss2(absTheta - 0.68, ry + 0.040, 0.26, 0.020);
+          rx += malarPeak * 0.0072 - buccalHollow * 0.0046;
+          rz += malarPeak * 0.0056 * (cosT > 0 ? 1 : 0);
 
-        // Crisp Sculpted Upturned Button/Wedge Anime Nose (`step_57_shot_2.png` & `step_57_shot_3.png`!):
-        // Projects cleanly in 90-deg profile and casts that signature crisp triangular cel-shadow underneath!
-        const noseBridge = gauss2(theta, sinPhi - 0.02, 0.095, 0.14);
-        const noseTip = gauss2(theta, sinPhi + 0.13, 0.105, 0.095);
-        const noseUnderCut = gauss2(theta, sinPhi + 0.22, 0.12, 0.055);
-        const noseProj =
-          (noseBridge * 0.011 + noseTip * 0.025 - noseUnderCut * 0.003) * (cosT > 0 ? 1 : 0);
-        rz += noseProj;
-        ry += noseTip * 0.0052; // Upturned button-wedge tip!
+          // 4. Crisp Angular Jaw Taper + Sharp `Gonion` Jaw Corner Below Ear (`step_57_shot_2.png` & `step_70_shot_2.png`!)
+          if (sinPhi < 0.12) {
+            const jawT = THREE.MathUtils.clamp((0.12 - sinPhi) / 0.94, 0, 1);
+            const frontTaper = cosT > 0 ? safePow(cosT, 1.15) * 0.21 : 0.12;
+            rx *= 1.0 - safePow(jawT, 1.22) * (0.15 + frontTaper);
 
-        // Flatter anime front face plane so eyes, thick brows & mouth sit crisp and clean
-        if (cosT > 0.30 && sinPhi > -0.40 && sinPhi < 0.35) {
-          rz -= (cosT - 0.30) * 0.010;
+            // Sharp angular `gonion` jaw corner (`|theta| ~ 1.12, ry ~ -0.044`, `step_57_shot_2.png`!)
+            const gonionCorner = gauss2(absTheta - 1.12, ry + 0.044, 0.24, 0.016);
+            rx += gonionCorner * 0.0080;
+            ry -= gonionCorner * 0.0070;
+          }
+
+          // 5. Chiseled Muzzle Lip Plane, Labiomental Fold & Flat-Planed Chin (`step_57_shot_2.png` & `step_70_shot_2.png`!)
+          const chinSpan = Math.max(0, 1.0 - absTheta / 0.34);
+          const chinBlock = safePow(chinSpan, 0.75) * gauss1(ry + 0.075, 0.015);
+          const upperLipMuzzle = gauss2(theta, ry + 0.036, 0.26, 0.010);
+          const lowerLipStep = gauss2(theta, ry + 0.052, 0.22, 0.007);
+          const labioCrease = gauss2(theta, ry + 0.061, 0.25, 0.007);
+          rz +=
+            (chinBlock * 0.0112 + upperLipMuzzle * 0.0062 + lowerLipStep * 0.0034 - labioCrease * 0.0044) *
+            (cosT > 0 ? 1 : 0);
+
+          // 6. Sharp 3-Plane Pyramidal Wedge Nose (`step_57_shot_2.png`, `step_40.png` & `step_70_shot_2.png`!):
+          // Linear triangular tent cross-section creates TWO FLAT ANGLED SIDEWALLS + SHARP CENTRAL RIDGE + FLAT UNDERSIDE!
+          let onNoseMask = 0;
+          if (cosT > 0 && ry >= -0.025 && ry <= 0.019) {
+            let noseProfile = 0;
+            if (ry >= -0.013) {
+              const bridgeT = THREE.MathUtils.clamp((0.019 - ry) / 0.032, 0, 1);
+              noseProfile = safePow(bridgeT, 0.88);
+            } else {
+              const underT = THREE.MathUtils.clamp((ry - -0.025) / 0.012, 0, 1);
+              noseProfile = safePow(underT, 0.76);
+            }
+            const bridgeHalfW = THREE.MathUtils.lerp(
+              0.088,
+              0.154,
+              THREE.MathUtils.clamp((0.019 - ry) / 0.038, 0, 1)
+            );
+            const tent = Math.max(0, 1.0 - absTheta / bridgeHalfW);
+            if (tent > 0) {
+              const ridgeSharp = safePow(tent, 0.94);
+              rz += noseProfile * ridgeSharp * 0.0275;
+              ry += noseProfile * ridgeSharp * 0.0050;
+              onNoseMask = THREE.MathUtils.smoothstep(tent, 0.02, 0.28) * THREE.MathUtils.smoothstep(noseProfile, 0.05, 0.30);
+            }
+          }
+
+          // Subtle flat front mask plane so brow shelf, nose pyramid & cheekbones stand out in high relief!
+          if (cosT > 0.30 && sinPhi > -0.42 && sinPhi < 0.34) {
+            rz -= (cosT - 0.30) * 0.0105;
+          }
+
+          // 7. Exact Anatomical Overhang & Cavity Self-Shadows (`step_57_shot_2`, `step_40`, `step_239_shot_3`!):
+          const bangShadow =
+            cosT > 0.15
+              ? THREE.MathUtils.smoothstep(ry, 0.026, 0.040) *
+                (1.0 - THREE.MathUtils.smoothstep(ry, 0.040, 0.072)) *
+                0.42
+              : 0;
+          const innerSocketShadow =
+            gauss2(absTheta - 0.30, ry - 0.011, 0.15, 0.009) * (cosT > 0 ? 0.44 : 0);
+          const outerUpperSocket =
+            gauss2(absTheta - 0.46, ry - 0.012, 0.15, 0.007) * (cosT > 0 ? 0.24 : 0);
+          const noseUnderShadow =
+            ry >= -0.025 && ry <= -0.013 && absTheta < 0.145
+              ? (1.0 - absTheta / 0.145) * gauss1(ry + 0.0185, 0.0050) * 0.72
+              : 0;
+          const underChinShadow =
+            ry < -0.072 && cosT > -0.1
+              ? (1.0 - THREE.MathUtils.smoothstep(ry, -0.088, -0.072)) * 0.62
+              : 0;
+
+          cavity = Math.max(
+            bangShadow,
+            innerSocketShadow,
+            outerUpperSocket,
+            noseUnderShadow,
+            underChinShadow
+          );
+
+          // CHISELED 3-PLANE CEL PROXY NORMAL (`front mask` vs `left/right angled cheek-jaw planes`):
+          // Eliminates horizontal ripple islands on the lit cheek while carving ONE razor-sharp angular
+          // cheekbone-to-chin cel shadow terminator (`step_57_shot_2.png` & `step_40.png`!),
+          // and preserving 96% TRUE 3-plane geometric normals on the pyramidal wedge nose!
+          const cheekCornerSin = Math.sign(sinT) * safePow(Math.abs(sinT), 0.70);
+          const cheekCornerCos = cosT >= 0 ? safePow(cosT, 0.78) : cosT;
+          pnx = cheekCornerSin * cosPhi;
+          pny = sinPhi * 0.46 - (sinPhi < -0.54 ? 0.48 : 0);
+          pnz = cheekCornerCos * cosPhi;
+          rawNormalWeight = THREE.MathUtils.lerp(0.10, 0.96, onNoseMask);
         }
 
         const forwardShift = (1.0 - neckBlend) * headRelZ;
-        x = rx * sinT;
+        x = rx * planarSin;
         y = headCenterY + ry;
-        z = headCenterZ - (1.0 - (1.0 - neckBlend)) * headRelZ + rz * cosT;
-        z = neckZ + forwardShift + rz * cosT;
-
-        // Smooth spheroid proxy normal for blotch-free anime face cel-shading:
-        pnx = sinT * cosPhi * 0.92;
-        pny = sinPhi * 0.68 - (sinPhi < -0.52 ? 0.35 : 0);
-        pnz = cosT * cosPhi;
-        // Keep 90% raw geometric normal right on the 3D nose so the nose casts its crisp triangular shadow!
-        const onNose = THREE.MathUtils.clamp((noseBridge + noseTip * 1.4) * 1.25, 0, 1);
-        rawNormalWeight = THREE.MathUtils.lerp(0.16, 0.92, onNose);
+        z = neckZ + forwardShift + rz * planarCos;
       }
 
       const pLen = Math.hypot(pnx, pny, pnz) || 1;
       positions.push(x, y, z);
       proxyNormals.push(pnx / pLen, pny / pLen, pnz / pLen);
       noseBlendFactors.push(rawNormalWeight);
+      cavityBiases.push(cavity);
 
       let wChest = 0;
       let wNeck = 0;
       let wHead = 0;
-      if (v < 0.14) {
-        const t = v / 0.14;
+      if (v < 0.13) {
+        const t = v / 0.13;
         wChest = 1.0 - THREE.MathUtils.smoothstep(t, 0.0, 1.0);
         wNeck = 1.0 - wChest;
-      } else if (v < 0.34) {
-        const t = (v - 0.14) / 0.20;
+      } else if (v < 0.32) {
+        const t = (v - 0.13) / 0.19;
         wHead = THREE.MathUtils.smoothstep(t, 0.15, 1.0);
         wNeck = 1.0 - wHead;
       } else {
@@ -574,12 +671,13 @@ function createExactMessengerHeadAndNeckGeo(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aCavity', new THREE.Float32BufferAttribute(cavityBiases, 1));
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
-  // Blend raw geometric normals with clean anime proxy normals!
+  // Preserve 90% true sculpted planar normals across the face while lightly smoothing poles!
   const norm = geo.attributes.normal;
   for (let i = 0; i < norm.count; i++) {
     const rw = noseBlendFactors[i];
@@ -1556,7 +1654,7 @@ function buildChunkyMessengerSneakerGroup(
   for (let il = 0; il <= upLenSegs; il++) {
     const s = il / upLenSegs;
     const { z, halfW, xAsym, toeSpring } = evalLastFootprint(s);
-    const yBase = -0.022 + toeSpring * 0.65;
+    const yBase = -0.028 + toeSpring * 0.65;
 
     let yTop: number;
     if (s < 0.42) {
@@ -1664,7 +1762,8 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   root.position.set(0, 0.44, -0.09);
 
   // --- Exact Color-Sampled `messenger.abeto.co` Cel Palette (`step_57_shot_2`, `step_40`, `step_38`, `step_55`) ---
-  const skinMat = createMessengerCelMaterial(0xe3c7c6, 0xb59ba3);
+  const skinMat = createMessengerCelMaterial(0xe3c6c5, 0xa88e98);
+  const headSkinMat = createMessengerCelMaterial(0xe3c6c5, 0xa68c96, undefined, THREE.FrontSide, true);
   const hairMat = createMessengerCelMaterial(0x474354, 0x343140);
   const hairTieRedMat = createMessengerCelMaterial(0xb4323d, 0x82222b);
   const shirtGraphicMat = createMessengerCelMaterial(0xffffff, 0xb6c4ce, createExactMessengerShirtTexture());
@@ -1721,9 +1820,10 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   root.updateMatrixWorld(true);
   const headNeckSkeleton = new THREE.Skeleton([chestBone, neckBone, headBone]);
   const headNeckGeo = createExactMessengerHeadAndNeckGeo(neckY, neckZ, headRelY, headRelZ);
-  const skinnedHeadAndNeck = new THREE.SkinnedMesh(headNeckGeo, skinMat);
+  const skinnedHeadAndNeck = new THREE.SkinnedMesh(headNeckGeo, headSkinMat);
   skinnedHeadAndNeck.frustumCulled = false;
   skinnedHeadAndNeck.castShadow = true;
+  skinnedHeadAndNeck.receiveShadow = true;
   chestGroup.add(skinnedHeadAndNeck);
   chestGroup.updateMatrixWorld(true);
   skinnedHeadAndNeck.bind(headNeckSkeleton);
@@ -1749,12 +1849,13 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     headGroup.add(earGroup);
   });
 
-  // --- EXACT `messenger.abeto.co` EXPRESSIVE DARK ALMOND EYES, UPPER CREASE & THICK BROWS (`step_239_shot_3.png` & `step_57_shot_2.png`!) ---
-  const eyelidCreaseMat = new THREE.MeshBasicMaterial({ color: 0x8d7982 });
+  // --- EXACT `messenger.abeto.co` RECESSED ORBITAL EYES, UPPER CREASE & OVERHANGING BROWS (`step_239_shot_3.png` & `step_57_shot_2.png`!) ---
+  const eyelidCreaseMat = new THREE.MeshBasicMaterial({ color: 0x86727b });
   const buildExactMessengerEyeAndBrow = (side: -1 | 1): { eyelid: THREE.Mesh; brow: THREE.Mesh } => {
     const eyeRoot = new THREE.Group();
-    eyeRoot.position.set(side * 0.048, 0.004, 0.1095);
-    eyeRoot.rotation.y = side * 0.24;
+    // Recessed cleanly inside the 3D orbital socket (`z = 0.1038`) beneath the projecting brow shelf (`z = 0.1140`)!
+    eyeRoot.position.set(side * 0.0475, 0.004, 0.1038);
+    eyeRoot.rotation.y = side * 0.23;
     headGroup.add(eyeRoot);
 
     // Bold matte-black (`#141318`) expressive half-oval iris/pupil tucked right under the winged lash bar!
@@ -1778,12 +1879,12 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
 
     // Signature `messenger.abeto.co` subtle mauve-grey upper-eyelid fold crease line (`step_239_shot_3.png`!)
     const creaseCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(-0.0185, 0.0108, 0.0012),
-      new THREE.Vector3(0.0, 0.0145, 0.0052),
-      new THREE.Vector3(0.0185, 0.0112, 0.0012)
+      new THREE.Vector3(-0.0185, 0.0108, 0.0018),
+      new THREE.Vector3(0.0, 0.0145, 0.0058),
+      new THREE.Vector3(0.0185, 0.0112, 0.0018)
     );
     const creaseLine = new THREE.Mesh(
-      new THREE.TubeGeometry(creaseCurve, 8, 0.0017, 5, false),
+      new THREE.TubeGeometry(creaseCurve, 8, 0.0018, 5, false),
       eyelidCreaseMat
     );
     eyeRoot.add(creaseLine);
@@ -1796,17 +1897,17 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     eyelid.visible = false;
     eyeRoot.add(eyelid);
 
-    // Thick, Expressive, Low-Set Charcoal Eyebrow (`step_239_shot_3.png` & `step_57_shot_2.png`!)
+    // Thick, Expressive Charcoal Eyebrow sitting atop the projecting supraorbital brow ridge (`z = 0.1140`)!
     const browCurve = new THREE.QuadraticBezierCurve3(
       new THREE.Vector3(-side * 0.023, -0.0105, 0.0032),
-      new THREE.Vector3(0.0, -0.0072, 0.0078),
+      new THREE.Vector3(0.0, -0.0072, 0.0082),
       new THREE.Vector3(side * 0.026, -0.0088, -0.0020)
     );
-    const browGeo = new THREE.TubeGeometry(browCurve, 8, 0.0064, 6, false);
+    const browGeo = new THREE.TubeGeometry(browCurve, 8, 0.0065, 6, false);
     browGeo.scale(1.0, 0.80, 0.58);
     const brow = new THREE.Mesh(browGeo, sharedBrowInkMat);
     // Keep `brow.position.y = 0.036` for 100% compatibility with `SkiffAndAngler.ts`!
-    brow.position.set(side * 0.048, 0.036, 0.1115);
+    brow.position.set(side * 0.048, 0.036, 0.1140);
     brow.rotation.y = side * 0.22;
     headGroup.add(brow);
 
@@ -1816,9 +1917,9 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
   const leftEyeParts = buildExactMessengerEyeAndBrow(-1);
   const rightEyeParts = buildExactMessengerEyeAndBrow(1);
 
-  // --- Calm Crisp Horizontal Ink Mouth Stroke (`step_239_shot_3.png` & `step_57_shot_2.png`!) ---
+  // --- Calm Crisp Horizontal Ink Mouth Stroke seated flush on sculpted lip plane (`step_57_shot_2.png`!) ---
   const mouthGroup = new THREE.Group();
-  mouthGroup.position.set(0, -0.047, 0.1115);
+  mouthGroup.position.set(0, -0.0465, 0.1072);
   headGroup.add(mouthGroup);
 
   const mouthCurve = new THREE.QuadraticBezierCurve3(

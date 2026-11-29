@@ -650,7 +650,17 @@ export class FishingController {
     const newMode: LocomotionMode =
       surf.waterDepth >= 0.54 ? 'swimming' : surf.waterDepth > 0.06 ? 'wading' : 'onFoot';
 
-    const targetY = newMode === 'swimming' ? 0 : surf.height;
+    // Sample left & right sneaker stance offsets (`+-0.11m`) on sloped banks so neither shoe clips uphill grass!
+    let footClearHeight = surf.height;
+    if (newMode === 'onFoot' && surf.surface !== 'wood') {
+      const rightVecX = Math.cos(this.skiff.playerYaw) * 0.11;
+      const rightVecZ = -Math.sin(this.skiff.playerYaw) * 0.11;
+      const surfL = this.env.sampleWalkableSurface(resolved.x - rightVecX, resolved.z - rightVecZ, pos.y);
+      const surfR = this.env.sampleWalkableSurface(resolved.x + rightVecX, resolved.z + rightVecZ, pos.y);
+      footClearHeight = Math.max(surf.height, Math.min(surf.height + 0.08, Math.max(surfL.height, surfR.height)));
+    }
+
+    const targetY = newMode === 'swimming' ? 0 : footClearHeight;
     const yLerp = newMode === 'swimming' ? 10.0 : 18.0;
     const newY = pos.y + (targetY - pos.y) * Math.min(1, dt * yLerp);
 
