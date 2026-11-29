@@ -23,6 +23,8 @@ export interface VillageBuildResult {
   lampGlassMaterials: THREE.MeshBasicMaterial[];
   lampLights: THREE.PointLight[];
   sampleVillaFloor: (x: number, z: number, curY: number) => { height: number; surface: 'wood' | 'rock' } | null;
+  isAtVillaDoorway: (x: number, z: number, curY: number) => boolean;
+  getVillaExitSpawn: () => { x: number; y: number; z: number; yaw: number };
 }
 
 /**
@@ -820,6 +822,8 @@ export function buildVietnameseVillageAndPark(
     windowMaterials,
     lampGlassMaterials,
     lampLights,
-    sampleVillaFloor: villa.sampleFloorHeight
+    sampleVillaFloor: villa.sampleFloorHeight,
+    isAtVillaDoorway: villa.isAtDoorway,
+    getVillaExitSpawn: villa.getOutsideExitSpawn
   };
 }

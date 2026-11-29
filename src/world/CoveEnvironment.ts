@@ -159,6 +159,8 @@ export class CoveEnvironment {
   private villageLampGlassMaterials: THREE.MeshBasicMaterial[] = [];
   private villageLampLights: THREE.PointLight[] = [];
   private sampleVillaFloor: ((x: number, z: number, curY: number) => { height: number; surface: 'wood' | 'rock' } | null) | null = null;
+  private checkVillaDoorway: ((x: number, z: number, curY: number) => boolean) | null = null;
+  private fetchVillaExitSpawn: (() => { x: number; y: number; z: number; yaw: number }) | null = null;
   private shoreLanternGlassMat = new THREE.MeshBasicMaterial({
     color: 0xc8b59a,
     transparent: true,
@@ -328,6 +330,8 @@ export class CoveEnvironment {
     this.villageLampGlassMaterials = village.lampGlassMaterials;
     this.villageLampLights = village.lampLights;
     this.sampleVillaFloor = village.sampleVillaFloor;
+    this.checkVillaDoorway = village.isAtVillaDoorway;
+    this.fetchVillaExitSpawn = village.getVillaExitSpawn;
 
     this.waterMesh = this.createWaterMesh();
     this.group.add(this.waterMesh);
@@ -738,6 +742,15 @@ export class CoveEnvironment {
 
     const waterDepth = Math.max(0, 0.02 - height);
     return { height, surface, waterDepth };
+  }
+
+  public isAtVillaDoorway(x: number, z: number, curY: number): boolean {
+    return this.checkVillaDoorway ? this.checkVillaDoorway(x, z, curY) : false;
+  }
+
+  public getVillaExitSpawn(): { x: number; y: number; z: number; yaw: number } {
+    if (this.fetchVillaExitSpawn) return this.fetchVillaExitSpawn();
+    return { x: 0, y: 1.5, z: 0, yaw: 0 };
   }
 
   /**

@@ -9,6 +9,8 @@ export interface PersonalVillaResult {
   lampGlassMaterials: THREE.MeshBasicMaterial[];
   lampLights: THREE.PointLight[];
   sampleFloorHeight: (x: number, z: number, curY: number) => { height: number; surface: 'wood' | 'rock' } | null;
+  isAtDoorway: (x: number, z: number, curY: number) => boolean;
+  getOutsideExitSpawn: () => { x: number; y: number; z: number; yaw: number };
   worldX: number;
   worldZ: number;
 }
@@ -627,6 +629,35 @@ export function buildPlayerPersonalVilla(
     return null;
   };
 
+  // Glowing golden welcome threshold mat right at the front doorway (`z = 2.65`)
+  const doorPortalRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.68, 0.84, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0xffe08a,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide
+    })
+  );
+  doorPortalRing.rotation.x = -Math.PI / 2;
+  doorPortalRing.position.set(0, floorH + 0.03, 2.55);
+  group.add(doorPortalRing);
+
+  const isAtDoorway = (x: number, z: number, curY: number): boolean => {
+    const [lx, lz] = worldToLocal(x, z);
+    return Math.abs(lx) <= 1.25 && lz >= 1.55 && lz <= 2.75 && curY >= groundY + floorH - 0.35;
+  };
+
+  const getOutsideExitSpawn = (): { x: number; y: number; z: number; yaw: number } => {
+    const [ex, ez] = localToWorld(0, 3.85);
+    return {
+      x: ex,
+      y: groundY + floorH,
+      z: ez,
+      yaw
+    };
+  };
+
   return {
     group,
     boxColliders,
@@ -635,6 +666,8 @@ export function buildPlayerPersonalVilla(
     lampGlassMaterials,
     lampLights,
     sampleFloorHeight,
+    isAtDoorway,
+    getOutsideExitSpawn,
     worldX,
     worldZ
   };

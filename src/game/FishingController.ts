@@ -26,6 +26,7 @@ import {
 } from '../types';
 import { CoveEnvironment } from '../world/CoveEnvironment';
 import { SkiffAndAngler } from '../world/SkiffAndAngler';
+import { VillaInteriorScene } from '../world/VillaInteriorScene';
 import { WaterVFX } from '../world/WaterVFX';
 import { WaveSimulation } from '../world/WaveSimulation';
 import { LiveFish, WildlifeAndFish } from '../world/WildlifeAndFish';
@@ -135,9 +136,12 @@ export class FishingController {
   private replayCursor = 0;
 
   public recentCatchColors: string[] = [];
+  public isIndoors = false;
+  private doorCooldown = 0;
 
   public onCatchCallback?: (result: CatchResult) => void;
   public onStateChanged?: () => void;
+  public onMapTransition?: (indoors: boolean, message: string) => void;
 
   constructor(
     private camera: THREE.PerspectiveCamera,
@@ -146,7 +150,8 @@ export class FishingController {
     private wildlife: WildlifeAndFish,
     private vfx: WaterVFX,
     private waveSim: WaveSimulation,
-    private sound: Soundscape
+    private sound: Soundscape,
+    private villaInterior: VillaInteriorScene
   ) {
     this.saveState = loadSaveState();
     this.sound.setMuted(this.saveState.muted);
@@ -199,6 +204,9 @@ export class FishingController {
    * and seamlessly climb back aboard the wooden skiff!
    */
   public toggleEmbarkDisembark(): string | null {
+    if (this.isIndoors) {
+      return this.exitVillaInterior();
+    }
     if (this.mode !== 'play') {
       this.setMode('play');
     }
@@ -405,6 +413,60 @@ export class FishingController {
     return null;
   }
 
+  private enterVillaInterior(): void {
+    this.cancelActiveCast();
+    this.isIndoors = true;
+    this.doorCooldown = 1.1;
+    this.isSitting = false;
+    this.skiff.sitBlend = 0;
+    this.isCharJumping = false;
+    this.charJumpVy = 0;
+    this.jumpOffset = 0;
+    this.fallTime = 0;
+    this.skiff.isJumping = false;
+    this.skiff.fallTime = 0;
+    this.skiff.isClimbing = false;
+    this.isMantling = false;
+    this.skiff.mantleProgress = 0;
+    this.charVelX = 0;
+    this.charVelZ = 0;
+
+    this.skiff.locomotionMode = 'onFoot';
+    this.skiff.waterDepth = 0;
+    this.skiff.playerWorldPos.set(0, 0, 2.95);
+    this.skiff.playerYaw = Math.PI; // Face inward into the cozy living room
+    this.env.setReticle(0, 0, false);
+    this.sound.playFootstep('wood', false);
+    this.onMapTransition?.(true, 'Chào mừng về nhà · Ottervplay Villa (Đi ra thảm cửa hoặc bấm E để ra ngoài)');
+    this.onStateChanged?.();
+  }
+
+  private exitVillaInterior(): string {
+    this.isIndoors = false;
+    this.doorCooldown = 1.1;
+    this.isSitting = false;
+    this.skiff.sitBlend = 0;
+    this.isCharJumping = false;
+    this.charJumpVy = 0;
+    this.jumpOffset = 0;
+    this.fallTime = 0;
+    this.skiff.isJumping = false;
+    this.skiff.fallTime = 0;
+    this.charVelX = 0;
+    this.charVelZ = 0;
+
+    const exit = this.env.getVillaExitSpawn();
+    this.skiff.locomotionMode = 'onFoot';
+    this.skiff.waterDepth = 0;
+    this.skiff.playerWorldPos.set(exit.x, exit.y, exit.z);
+    this.skiff.playerYaw = exit.yaw;
+    this.sound.playFootstep('wood', false);
+    const msg = 'Đã ra ngoài hiên nhà';
+    this.onMapTransition?.(false, msg);
+    this.onStateChanged?.();
+    return msg;
+  }
+
   public onKeyUp(code: string): void {
     this.keys.delete(code);
   }
@@ -428,6 +490,7 @@ export class FishingController {
     this.pointerDown = true;
 
     if (this.fishingState === 'idle') {
+      if (this.isIndoors) return;
       if (this.skiff.locomotionMode === 'swimming') return;
       if (this.computeWaterHoverPoint()) {
         const origin = this.skiff.getActiveFocusWorldPos();
@@ -755,6 +818,84 @@ export class FishingController {
     const pos = this.skiff.playerWorldPos;
     const prevY = pos.y;
     const boat = this.skiff.boatGroup;
+
+    if (this.doorCooldown > 0) {
+      this.doorCooldown = Math.max(0, this.doorCooldown - dt);
+    }
+
+    // Dedicated Villa Interior Map movement & exit door trigger!
+    if (this.isIndoors) {
+      const nextX = pos.x + this.charVelX * dt;
+      const nextZ = pos.z + this.charVelZ * dt;
+      const resolvedIn = this.villaInterior.resolveMovement(nextX, nextZ);
+
+      if (this.jumpCooldown > 0) this.jumpCooldown -= dt;
+      let nextY = pos.y;
+      if (this.isCharJumping) {
+        this.charJumpVy -= (this.charJumpVy > 0 ? 11.2 : 9.81) * dt;
+        nextY = pos.y + this.charJumpVy * dt;
+        if (nextY <= 0) {
+          nextY = 0;
+          this.isCharJumping = false;
+          this.charJumpVy = 0;
+          this.jumpOffset = 0;
+          this.fallTime = 0;
+          this.skiff.isJumping = false;
+          this.skiff.fallTime = 0;
+          this.skiff.jumpHeight = 0;
+          this.skiff.jumpLandRecoil = 1.0;
+          this.sound.playFootstep('wood', false);
+        } else {
+          this.skiff.isJumping = true;
+          this.skiff.jumpHeight = nextY;
+        }
+      } else {
+        nextY = 0;
+        this.skiff.isJumping = false;
+        this.skiff.fallTime = 0;
+      }
+
+      pos.set(resolvedIn.x, nextY, resolvedIn.z);
+      this.skiff.locomotionMode = 'onFoot';
+      this.skiff.waterDepth = 0;
+
+      if (!hasMoveInput && !this.isCharJumping && actualSpeed < 0.10) {
+        this.idleTimer += dt;
+      } else {
+        this.idleTimer = 0;
+      }
+      this.skiff.idleDuration = this.idleTimer;
+
+      const normWalk = actualSpeed / 2.65;
+      this.skiff.locoSpeed = actualSpeed > 0.08 ? THREE.MathUtils.clamp(normWalk, 0.15, isSprint ? 1.5 : 1.05) : 0;
+      if (this.skiff.locoSpeed > 0.12 && !this.isCharJumping) {
+        const prevCos = this.prevStepCos;
+        this.skiff.locoPhase += dt * (isSprint ? 13.0 : 9.6);
+        const curCos = Math.cos(this.skiff.locoPhase);
+        if ((prevCos >= 0 && curCos < 0) || (prevCos <= 0 && curCos > 0)) {
+          this.sound.playFootstep('wood', isSprint);
+        }
+        this.prevStepCos = curCos;
+      }
+
+      // Stepping onto the glowing exit mat returns smoothly to the outdoor lake map!
+      if (this.doorCooldown <= 0 && this.villaInterior.isAtExitDoor(pos.x, pos.z)) {
+        this.exitVillaInterior();
+      }
+      return;
+    }
+
+    // Outdoor doorway portal: walking through your villa's front door switches to the Interior Map!
+    if (
+      this.doorCooldown <= 0 &&
+      !this.skiff.isClimbing &&
+      !this.isMantling &&
+      !this.isCharJumping &&
+      this.env.isAtVillaDoorway(pos.x, pos.z, pos.y)
+    ) {
+      this.enterVillaInterior();
+      return;
+    }
 
     // Ledge-mantle / cliff top-out (`vượt mép đá`):
     // Realistic 3-phase climb top-out:

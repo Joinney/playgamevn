@@ -6,6 +6,7 @@ import { UIManager } from './ui/UIManager';
 import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
 import { SkiffAndAngler } from './world/SkiffAndAngler';
+import { VillaInteriorScene } from './world/VillaInteriorScene';
 import { WaterVFX } from './world/WaterVFX';
 import { WaveSimulation } from './world/WaveSimulation';
 import { WildlifeAndFish } from './world/WildlifeAndFish';
@@ -41,6 +42,7 @@ camera.position.set(-1.4, 22.8, 21.4);
 const waveSim = new WaveSimulation();
 const vfx = new WaterVFX(scene);
 const env = new CoveEnvironment(scene, vfx, waveSim);
+const villaInterior = new VillaInteriorScene(scene);
 const skiff = new SkiffAndAngler(scene);
 const wildlife = new WildlifeAndFish(scene, env);
 const postProcessor = new CovePostProcessor(renderer, scene, camera);
@@ -52,9 +54,24 @@ const controller = new FishingController(
   wildlife,
   vfx,
   waveSim,
-  sound
+  sound,
+  villaInterior
 );
 const ui = new UIManager(uiRoot, controller);
+
+const indoorBgColor = new THREE.Color(0x1b1824);
+controller.onMapTransition = (indoors: boolean, message: string) => {
+  env.group.visible = !indoors;
+  skiff.boatGroup.visible = !indoors;
+  wildlife.group.visible = !indoors;
+  vfx.group.visible = !indoors;
+  villaInterior.setActive(indoors);
+
+  // Snap camera focus cleanly to the new room / porch so camera doesn't pan across the whole lake!
+  const focus = skiff.getActiveFocusWorldPos();
+  camLookTarget.set(focus.x, focus.y, focus.z);
+  ui.showEnvironmentToast(message);
+};
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
@@ -317,16 +334,23 @@ function animate(): void {
 
   const bowLanternPos = skiff.getBowLanternWorldPos();
   const activeFocusPos = skiff.getActiveFocusWorldPos();
-  env.update(dt, elapsed, bowLanternPos, activeFocusPos);
-  wildlife.update(dt, elapsed, controller.tod, activeFocusPos);
-  vfx.update(dt, elapsed);
+  if (controller.isIndoors) {
+    villaInterior.update(elapsed);
+    (scene.background as THREE.Color).copy(indoorBgColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) fog.density = 0;
+  } else {
+    env.update(dt, elapsed, bowLanternPos, activeFocusPos);
+    wildlife.update(dt, elapsed, controller.tod, activeFocusPos);
+    vfx.update(dt, elapsed);
+  }
 
   const distWaterfall = Math.hypot(
     activeFocusPos.x - 27.3,
     activeFocusPos.z + 20.6
   );
-  const wfProx = THREE.MathUtils.clamp(1 - distWaterfall / 38, 0, 1);
-  sound.updateAmbience(dt, controller.tod, controller.weather, wfProx);
+  const wfProx = controller.isIndoors ? 0 : THREE.MathUtils.clamp(1 - distWaterfall / 38, 0, 1);
+  sound.updateAmbience(dt, controller.tod, controller.isIndoors ? 'clear' : controller.weather, wfProx);
 
   let focusX = activeFocusPos.x;
   let focusY = skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y;
@@ -350,7 +374,9 @@ function animate(): void {
   // - Gently frames closer when walking ashore or swimming so character footwork & strokes shine!
   // - Zooms in smoothly on Bite, Reeling & Catch Celebration for dramatic focus!
   let targetActionZoom = 1.0;
-  if (controller.fishingState === 'bite') {
+  if (controller.isIndoors) {
+    targetActionZoom = 0.72;
+  } else if (controller.fishingState === 'bite') {
     targetActionZoom = 0.88;
   } else if (controller.fishingState === 'reeling') {
     targetActionZoom = THREE.MathUtils.lerp(0.84, 0.74, controller.reelProgress);
@@ -401,14 +427,18 @@ function animate(): void {
   camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.8));
   camera.lookAt(camLookTarget.x, lookAtY, lookAtZ);
 
-  // 1. Step GPU 2D Shallow-Water Wave PDE Simulation
-  waveSim.step(renderer, dt);
+  // 1. Step GPU 2D Shallow-Water Wave PDE Simulation (paused while indoors!)
+  if (!controller.isIndoors) {
+    waveSim.step(renderer, dt);
+  }
 
   // 2. Update Shadow Map (throttled cleanly on low-end GPUs) + Half-Res Underwater Refraction Pass
   if (activeDprScale > 0.88 || frameCounter % 2 === 0) {
     renderer.shadowMap.needsUpdate = true;
   }
-  env.renderRefractionPass(renderer, scene, camera);
+  if (!controller.isIndoors) {
+    env.renderRefractionPass(renderer, scene, camera);
+  }
 
   // 3. Render Main Scene + Post-Processing (1/3-res Bloom + Fast Early-Out Diorama Lens)
   postProcessor.render();
