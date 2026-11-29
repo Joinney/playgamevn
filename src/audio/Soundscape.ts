@@ -1,4 +1,4 @@
-import { TimeOfDay, WeatherMode } from '../types';
+import { TimeOfDay, WalkSurfaceKind, WeatherMode } from '../types';
 
 export class Soundscape {
   private ctx: AudioContext | null = null;
@@ -256,5 +256,126 @@ export class Soundscape {
       osc.start(t0);
       osc.stop(t0 + 0.68);
     });
+  }
+
+  /**
+   * Realistic Surface-Aware Footstep Foley:
+   * - `'wood'`: Warm hollow resonant timber plank knock (Boathouse veranda, dock & SW fishing pier)
+   * - `'grass' | 'sand' | 'rock'`: Soft earthy/sandy scuff + subtle low heel thud
+   */
+  public playFootstep(surface: WalkSurfaceKind, isSprint = false): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const vol = isSprint ? 1.25 : 0.9;
+
+    if (surface === 'wood') {
+      // Hollow wooden plank knock + brief wood creak/scuff
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      const pitch = 135 + Math.random() * 28;
+      osc.frequency.setValueAtTime(pitch * 1.35, now);
+      osc.frequency.exponentialRampToValueAtTime(pitch * 0.68, now + 0.085);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.068 * vol, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.10);
+      return;
+    }
+
+    const buf = this.createNoiseBuffer(0.14);
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(surface === 'rock' ? 980 : surface === 'sand' ? 1350 : 760, now);
+    filter.Q.value = 1.1;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.042 * vol, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.12);
+  }
+
+  /** Crisp shallow-water wading splash & slosh */
+  public playWadeStep(depthRatio = 0.5): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const buf = this.createNoiseBuffer(0.24);
+    if (!buf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(520 + (1 - depthRatio) * 320, now);
+    filter.frequency.exponentialRampToValueAtTime(980, now + 0.16);
+    filter.Q.value = 1.3;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.058, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.21);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.23);
+  }
+
+  /** Rhythmic soothing breaststroke / crawl swimming water pull */
+  public playSwimStroke(fast = false): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const buf = this.createNoiseBuffer(0.38);
+    if (!buf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(290, now);
+    filter.frequency.exponentialRampToValueAtTime(fast ? 760 : 580, now + 0.16);
+    filter.frequency.exponentialRampToValueAtTime(320, now + 0.34);
+    filter.Q.value = 1.25;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(fast ? 0.072 : 0.052, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.37);
+  }
+
+  /** Rich bubbly splash when diving off the skiff or wooden dock into the lake! */
+  public playWaterPlunge(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const buf = this.createNoiseBuffer(0.48);
+    if (!buf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(220, now);
+    filter.frequency.exponentialRampToValueAtTime(920, now + 0.14);
+    filter.frequency.exponentialRampToValueAtTime(380, now + 0.42);
+    filter.Q.value = 1.05;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.115, now + 0.035);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.46);
   }
 }

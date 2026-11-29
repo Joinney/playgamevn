@@ -32,6 +32,8 @@ export interface DetailedAnglerRig {
   rightHip: THREE.Group;
   leftKnee: THREE.Group;
   rightKnee: THREE.Group;
+  leftAnkle: THREE.Group;
+  rightAnkle: THREE.Group;
 
   upperArmLen: number;
   forearmLen: number;
@@ -1269,11 +1271,11 @@ function createExactCargoShortsGeo(
   const waistRows = 10;
   for (let ir = 0; ir <= waistRows; ir++) {
     const t = ir / waistRows;
-    const y = THREE.MathUtils.lerp(0.125, 0.004, safePow(t, 0.92));
-    const seatCap = t > 0.72 ? Math.cos(((t - 0.72) / 0.28) * Math.PI * 0.46) : 1.0;
+    const y = THREE.MathUtils.lerp(0.125, -0.018, safePow(t, 0.92));
+    const seatCap = t > 0.74 ? Math.cos(((t - 0.74) / 0.26) * Math.PI * 0.46) : 1.0;
     const hw = THREE.MathUtils.lerp(0.124, 0.154, safePow(t, 0.65)) * seatCap;
     const hd = THREE.MathUtils.lerp(0.084, 0.106, safePow(t, 0.65)) * seatCap;
-    const cz = THREE.MathUtils.lerp(0.012, 0.026, t);
+    const cz = THREE.MathUtils.lerp(0.012, 0.032, t);
 
     for (let iu = 0; iu <= waistRadSegs; iu++) {
       const u = iu / waistRadSegs;
@@ -1343,7 +1345,7 @@ function createExactCargoShortsGeo(
         positions.push(px, py, cz);
         uvs.push(u, 0.40 + lt * 0.60);
 
-        const wHip = THREE.MathUtils.smoothstep(lt, 0.0, 0.36);
+        const wHip = THREE.MathUtils.smoothstep(lt, 0.0, 0.15);
         skinIndices.push(0, boneIdx, 0, 0);
         skinWeights.push(1.0 - wHip, wHip, 0, 0);
       }
@@ -1947,7 +1949,13 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
 
   const createLegChain = (
     side: -1 | 1
-  ): { hip: THREE.Group; knee: THREE.Group; hipBone: THREE.Bone; kneeBone: THREE.Bone } => {
+  ): {
+    hip: THREE.Group;
+    knee: THREE.Group;
+    ankle: THREE.Group;
+    hipBone: THREE.Bone;
+    kneeBone: THREE.Bone;
+  } => {
     const hip = new THREE.Group();
     hip.position.set(side * hipX, hipY, hipZ);
     pelvisGroup.add(hip);
@@ -2003,7 +2011,7 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     sneakerGroup.rotation.x = -1.14;
     knee.add(sneakerGroup);
 
-    return { hip, knee, hipBone, kneeBone };
+    return { hip, knee, ankle: sneakerGroup, hipBone, kneeBone };
   };
 
   const leftLeg = createLegChain(-1);
@@ -2049,6 +2057,8 @@ export function createDetailedAnglerRig(_ribbonMat: THREE.MeshStandardMaterial):
     rightHip: rightLeg.hip,
     leftKnee: leftLeg.knee,
     rightKnee: rightLeg.knee,
+    leftAnkle: leftLeg.ankle,
+    rightAnkle: rightLeg.ankle,
     upperArmLen,
     forearmLen
   };

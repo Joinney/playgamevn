@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { SKIFF_COLORWAYS } from '../data/catalog';
-import { FishingPhase, LureId, SkiffColorwayId, SpeciesDef } from '../types';
+import { FishingPhase, LocomotionMode, LureId, SkiffColorwayId, SpeciesDef } from '../types';
 import { DetailedFishRig, animateDetailedFishRig, createDetailedFishRig } from './FishArt3D';
 import { DetailedAnglerRig, createDetailedAnglerRig } from './AnglerArt3D';
 import { createWoodPlankTexture } from './ProceduralArt';
 
 export class SkiffAndAngler {
   public readonly boatGroup = new THREE.Group();
+  public readonly onFootGroup = new THREE.Group();
   public readonly worldGroup = new THREE.Group();
   public readonly bowLanternLight: THREE.PointLight;
 
@@ -79,6 +80,24 @@ export class SkiffAndAngler {
   public fishSurgeIntensity = 0;
   public catchImpactRecoil = 0; // Triggers body cushion + hoist on landing catch!
 
+  // On-foot walking, shallow wading & open-water swimming states
+  public locomotionMode: LocomotionMode = 'boating';
+  public readonly playerWorldPos = new THREE.Vector3(-1.4, 0, 0.8);
+  public playerYaw = 0;
+  public locoPhase = 0;
+  public locoSpeed = 0;
+  public waterDepth = 0;
+
+  private gaitBlend = 0;
+  private swimProneBlend = 0;
+  private groundShadowMesh!: THREE.Mesh;
+  private swimFoamCollarMesh!: THREE.Mesh;
+  private swimFoamUniforms = {
+    uTime: { value: 0 },
+    uSpeed: { value: 0 },
+    uOpacity: { value: 0 }
+  };
+
   private tuckBlend = 0;
   private rodTipOscillation = 0;
   private rodTipOscVel = 0;
@@ -88,6 +107,8 @@ export class SkiffAndAngler {
   constructor(scene: THREE.Scene) {
     scene.add(this.worldGroup);
     this.worldGroup.add(this.boatGroup);
+    this.worldGroup.add(this.onFootGroup);
+    this.onFootGroup.visible = false;
     this.boatGroup.position.set(-1.4, 0.04, 0.8);
     this.boatGroup.rotation.y = 0.68;
 
@@ -144,6 +165,133 @@ export class SkiffAndAngler {
     this.churnFoamMesh = churnFoam;
     this.gaugeGroup.visible = false;
     this.worldGroup.add(this.gaugeGroup);
+
+    this.buildOnFootEffects();
+  }
+
+  private buildOnFootEffects(): void {
+    // 1. Crisp soft contact shadow beneath feet on docks, stairs, beaches & grass
+    const sc = document.createElement('canvas');
+    sc.width = 64;
+    sc.height = 64;
+    const sctx = sc.getContext('2d')!;
+    const sg = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    sg.addColorStop(0, 'rgba(14, 22, 26, 0.42)');
+    sg.addColorStop(0.58, 'rgba(14, 22, 26, 0.18)');
+    sg.addColorStop(1, 'rgba(14, 22, 26, 0)');
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 64, 64);
+
+    const shadowGeo = new THREE.CircleGeometry(0.30, 24);
+    shadowGeo.rotateX(-Math.PI / 2);
+    this.groundShadowMesh = new THREE.Mesh(
+      shadowGeo,
+      new THREE.MeshBasicMaterial({
+        map: new THREE.CanvasTexture(sc),
+        transparent: true,
+        depthWrite: false
+      })
+    );
+    this.groundShadowMesh.position.y = 0.016;
+    this.groundShadowMesh.renderOrder = 6;
+    this.onFootGroup.add(this.groundShadowMesh);
+
+    // 2. Animated lacy waterline foam collar + V-wake froth when wading or swimming
+    const foamGeo = new THREE.PlaneGeometry(1.55, 1.85);
+    foamGeo.rotateX(-Math.PI / 2);
+    const foamMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: this.swimFoamUniforms,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform float uTime;
+        uniform float uSpeed;
+        uniform float uOpacity;
+        void main() {
+          // Local plane: +Z forward corresponds to vUv.y < 0.5 after rotateX(-PI/2), shift center slightly forward
+          vec2 p = vec2((vUv.x - 0.5) * 2.0, (vUv.y - 0.46) * 2.0);
+          p.y *= mix(1.0, 0.78, clamp(uSpeed, 0.0, 1.0));
+          float r = length(p);
+          float a = atan(p.y, p.x);
+          float lace = 0.045 * sin(a * 5.0 + uTime * 4.2) + 0.03 * cos(a * 9.0 - uTime * 5.6);
+          float innerCollar = exp(-pow((r - 0.34 - lace) * 9.5, 2.0));
+          float outerRipple = exp(-pow((r - 0.64 + lace * 0.8) * 7.0, 2.0)) * (0.45 + 0.35 * sin(uTime * 3.8 + a * 3.0));
+          // Subtle trailing wake froth behind swimmer (p.y > 0)
+          float wakeMask = smoothstep(-0.05, 0.65, p.y) * exp(-abs(p.x) * 3.4) * smoothstep(1.05, 0.25, r);
+          float froth = wakeMask * clamp(uSpeed, 0.0, 1.2) * (0.38 + 0.25 * sin(p.y * 14.0 - uTime * 7.5));
+          float alpha = (innerCollar * 0.78 + outerRipple * 0.45 + froth * 0.55) * uOpacity * smoothstep(1.0, 0.78, r);
+          gl_FragColor = vec4(0.95, 0.99, 1.0, clamp(alpha, 0.0, 0.82));
+        }
+      `
+    });
+    this.swimFoamCollarMesh = new THREE.Mesh(foamGeo, foamMat);
+    this.swimFoamCollarMesh.position.y = 0.028;
+    this.swimFoamCollarMesh.renderOrder = 8;
+    this.swimFoamCollarMesh.visible = false;
+    this.worldGroup.add(this.swimFoamCollarMesh);
+  }
+
+  public setLocomotionMode(
+    mode: LocomotionMode,
+    x?: number,
+    y?: number,
+    z?: number,
+    yaw?: number
+  ): void {
+    this.locomotionMode = mode;
+    if (x !== undefined && y !== undefined && z !== undefined) {
+      this.playerWorldPos.set(x, y, z);
+    }
+    if (yaw !== undefined) {
+      this.playerYaw = yaw;
+    }
+
+    const rig = this.anglerRig;
+    if (mode === 'boating') {
+      if (rig.root.parent !== this.boatGroup) {
+        this.boatGroup.add(rig.root);
+      }
+      this.onFootGroup.visible = false;
+      this.swimFoamCollarMesh.visible = false;
+      this.locoSpeed = 0;
+      this.gaitBlend = 0;
+      this.swimProneBlend = 0;
+
+      rig.root.rotation.set(0, 0, 0);
+      rig.root.position.set(0, 0.44, -0.03);
+      rig.pelvisGroup.rotation.set(0, 0, 0);
+      rig.lumbarSpine.rotation.set(0, 0, 0);
+      rig.chestGroup.rotation.set(0, 0, 0);
+      rig.leftHip.rotation.set(-0.10, -0.11, 0);
+      rig.rightHip.rotation.set(-0.10, 0.11, 0);
+      rig.leftKnee.rotation.set(1.24, 0, 0);
+      rig.rightKnee.rotation.set(1.24, 0, 0);
+      rig.leftAnkle.rotation.set(-1.14, 0, 0);
+      rig.rightAnkle.rotation.set(-1.14, 0, 0);
+    } else {
+      if (rig.root.parent !== this.onFootGroup) {
+        this.onFootGroup.add(rig.root);
+        rig.pelvisGroup.rotation.set(0, 0, 0);
+        rig.lumbarSpine.rotation.set(0, 0, 0);
+        rig.chestGroup.rotation.set(0, 0, 0);
+      }
+      this.onFootGroup.visible = true;
+      this.onFootGroup.position.copy(this.playerWorldPos);
+      this.onFootGroup.rotation.set(0, this.playerYaw, 0);
+      this.oarActivity = 0;
+    }
+  }
+
+  public getActiveFocusWorldPos(): THREE.Vector3 {
+    return this.locomotionMode === 'boating' ? this.boatGroup.position : this.playerWorldPos;
   }
 
   public addHullImpulse(heaveVelDelta: number, pitchVelDelta: number, rollVelDelta: number): void {
@@ -813,10 +961,11 @@ export class SkiffAndAngler {
     this.rodTipOscillation += this.rodTipOscVel * dt;
 
     // 2. Oar Kinematics & Gunwale Tuck
-    const shouldTuck = fishingState !== 'idle';
+    const isOffBoat = this.locomotionMode !== 'boating';
+    const shouldTuck = fishingState !== 'idle' || isOffBoat;
     const targetTuck = shouldTuck ? 1.0 : 0.0;
     this.tuckBlend += (targetTuck - this.tuckBlend) * Math.min(1, dt * 8.5);
-    this.restingRodMesh.visible = fishingState === 'idle';
+    this.restingRodMesh.visible = fishingState === 'idle' && !isOffBoat;
 
     // Asymmetric Biomechanical Oar Stroke:
     // strokeSin > 0 = forward reach (blades high out of water), strokeSin < 0 = aft pull finish
@@ -865,6 +1014,22 @@ export class SkiffAndAngler {
     rig.rightBrow.rotation.z = fishingState === 'reeling' ? 0.12 : 0;
     rig.smileOpenMesh.visible = isCelebrating;
     rig.mouthGroup.scale.set(isCelebrating ? 1.18 : 1.0, isCelebrating ? 1.25 : 1.0, 1.0);
+
+    if (this.locomotionMode !== 'boating') {
+      this.updateOnFootAndSwimVisuals(
+        dt,
+        elapsed,
+        fishingState,
+        bobberWorldPos,
+        reelProgress,
+        rodBend,
+        leapWorldPos,
+        leapProgress
+      );
+      return;
+    }
+
+    this.swimFoamCollarMesh.visible = false;
 
     const setMultiSpinePose = (
       desiredTotalYaw: number,
@@ -919,11 +1084,15 @@ export class SkiffAndAngler {
     };
 
     const applySeatedLegKinematics = (swingActivity: number, braceOrDrive: number) => {
+      rig.pelvisGroup.rotation.x = 0;
+      rig.pelvisGroup.rotation.z = 0;
       // Straddle splay peaks near +-90 deg so one leg sits forward of the bench and one sits aft!
       const straddle = Math.pow(Math.sin(rig.pelvisGroup.rotation.y), 2.0);
       const splayAngle = 0.11 + straddle * 0.37;
       rig.leftHip.rotation.y = -splayAngle;
       rig.rightHip.rotation.y = splayAngle;
+      rig.leftHip.rotation.z = 0;
+      rig.rightHip.rotation.z = 0;
 
       // Lively alternating knee lift & foot step as the angler swings his legs around on the bench!
       const stepWave = Math.sin(rig.pelvisGroup.rotation.y * 3.5);
@@ -934,6 +1103,8 @@ export class SkiffAndAngler {
       rig.rightHip.rotation.x = -0.10 - liftR + braceOrDrive * 0.4;
       rig.leftKnee.rotation.x = 1.24 + liftL * 1.15 - braceOrDrive;
       rig.rightKnee.rotation.x = 1.24 + liftR * 1.15 - braceOrDrive;
+      rig.leftAnkle.rotation.set(-(rig.leftHip.rotation.x + rig.leftKnee.rotation.x), 0, 0);
+      rig.rightAnkle.rotation.set(-(rig.rightHip.rotation.x + rig.rightKnee.rotation.x), 0, 0);
     };
 
     // 3. Mighty Overhead Catch Yank & Mid-Air Wriggling Fish (`leaping`)!
@@ -1300,5 +1471,562 @@ export class SkiffAndAngler {
       lineAttr.setXYZ(i, lx, ly, lz);
     }
     lineAttr.needsUpdate = true;
+  }
+
+  /**
+   * Full Biomechanical On-Foot Walking, Jogging, Shallow-Water Wading,
+   * Deep-Water Buoyant Treading + Streamlined Breaststroke Swimming,
+   * and Upright Shore / Dock Fishing!
+   */
+  private updateOnFootAndSwimVisuals(
+    dt: number,
+    elapsed: number,
+    fishingState: FishingPhase,
+    bobberWorldPos: THREE.Vector3,
+    reelProgress: number,
+    rodBend: number,
+    leapWorldPos?: THREE.Vector3,
+    leapProgress = 0
+  ): void {
+    const rig = this.anglerRig;
+    this.onFootGroup.visible = true;
+
+    this.swimFoamUniforms.uTime.value = elapsed;
+
+    // =========================================================================
+    // A. DEEP-WATER BUOYANT TREADING + STREAMLINED HEAD-UP BREASTSTROKE SWIMMING
+    // =========================================================================
+    if (this.locomotionMode === 'swimming') {
+      this.rodGroup.visible = false;
+      this.fishingLineMesh.visible = false;
+      this.bobberGroup.visible = false;
+      this.gaugeGroup.visible = false;
+      this.catchFishWorld.visible = false;
+      this.groundShadowMesh.visible = false;
+
+      const waveBob =
+        Math.sin(elapsed * 2.15 + this.playerWorldPos.x * 0.65) * 0.022 +
+        Math.cos(elapsed * 1.65 + this.playerWorldPos.z * 0.55) * 0.015;
+      this.onFootGroup.position.set(this.playerWorldPos.x, waveBob, this.playerWorldPos.z);
+      this.onFootGroup.rotation.set(0, this.playerYaw, 0);
+
+      // Smooth transition between upright treading water (0) and streamlined prone breaststroke (1)
+      const targetProne = THREE.MathUtils.clamp(this.locoSpeed * 1.25, 0, 1);
+      this.swimProneBlend += (targetProne - this.swimProneBlend) * Math.min(1, dt * 6.5);
+      const prone = this.swimProneBlend;
+      const sprintBoost = THREE.MathUtils.clamp((this.locoSpeed - 1.0) / 0.55, 0, 1);
+
+      // Lacy waterline foam collar + trailing froth wake
+      this.swimFoamCollarMesh.visible = true;
+      this.swimFoamCollarMesh.position.set(this.playerWorldPos.x, 0.030, this.playerWorldPos.z);
+      this.swimFoamCollarMesh.rotation.y = this.playerYaw;
+      const collarScale = 0.86 + prone * 0.22 + Math.sin(elapsed * 3.4) * 0.03;
+      this.swimFoamCollarMesh.scale.set(collarScale, 1, collarScale * (1.0 + prone * 0.25));
+      this.swimFoamUniforms.uSpeed.value = prone * (0.75 + sprintBoost * 0.45);
+      this.swimFoamUniforms.uOpacity.value = 0.72 + prone * 0.22;
+
+      // Normalized stroke cycle 0..1
+      const cyc = (((this.locoPhase / (Math.PI * 2)) % 1) + 1) % 1;
+      // Power sweep peaks around cyc = 0.45, lifting chest & chin cleanly above the wave crest!
+      const strokeSurge = Math.sin(cyc * Math.PI * 2 - 0.55);
+
+      const treadRootY = -0.395 + Math.sin(elapsed * 2.25) * 0.024;
+      const proneRootY = -0.155 + strokeSurge * (0.034 + sprintBoost * 0.014);
+      rig.root.position.set(0, THREE.MathUtils.lerp(treadRootY, proneRootY, prone), 0);
+
+      // Torso tilts from slight upright tread (+0.20 rad) to streamlined horizontal-angled prone (+1.15 rad ~ 66 deg)
+      const treadPitch = 0.20 + Math.sin(elapsed * 1.8) * 0.03;
+      const pronePitch = 1.15 - strokeSurge * 0.11;
+      const rootPitch = THREE.MathUtils.lerp(treadPitch, pronePitch, prone);
+      const swimRoll = Math.sin(this.locoPhase * 0.5) * 0.045 * prone;
+      rig.root.rotation.set(rootPitch, 0, swimRoll);
+
+      rig.pelvisGroup.rotation.set(0, Math.sin(this.locoPhase) * 0.04 * prone, 0);
+      rig.lumbarSpine.rotation.set(-0.08 * prone, 0, 0);
+      rig.chestGroup.rotation.set(-0.10 * prone + Math.sin(elapsed * 2.4) * 0.016, 0, 0);
+
+      // Keep neck & head arched naturally upward so face, eyes & twin buns stay DRY above water!
+      const totalBodyPitch =
+        rig.root.rotation.x + rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
+      const lookYaw = (1 - prone) * Math.sin(elapsed * 0.85) * 0.16;
+      rig.neckGroup.rotation.set(-totalBodyPitch * 0.46, lookYaw * 0.45, 0);
+      rig.headGroup.rotation.set(-totalBodyPitch * 0.50, lookYaw * 0.55, 0);
+
+      // Arms: blend upright figure-8 water sculling with wide breaststroke reach -> catch -> sweep -> recovery!
+      const scullT = elapsed * 3.2;
+      ([-1, 1] as const).forEach((side) => {
+        const scullTarget = new THREE.Vector3(
+          side * (0.23 + Math.sin(scullT + (side > 0 ? 0.6 : 0)) * 0.075),
+          0.11 + Math.cos(scullT * 2.0) * 0.025,
+          0.24 + Math.cos(scullT) * 0.055
+        );
+
+        // Breaststroke keyframe path in chestGroup local space (+Y = forward along water, +Z = down into water)
+        let bx = side * 0.085;
+        let by = 0.38;
+        let bz = 0.16;
+        if (cyc < 0.30) {
+          // 1. Streamlined forward glide & reach
+          const u = cyc / 0.30;
+          const e = Math.sin(u * Math.PI * 0.5);
+          bx = side * THREE.MathUtils.lerp(0.09, 0.075, e);
+          by = THREE.MathUtils.lerp(0.18, 0.41, e);
+          bz = THREE.MathUtils.lerp(0.24, 0.15, e);
+        } else if (cyc < 0.68) {
+          // 2. Wide outward catch & powerful backward sweep
+          const u = (cyc - 0.30) / 0.38;
+          const wide = Math.sin(u * Math.PI);
+          bx = side * (0.075 + wide * 0.30 + u * 0.12);
+          by = THREE.MathUtils.lerp(0.41, 0.06, u);
+          bz = 0.15 + wide * 0.10 + u * 0.06;
+        } else {
+          // 3. Smooth under-chest recovery
+          const u = (cyc - 0.68) / 0.32;
+          const e = u * u * (3 - 2 * u);
+          bx = side * THREE.MathUtils.lerp(0.195, 0.09, e);
+          by = THREE.MathUtils.lerp(0.06, 0.18, e);
+          bz = THREE.MathUtils.lerp(0.21, 0.24, e);
+        }
+        const strokeTarget = new THREE.Vector3(bx, by, bz);
+        const handTarget = scullTarget.lerp(strokeTarget, prone);
+
+        const shoulder = side < 0 ? rig.leftShoulder : rig.rightShoulder;
+        const forearm = side < 0 ? rig.leftForearm : rig.rightForearm;
+        const wrist = side < 0 ? rig.leftWrist : rig.rightWrist;
+        this.solveArmIK(shoulder, forearm, handTarget, side);
+        wrist.rotation.set(-0.18, 0, side * 0.45);
+      });
+
+      // Legs: blend upright alternating bicycle/flutter tread with synchronized whip/frog kick + flutter!
+      // Frog-kick chambering occurs during arm recovery (cyc 0.54..0.82), snapping straight during glide!
+      let frogChamber = 0;
+      if (cyc > 0.52 && cyc < 0.84) {
+        frogChamber = Math.sin(((cyc - 0.52) / 0.32) * Math.PI);
+      }
+      ([-1, 1] as const).forEach((side) => {
+        const treadWave = Math.sin(elapsed * 4.1 + (side < 0 ? 0 : Math.PI));
+        const treadHipX = Math.PI / 2 - 0.24 - treadWave * 0.24;
+        const treadKneeX = 0.52 + Math.max(0, -treadWave) * 0.34;
+        const treadAnkleX = -0.42 + treadWave * 0.22;
+
+        const flutter = Math.sin(this.locoPhase * 2.0 + (side < 0 ? 0 : Math.PI)) * 0.14 * sprintBoost;
+        const swimHipX = Math.PI / 2 - frogChamber * 0.42 + (1 - frogChamber) * 0.06 + flutter;
+        const swimKneeX = 0.10 + frogChamber * 0.88 + Math.max(0, -flutter) * 0.25;
+        const swimSplayZ = side * frogChamber * 0.26;
+        const swimAnkleX = THREE.MathUtils.lerp(-0.22, -0.98, frogChamber);
+
+        const hip = side < 0 ? rig.leftHip : rig.rightHip;
+        const knee = side < 0 ? rig.leftKnee : rig.rightKnee;
+        const ankle = side < 0 ? rig.leftAnkle : rig.rightAnkle;
+
+        hip.rotation.set(
+          THREE.MathUtils.lerp(treadHipX, swimHipX, prone),
+          side * (0.08 + frogChamber * 0.14 * prone),
+          swimSplayZ * prone
+        );
+        knee.rotation.set(THREE.MathUtils.lerp(treadKneeX, swimKneeX, prone), 0, 0);
+        ankle.rotation.set(THREE.MathUtils.lerp(treadAnkleX, swimAnkleX, prone), 0, 0);
+      });
+      return;
+    }
+
+    // =========================================================================
+    // B. ON-FOOT (DOCKS, STAIRS, BEACHES, HILLS) & SHALLOW-WATER WADING
+    // =========================================================================
+    this.onFootGroup.position.copy(this.playerWorldPos);
+    this.groundShadowMesh.visible = this.waterDepth <= 0.09;
+
+    if (this.locomotionMode === 'wading' && this.waterDepth > 0.05) {
+      this.swimFoamCollarMesh.visible = true;
+      this.swimFoamCollarMesh.position.set(this.playerWorldPos.x, 0.025, this.playerWorldPos.z);
+      this.swimFoamCollarMesh.rotation.y = this.playerYaw;
+      const wScale = 0.62 + Math.min(0.45, this.waterDepth * 0.65);
+      this.swimFoamCollarMesh.scale.set(wScale, 1, wScale);
+      this.swimFoamUniforms.uSpeed.value = THREE.MathUtils.clamp(this.locoSpeed * 0.65, 0, 1);
+      this.swimFoamUniforms.uOpacity.value = THREE.MathUtils.clamp(this.waterDepth * 1.6, 0.25, 0.68);
+    } else {
+      this.swimFoamCollarMesh.visible = false;
+    }
+
+    // --- B1. Upright Athletic Shore / Dock Fishing (`casting`, `waiting`, `bite`, `reeling`, `leaping`, `caught`) ---
+    if (fishingState !== 'idle') {
+      this.gaitBlend = 0;
+      if (
+        fishingState === 'casting' ||
+        fishingState === 'waiting' ||
+        fishingState === 'bite' ||
+        fishingState === 'reeling'
+      ) {
+        const dx = bobberWorldPos.x - this.playerWorldPos.x;
+        const dz = bobberWorldPos.z - this.playerWorldPos.z;
+        if (dx * dx + dz * dz > 0.04) {
+          const desiredWorldYaw = Math.atan2(dx, dz);
+          this.playerYaw +=
+            this.shortestAngleDiff(this.playerYaw, desiredWorldYaw) * Math.min(1, dt * 10.5);
+        }
+      }
+      this.onFootGroup.rotation.set(0, this.playerYaw, 0);
+
+      // Planted shoulder-width standing fishing stance with responsive knee cushion
+      const pumpWave = fishingState === 'reeling' ? Math.sin(this.reelPumpPhase) * 0.5 + 0.5 : 0;
+      const stanceFlex =
+        fishingState === 'reeling'
+          ? 0.14 + pumpWave * 0.10
+          : fishingState === 'caught'
+            ? 0.08 + this.catchImpactRecoil * 0.18
+            : fishingState === 'leaping'
+              ? 0.16
+              : 0.06;
+
+      rig.root.rotation.set(0, 0, 0);
+      rig.root.position.set(0, 0.518 - stanceFlex * 0.075, 0);
+      rig.pelvisGroup.rotation.set(0, -0.08, 0);
+
+      rig.leftHip.rotation.set(Math.PI / 2 - stanceFlex * 0.52 - 0.05, -0.08, -0.03);
+      rig.rightHip.rotation.set(Math.PI / 2 - stanceFlex * 0.42 + 0.06, 0.09, 0.03);
+      rig.leftKnee.rotation.set(stanceFlex * 1.06, 0, 0);
+      rig.rightKnee.rotation.set(stanceFlex * 0.86, 0, 0);
+      rig.leftAnkle.rotation.set(-(rig.leftHip.rotation.x + rig.leftKnee.rotation.x), 0, 0);
+      rig.rightAnkle.rotation.set(-(rig.rightHip.rotation.x + rig.rightKnee.rotation.x), 0, 0);
+
+      const breath = Math.sin(elapsed * 2.15) * 0.014;
+      const spineRate = Math.min(1, dt * 12.0);
+
+      if (fishingState === 'leaping' && leapWorldPos) {
+        this.fishingLineMesh.visible = leapProgress < 0.45;
+        this.bobberGroup.visible = false;
+        this.gaugeGroup.visible = false;
+
+        if (leapProgress < 0.45) {
+          this.rodGroup.visible = true;
+          const yankT = leapProgress / 0.45;
+          const yankLean = -0.38 * Math.sin(yankT * Math.PI * 0.85);
+          rig.lumbarSpine.rotation.set(yankLean * 0.55, 0.04, 0);
+          rig.chestGroup.rotation.set(yankLean * 0.45 + breath, 0.04, 0);
+          rig.neckGroup.rotation.set(-0.08, 0, 0);
+          rig.headGroup.rotation.set(-0.12, 0, 0);
+
+          this.solveArmIK(rig.leftShoulder, rig.leftForearm, new THREE.Vector3(-0.08, 0.36, 0.18), -1);
+          this.solveArmIK(rig.rightShoulder, rig.rightForearm, new THREE.Vector3(0.08, 0.42, 0.24), 1);
+          rig.leftWrist.rotation.set(0, 0, -1.0);
+          rig.rightWrist.rotation.set(0, 0, 1.0);
+
+          this.updateRodMeshSegments(0.55 * (1 - yankT), 0.72 * Math.sin(yankT * Math.PI * 0.8), 0);
+          if (this.fishingLineMesh.visible) {
+            this.updateFishingLinePoints(leapWorldPos, 0.02, 0);
+          }
+        } else {
+          this.rodGroup.visible = false;
+          rig.lumbarSpine.rotation.set(0.06, 0.04, 0);
+          rig.chestGroup.rotation.set(0.06 + breath, 0.04, 0);
+          rig.neckGroup.rotation.set(-0.04, 0, 0);
+          rig.headGroup.rotation.set(-0.06, 0, 0);
+
+          this.solveArmIK(rig.leftShoulder, rig.leftForearm, new THREE.Vector3(-0.19, 0.31, 0.42), -1);
+          this.solveArmIK(rig.rightShoulder, rig.rightForearm, new THREE.Vector3(0.19, 0.31, 0.42), 1);
+          rig.leftWrist.rotation.set(-0.2, 0, -1.2);
+          rig.rightWrist.rotation.set(-0.2, 0, 1.2);
+        }
+
+        this.catchFishWorld.visible = true;
+        this.catchFishWorld.position.copy(leapWorldPos);
+        if (this.activeCatchRig) {
+          animateDetailedFishRig(this.activeCatchRig, elapsed * 26.0, 0.55);
+        }
+        this.catchFishWorld.rotation.set(
+          Math.sin(leapProgress * Math.PI) * 0.45,
+          this.playerYaw + (1 - leapProgress) * 1.8,
+          (1 - leapProgress) * 1.1
+        );
+        return;
+      }
+
+      if (fishingState === 'caught') {
+        this.rodGroup.visible = false;
+        this.fishingLineMesh.visible = false;
+        this.bobberGroup.visible = false;
+        this.gaugeGroup.visible = false;
+
+        this.catchImpactRecoil *= Math.exp(-dt * 5.5);
+        const targetPitch = this.catchImpactRecoil * 0.28 - 0.12 * (1 - this.catchImpactRecoil);
+        rig.lumbarSpine.rotation.x += (targetPitch * 0.55 - rig.lumbarSpine.rotation.x) * spineRate;
+        rig.chestGroup.rotation.x += (targetPitch * 0.45 + breath - rig.chestGroup.rotation.x) * spineRate;
+        rig.lumbarSpine.rotation.y = 0.04;
+        rig.chestGroup.rotation.y = 0.04;
+        rig.neckGroup.rotation.set(-0.04, 0, 0);
+        rig.headGroup.rotation.set(-0.06, Math.sin(elapsed * 2.4) * 0.06, 0);
+
+        const hoistLift = (1 - this.catchImpactRecoil) * 0.12 - this.catchImpactRecoil * 0.09;
+        const bob = Math.sin(elapsed * 5.0) * 0.022;
+        const handY = 0.17 + hoistLift + bob;
+
+        this.solveArmIK(rig.leftShoulder, rig.leftForearm, new THREE.Vector3(-0.21, handY - 0.02, 0.39), -1);
+        this.solveArmIK(rig.rightShoulder, rig.rightForearm, new THREE.Vector3(0.21, handY - 0.02, 0.39), 1);
+        rig.leftWrist.rotation.set(-0.25, 0, -1.25);
+        rig.rightWrist.rotation.set(-0.25, 0, 1.25);
+
+        const holdPos = this.anglerPivot.localToWorld(new THREE.Vector3(0, handY + 0.05, 0.46));
+        this.catchFishWorld.visible = true;
+        this.catchFishWorld.position.copy(holdPos);
+        if (this.activeCatchRig) {
+          animateDetailedFishRig(this.activeCatchRig, elapsed * 14.0, 0.28);
+        }
+        this.catchFishWorld.rotation.set(
+          0,
+          this.playerYaw + Math.sin(elapsed * 3.2) * 0.12,
+          Math.sin(elapsed * 5.0) * 0.06
+        );
+        return;
+      }
+
+      this.catchFishWorld.visible = false;
+
+      let castTwist = 0;
+      let castSweepPitch = 0;
+      let castBodyPitch = 0;
+      if (fishingState === 'casting') {
+        if (this.castWhipProgress < 0.3) {
+          const w = this.castWhipProgress / 0.3;
+          const ease = Math.sin(w * Math.PI * 0.5);
+          castSweepPitch = -ease * 0.85;
+          castBodyPitch = -ease * 0.24;
+          castTwist = -ease * 0.22;
+        } else {
+          const f = (this.castWhipProgress - 0.3) / 0.7;
+          castSweepPitch = -0.85 * Math.pow(1 - f, 2.2) + Math.sin(f * Math.PI) * 0.36;
+          castBodyPitch = -0.24 * (1 - f) + Math.sin(f * Math.PI) * 0.22;
+          castTwist = -0.22 * (1 - f) + Math.sin(f * Math.PI * 0.5) * 0.10;
+        }
+      }
+
+      let targetBodyPitch = 0.04;
+      if (fishingState === 'casting') {
+        targetBodyPitch = castBodyPitch;
+      } else if (fishingState === 'bite') {
+        targetBodyPitch = 0.14;
+      } else if (fishingState === 'reeling') {
+        targetBodyPitch =
+          -(0.14 + pumpWave * 0.22) * Math.max(0.5, rodBend) + this.fishSurgeIntensity * 0.16;
+      }
+
+      rig.lumbarSpine.rotation.x += (targetBodyPitch * 0.55 - rig.lumbarSpine.rotation.x) * spineRate;
+      rig.chestGroup.rotation.x +=
+        (targetBodyPitch * 0.45 + breath - rig.chestGroup.rotation.x) * spineRate;
+      rig.lumbarSpine.rotation.y = 0.04 + castTwist * 0.5;
+      rig.chestGroup.rotation.y = 0.04 + castTwist * 0.5;
+
+      const activeSpinPitch = rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
+      rig.neckGroup.rotation.set(-activeSpinPitch * 0.22 + 0.02, 0, 0);
+      rig.headGroup.rotation.set(-activeSpinPitch * 0.25 + 0.03, 0, 0);
+
+      const pumpLiftY =
+        fishingState === 'reeling' ? pumpWave * 0.13 - this.fishSurgeIntensity * 0.07 : 0;
+      const pumpPullZ =
+        fishingState === 'reeling' ? -pumpWave * 0.07 + this.fishSurgeIntensity * 0.06 : 0;
+
+      const leftForeGrip = new THREE.Vector3(
+        -0.02,
+        0.20 + pumpLiftY - castSweepPitch * 0.13,
+        0.37 + pumpPullZ
+      );
+      let rightHandTarget: THREE.Vector3;
+      if (fishingState === 'reeling') {
+        const crankR = 0.062;
+        rightHandTarget = new THREE.Vector3(
+          0.09,
+          0.15 + pumpLiftY * 0.8 + Math.sin(this.reelCrankAngle) * crankR,
+          0.30 + pumpPullZ + Math.cos(this.reelCrankAngle) * crankR
+        );
+      } else {
+        rightHandTarget = new THREE.Vector3(0.04, 0.14 - castSweepPitch * 0.08, 0.27);
+      }
+
+      this.solveArmIK(rig.leftShoulder, rig.leftForearm, leftForeGrip, -1);
+      this.solveArmIK(rig.rightShoulder, rig.rightForearm, rightHandTarget, 1);
+      rig.leftWrist.rotation.set(0, 0, -1.05);
+      rig.rightWrist.rotation.set(0, 0, 1.05);
+
+      this.rodGroup.visible = true;
+      const quiver =
+        fishingState === 'reeling'
+          ? (Math.sin(elapsed * 42.0) * 0.028 + Math.cos(elapsed * 27.0) * 0.02) * rodBend
+          : 0;
+      const effectiveBend = rodBend + this.fishSurgeIntensity * 0.24 + this.rodTipOscillation;
+      const rodLiftPitch = -castSweepPitch + pumpLiftY * 2.1;
+      this.updateRodMeshSegments(effectiveBend, rodLiftPitch, quiver);
+
+      this.bobberGroup.visible = true;
+      this.bobberGroup.position.copy(bobberWorldPos);
+      if (this.spinnerMesh.visible) {
+        this.spinnerMesh.rotation.y = elapsed * 5.0;
+      }
+
+      const isTaut = fishingState === 'bite' || fishingState === 'reeling';
+      const sag = isTaut ? 0.012 : fishingState === 'casting' ? 0.2 : 0.44;
+      const castWhipWave = fishingState === 'casting' ? (1 - this.castWhipProgress) * 0.42 : 0;
+      this.fishingLineMesh.visible = true;
+      this.updateFishingLinePoints(bobberWorldPos, sag, castWhipWave);
+
+      if (fishingState === 'bite' || fishingState === 'reeling') {
+        this.gaugeGroup.visible = true;
+        this.gaugeGroup.position.set(bobberWorldPos.x, 0.02, bobberWorldPos.z);
+        this.biteChevrons.rotation.y = elapsed * 0.45;
+
+        if (fishingState === 'bite') {
+          this.churnFoamMesh.visible = false;
+          this.biteOuterRing.visible = true;
+          this.biteChevrons.visible = true;
+          const pulse = 0.96 + Math.sin(elapsed * 8.0) * 0.06;
+          this.biteOuterRing.scale.setScalar(pulse);
+          (this.biteOuterRing.material as THREE.MeshBasicMaterial).opacity = 0.88;
+          this.progressArcMesh.visible = false;
+        } else {
+          this.churnFoamMesh.visible = true;
+          this.churnUniforms.uIntensity.value = 0.85;
+          this.biteOuterRing.visible = false;
+          this.biteChevrons.visible = true;
+          this.progressArcMesh.visible = true;
+
+          const clamped = Math.max(0.02, Math.min(1.0, reelProgress));
+          const colCool = new THREE.Color(0xd8fbff);
+          const colGold = new THREE.Color(0xffd76e);
+          this.progressArcMat.color.copy(colCool).lerp(colGold, Math.min(1, clamped * 1.25));
+
+          const targetAngle = (Math.round(clamped * 80) / 80) * Math.PI * 2;
+          if (Math.abs(targetAngle - this.lastArcAngle) > 0.008) {
+            this.lastArcAngle = targetAngle;
+            this.progressArcMesh.geometry.dispose();
+            this.progressArcMesh.geometry = new THREE.RingGeometry(
+              1.02,
+              1.15,
+              64,
+              1,
+              Math.PI / 2,
+              targetAngle
+            );
+          }
+        }
+      } else {
+        this.gaugeGroup.visible = false;
+      }
+      return;
+    }
+
+    // --- B2. Biomechanical Standing Idle, Brisk Walk, Athletic Jog (`Shift`) & High-Knee Wading ---
+    this.rodGroup.visible = false;
+    this.fishingLineMesh.visible = false;
+    this.bobberGroup.visible = false;
+    this.gaugeGroup.visible = false;
+    this.catchFishWorld.visible = false;
+
+    this.onFootGroup.rotation.set(0, this.playerYaw, 0);
+
+    this.gaitBlend += (this.locoSpeed - this.gaitBlend) * Math.min(1, dt * 11.5);
+    const moveAmt = THREE.MathUtils.clamp(this.gaitBlend, 0, 1.0);
+    const jogAmt = THREE.MathUtils.clamp((this.gaitBlend - 1.0) / 0.55, 0, 1.0);
+    const idleAmt = 1.0 - moveAmt;
+    const wadeRatio =
+      this.locomotionMode === 'wading'
+        ? THREE.MathUtils.clamp(this.waterDepth / 0.52, 0.15, 1.0)
+        : 0;
+
+    const ph = this.locoPhase;
+    const sinP = Math.sin(ph);
+    const cosP = Math.cos(ph);
+
+    // Double-frequency CoM hip bounce (peaks at mid-stance, cushions at heel-strike)
+    const walkBounce = -Math.cos(ph * 2.0) * (0.017 + jogAmt * 0.025) * moveAmt;
+    const stanceSink = (0.010 + jogAmt * 0.018 + wadeRatio * 0.014) * moveAmt;
+    const idleShiftX = Math.sin(elapsed * 1.15) * 0.010 * idleAmt;
+    const breath = Math.sin(elapsed * 2.15) * 0.014;
+
+    rig.root.rotation.set(0, 0, 0);
+    rig.root.position.set(idleShiftX, 0.518 - stanceSink + walkBounce, 0);
+
+    // Pelvic counter-yaw & subtle Trendelenburg lateral sway
+    const pelvisYaw = -sinP * (0.095 + jogAmt * 0.045) * moveAmt;
+    const pelvisRoll = cosP * (0.034 + wadeRatio * 0.024) * moveAmt + idleShiftX * 0.75;
+    rig.pelvisGroup.rotation.set(0, pelvisYaw, pelvisRoll);
+
+    // Forward athletic lean + thoracic counter-twist opposing pelvis
+    const forwardLean = (0.055 + jogAmt * 0.135 + wadeRatio * 0.075) * moveAmt;
+    const spineCounterYaw = sinP * (0.13 + jogAmt * 0.07) * moveAmt;
+    rig.lumbarSpine.rotation.set(forwardLean * 0.55, spineCounterYaw * 0.45, -pelvisRoll * 0.45);
+    rig.chestGroup.rotation.set(
+      forwardLean * 0.45 + breath,
+      spineCounterYaw * 0.55,
+      -pelvisRoll * 0.35
+    );
+
+    const idleLookYaw = Math.sin(elapsed * 0.68) * 0.13 * idleAmt;
+    rig.neckGroup.rotation.set(
+      -forwardLean * 0.38,
+      -spineCounterYaw * 0.35 + idleLookYaw * 0.45,
+      0
+    );
+    rig.headGroup.rotation.set(
+      -forwardLean * 0.42,
+      -spineCounterYaw * 0.45 + idleLookYaw * 0.55,
+      Math.sin(elapsed * 0.92) * 0.02 * idleAmt
+    );
+
+    // Opposite Arm-to-Leg Pendulum Swing (with runner elbow bend in jog & balance lift in shallow wading!)
+    ([-1, 1] as const).forEach((side) => {
+      // Left leg is +sinP, so Left arm swings with -sinP and Right arm swings with +sinP!
+      const sArm = (side < 0 ? -sinP : sinP) * moveAmt;
+      const elbowPump = jogAmt * 0.15;
+      const wadeOut = wadeRatio * 0.075 * moveAmt;
+
+      const hx = side * (0.192 + wadeOut - Math.max(0, sArm) * (0.028 + jogAmt * 0.025));
+      const hy =
+        -0.215 +
+        elbowPump +
+        wadeRatio * 0.08 * moveAmt +
+        Math.max(0, sArm) * (0.075 + jogAmt * 0.085) +
+        Math.max(0, -sArm) * 0.035 +
+        Math.sin(elapsed * 1.9 + side) * 0.008 * idleAmt;
+      const hz =
+        0.062 +
+        elbowPump * 0.55 +
+        sArm * (0.185 + jogAmt * 0.065) +
+        (sArm > 0 ? 0.02 * jogAmt : 0);
+
+      const shoulder = side < 0 ? rig.leftShoulder : rig.rightShoulder;
+      const forearm = side < 0 ? rig.leftForearm : rig.rightForearm;
+      const wrist = side < 0 ? rig.leftWrist : rig.rightWrist;
+      this.solveArmIK(shoulder, forearm, new THREE.Vector3(hx, hy, hz), side);
+      wrist.rotation.set(0, 0, side * 0.36);
+    });
+
+    // Full Gait Leg Stride: Thigh Swing + Swing-Phase Knee Clearance + Stance Cushion + Heel-to-Toe Roll!
+    ([-1, 1] as const).forEach((side) => {
+      const pLeg = side < 0 ? ph : ph + Math.PI;
+      const s = Math.sin(pLeg); // +1 = front of stride (heel strike), -1 = back of stride (toe-off)
+      const c = Math.cos(pLeg); // >0 = forward swing phase, <0 = planted stance phase
+
+      const strideAmp = (0.45 + jogAmt * 0.25 - wadeRatio * 0.05) * moveAmt;
+      const wadeSwingLift =
+        Math.pow(Math.max(0, Math.cos(pLeg - 0.32)), 1.4) * wadeRatio * 0.36 * moveAmt;
+      const idleKnee = 0.05 * idleAmt;
+
+      const hipX = Math.PI / 2 - s * strideAmp - wadeSwingLift - idleKnee * 0.5;
+      const swingKnee =
+        Math.pow(Math.max(0, c), 1.35) * (0.58 + jogAmt * 0.48 + wadeRatio * 0.46) * moveAmt;
+      const stanceKnee = Math.pow(Math.max(0, -c), 1.6) * (0.11 + jogAmt * 0.14) * moveAmt;
+      const kneeX = idleKnee + swingKnee + stanceKnee;
+
+      // Keep sneaker sole parallel to ground during stance, dorsiflexed on heel-strike (-), pointed on toe-off (+)
+      const heelStrikeDorsi = Math.max(0, s - 0.35) * -0.18 * moveAmt;
+      const toeOffPlantar = Math.max(0, -s - 0.25) * (0.28 + jogAmt * 0.16) * moveAmt;
+      const ankleX = -(hipX + kneeX) + heelStrikeDorsi + toeOffPlantar;
+
+      const hip = side < 0 ? rig.leftHip : rig.rightHip;
+      const knee = side < 0 ? rig.leftKnee : rig.rightKnee;
+      const ankle = side < 0 ? rig.leftAnkle : rig.rightAnkle;
+
+      hip.rotation.set(hipX, side * 0.055, side * 0.015 * idleAmt);
+      knee.rotation.set(kneeX, 0, 0);
+      ankle.rotation.set(ankleX, 0, 0);
+    });
   }
 }

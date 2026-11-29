@@ -16,6 +16,8 @@ const ICONS = {
   cloud: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
   rain: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/></svg>`,
   play: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+  walk: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4.5" r="2"/><path d="m9.5 21 2-7 3 2.5V21"/><path d="m14.5 11.5-2-3-3.5 2-2 3.5"/><path d="m12.5 8.5 2.5 3 3 .5"/></svg>`,
+  boat: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17c2 1.2 4.5 1.2 6.5 0 2-1.2 4.5-1.2 6.5 0 2 1.2 4.5 1.2 7 0"/><path d="M4 13h16l-2.5 4.2H6.5L4 13Z"/><path d="M12 4v9"/><path d="m12 4 5 6h-5"/></svg>`,
   showcase: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
   replay: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`,
   volumeOn: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
@@ -49,6 +51,7 @@ export class UIManager {
   private btnTodEl!: HTMLButtonElement;
   private btnWeatherEl!: HTMLButtonElement;
   private btnModeEl!: HTMLButtonElement;
+  private btnEmbarkEl!: HTMLButtonElement;
   private btnReplayEl!: HTMLButtonElement;
   private btnAudioEl!: HTMLButtonElement;
 
@@ -105,6 +108,8 @@ export class UIManager {
 
         <button class="dock-btn dock-mode-btn" id="btn-mode"></button>
 
+        <button class="dock-btn dock-mode-btn" id="btn-embark" title="Xuống thuyền đi bộ / bơi hoặc Lên thuyền (Phím E)"></button>
+
         <button class="dock-btn dock-mode-btn" id="btn-replay" title="Session Replay" style="display:none">
           ${ICONS.replay}
           <span>Replay</span>
@@ -143,6 +148,7 @@ export class UIManager {
     this.btnTodEl = this.root.querySelector('#btn-tod')!;
     this.btnWeatherEl = this.root.querySelector('#btn-weather')!;
     this.btnModeEl = this.root.querySelector('#btn-mode')!;
+    this.btnEmbarkEl = this.root.querySelector('#btn-embark')!;
     this.btnReplayEl = this.root.querySelector('#btn-replay')!;
     this.btnAudioEl = this.root.querySelector('#btn-audio')!;
     this.replayBannerEl = this.root.querySelector('#replay-banner')!;
@@ -163,6 +169,10 @@ export class UIManager {
     });
     this.btnModeEl.addEventListener('click', () => {
       this.controller.setMode(this.controller.mode === 'showcase' ? 'play' : 'showcase');
+    });
+    this.btnEmbarkEl.addEventListener('click', () => {
+      const msg = this.controller.toggleEmbarkDisembark();
+      if (msg) this.showEnvironmentToast(msg);
     });
     this.btnReplayEl.addEventListener('click', () => {
       this.controller.setMode(this.controller.mode === 'replay' ? 'play' : 'replay');
@@ -232,6 +242,13 @@ export class UIManager {
       this.btnModeEl.innerHTML = `${ICONS.showcase}<span>Showcase</span>`;
     }
 
+    const locoMode = this.controller.getLocomotionMode();
+    const isOffBoat = locoMode !== 'boating';
+    this.btnEmbarkEl.classList.toggle('active-gold', isOffBoat);
+    this.btnEmbarkEl.innerHTML = isOffBoat
+      ? `${ICONS.boat}<span>Lên thuyền (E)</span>`
+      : `${ICONS.walk}<span>Xuống thuyền (E)</span>`;
+
     const showReplay = mode !== 'showcase' && this.controller.hasReplayAvailable();
     this.btnReplayEl.style.display = showReplay ? 'inline-flex' : 'none';
     this.btnReplayEl.classList.toggle('active-gold', mode === 'replay');
@@ -243,10 +260,20 @@ export class UIManager {
     // Replay top banner
     this.replayBannerEl.classList.toggle('visible', mode === 'replay');
 
-    // Bottom-left control hint (visible in Play mode before first cast)
+    // Bottom-left control hint (updates dynamically for Boating vs Walking vs Swimming!)
+    if (locoMode === 'swimming') {
+      this.hintPillEl.textContent =
+        'WASD bơi · Shift bơi nhanh · Bơi vào cầu tàu / bờ để đi bộ · E lên thuyền';
+    } else if (isOffBoat) {
+      this.hintPillEl.textContent =
+        'WASD đi bộ · Shift chạy · Click mặt nước câu cá · E lên thuyền · J Sổ tay';
+    } else {
+      this.hintPillEl.textContent =
+        'WASD chèo thuyền · E xuống thuyền / bơi · Click mặt nước câu cá · Giữ chuột kéo cá · J Sổ tay';
+    }
     this.hintPillEl.classList.toggle(
       'visible',
-      mode === 'play' && !this.controller.hasUsedCastInPlay
+      mode === 'play' && (!this.controller.hasUsedCastInPlay || isOffBoat)
     );
 
     // Bottom-right catch counter pill

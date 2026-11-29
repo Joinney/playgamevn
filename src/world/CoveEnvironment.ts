@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CoveZone, TimeOfDay, WeatherMode } from '../types';
+import { CoveZone, TimeOfDay, WalkSurfaceKind, WeatherMode } from '../types';
 import {
   UnderwaterShaderUniforms,
   applyUnderwaterCaustics,
@@ -580,6 +580,293 @@ export class CoveEnvironment {
     }
 
     return { x: rx, z: rz, hit, normalX, normalZ };
+  }
+
+  /** Converts world `(x, z)` to Waterfront Boathouse local `(lx, lz)` (`scale = 0.86, rotY = 0.18` at `(-10.8, -8.2)`) */
+  private worldToBoathouseLocal(x: number, z: number): [number, number] {
+    const dx = x - -10.8;
+    const dz = z - -8.2;
+    const c = Math.cos(0.18);
+    const s = Math.sin(0.18);
+    return [(dx * c - dz * s) / 0.86, (dx * s + dz * c) / 0.86];
+  }
+
+  private boathouseLocalToWorld(lx: number, lz: number): [number, number] {
+    const c = Math.cos(0.18);
+    const s = Math.sin(0.18);
+    return [-10.8 + 0.86 * (lx * c + lz * s), -8.2 + 0.86 * (-lx * s + lz * c)];
+  }
+
+  /**
+   * Evaluates the exact 3D walkable surface elevation, surface material (`wood` / `grass` / `sand` / `rock` / `water`),
+   * and water depth (`max(0, 0.02 - height)`) at any world `(x, z)`:
+   * - Supports walking up the 5 wooden Boathouse stairs (`0.275m -> 1.297m`), across the covered veranda & front dock,
+   *   out along the Southwest Timber Fishing Pier (`1.10m`), onto East Pine Islet & Willow Island, and all 360-deg beaches/meadows!
+   */
+  public sampleWalkableSurface(
+    x: number,
+    z: number,
+    curY = 0
+  ): { height: number; surface: WalkSurfaceKind; waterDepth: number } {
+    const bedH = this.getBedHeight(x, z);
+    let height = bedH;
+    let surface: WalkSurfaceKind =
+      bedH >= 0.30 ? 'grass' : bedH >= -0.58 ? 'sand' : 'water';
+
+    // 1. Waterfront Boathouse Deck, Veranda, 5-Step Wooden Staircase & Water-Level Landing Platform!
+    const [bhX, bhZ] = this.worldToBoathouseLocal(x, z);
+    const deckWorldY = (1.46 + 0.048) * 0.86; // 1.297m
+    const landingWorldY = (0.28 + 0.04) * 0.86; // 0.275m
+
+    if (bhX >= 2.38 && bhX <= 3.36 && bhZ >= 3.18 && bhZ <= 4.38) {
+      // Water-level timber boat-landing platform — reachable directly from swimming or skiff!
+      if (landingWorldY >= height && curY >= -0.65) {
+        height = landingWorldY;
+        surface = 'wood';
+      }
+    } else if (bhX >= 2.40 && bhX <= 3.24 && bhZ >= 1.42 && bhZ < 3.18) {
+      // 5-Step Wooden Boat-Landing Staircase ramping smoothly from landing platform (`3.18`) up to veranda (`1.42`)!
+      const stairFrac = THREE.MathUtils.clamp((3.18 - bhZ) / (3.18 - 1.42), 0, 1);
+      const stairY = THREE.MathUtils.lerp(landingWorldY, deckWorldY, stairFrac);
+      if (stairY >= height && curY >= stairY - 0.62) {
+        height = stairY;
+        surface = 'wood';
+      }
+    } else if (bhX >= -2.52 && bhX <= 2.52 && bhZ >= -2.65 && bhZ <= 4.36) {
+      // Main Boathouse Wooden Dock & Covered Front-Right Veranda (step-up gated so swimmers stay in water below high dock!)
+      if (deckWorldY >= height && (curY >= 0.68 || bedH >= 0.62)) {
+        height = deckWorldY;
+        surface = 'wood';
+      }
+    }
+
+    // 2. Southwest Rustic Timber Fishing Pier (`pierAng = 2.62`, `deckY = 1.10m`)!
+    const [pierShoreX, pierShoreZ] = this.getShoreWorldPoint(2.62, 0.6);
+    const pierYaw = Math.atan2(-pierShoreX, -pierShoreZ);
+    const pdx = x - pierShoreX;
+    const pdz = z - pierShoreZ;
+    const pc = Math.cos(pierYaw);
+    const ps = Math.sin(pierYaw);
+    const px = pdx * pc - pdz * ps;
+    const pz = pdx * ps + pdz * pc;
+
+    if (Math.abs(px) <= 1.08 && pz >= -1.85 && pz <= 7.38) {
+      const pierDeckY = 1.10;
+      const targetPierY =
+        pz < 0.0
+          ? THREE.MathUtils.lerp(bedH, pierDeckY, THREE.MathUtils.clamp((pz + 1.85) / 1.85, 0, 1))
+          : pierDeckY;
+      if (targetPierY >= height && (curY >= targetPierY - 0.60 || pz < 0.35)) {
+        height = targetPierY;
+        surface = 'wood';
+      }
+    }
+
+    // 3. Mossy Granite Rock Ledges on East Pine Islet (`(14.5, 5.2)`)
+    const dIsletCore = Math.hypot(x - 14.5, z - 5.2);
+    if (dIsletCore < 2.2 && height > 0.25) {
+      surface = 'rock';
+    }
+
+    const waterDepth = Math.max(0, 0.02 - height);
+    return { height, surface, waterDepth };
+  }
+
+  /**
+   * Resolves on-foot / wading / swimming movement with smooth sliding around:
+   * - Boathouse L-shaped cabin walls & left rope guardrail (when on deck) or dock pilings & moored dinghy (when in water)
+   * - Weeping Willow trunk, Waterfall cliff wall, East Islet trees/beacon, Emergent lake boulders, SE Campsite tent & fire
+   * - Parked wooden skiff capsule hull & outer forest perimeter!
+   */
+  public resolveCharacterMovement(
+    _curX: number,
+    curY: number,
+    _curZ: number,
+    nextX: number,
+    nextZ: number,
+    skiffX: number,
+    skiffZ: number,
+    skiffYaw: number
+  ): { x: number; z: number } {
+    let rx = nextX;
+    let rz = nextZ;
+    const charRadius = 0.32;
+
+    const pushCircle = (ox: number, oz: number, r: number) => {
+      const dx = rx - ox;
+      const dz = rz - oz;
+      const d = Math.hypot(dx, dz);
+      const minD = r + charRadius;
+      if (d < minD) {
+        const nx = d > 0.0001 ? dx / d : 1;
+        const nz = d > 0.0001 ? dz / d : 0;
+        rx = ox + nx * minD;
+        rz = oz + nz * minD;
+      }
+    };
+
+    const pushBoathouseAABB = (minX: number, maxX: number, minZ: number, maxZ: number) => {
+      const [lx, lz] = this.worldToBoathouseLocal(rx, rz);
+      if (lx > minX && lx < maxX && lz > minZ && lz < maxZ) {
+        const dLeft = lx - minX;
+        const dRight = maxX - lx;
+        const dBack = lz - minZ;
+        const dFront = maxZ - lz;
+        const m = Math.min(dLeft, dRight, dBack, dFront);
+        let nlx = lx;
+        let nlz = lz;
+        if (m === dLeft) nlx = minX;
+        else if (m === dRight) nlx = maxX;
+        else if (m === dBack) nlz = minZ;
+        else nlz = maxZ;
+        [rx, rz] = this.boathouseLocalToWorld(nlx, nlz);
+      }
+    };
+
+    // 1. Boathouse Architecture Collision
+    if (curY > 0.65) {
+      // Solid L-shaped clapboard cabin wings on the deck (leaving front dock, right veranda & staircase wide open!)
+      pushBoathouseAABB(-2.42, 0.42, -2.52, 2.02);
+      pushBoathouseAABB(0.20, 2.42, -2.52, 0.52);
+      // Left-side rope guardrail (`lx = -2.38, lz = 1.0..3.85`)
+      const [lx, lz] = this.worldToBoathouseLocal(rx, rz);
+      if (lz > 0.95 && lz < 3.95 && lx < -2.12 && lx > -2.65) {
+        [rx, rz] = this.boathouseLocalToWorld(-2.12, lz);
+      }
+    } else {
+      // Water-level pilings + moored wooden dinghy next to landing platform
+      const pilings: [number, number][] = [
+        [-2.25, -2.35], [0.0, -2.35], [2.25, -2.35],
+        [-2.25, 0.85], [0.0, 0.85], [2.25, 0.85],
+        [-2.25, 3.85], [0.0, 3.85], [2.25, 3.85]
+      ];
+      for (const [px, pz] of pilings) {
+        const [wx, wz] = this.boathouseLocalToWorld(px, pz);
+        pushCircle(wx, wz, 0.22);
+      }
+      const [dinghyX, dinghyZ] = this.boathouseLocalToWorld(3.95, 3.65);
+      pushCircle(dinghyX, dinghyZ, 0.72);
+    }
+
+    // 2. Natural Landmarks, Tree Trunks, Emergent Boulders & Campsite Props
+    pushCircle(-17.2, -8.6, 1.15); // Gnarled Weeping Willow trunk
+    pushCircle(28.0, -21.5, 4.65); // NE Waterfall cliff rock wall
+    pushCircle(14.25, 4.98, 0.52); // East Islet Cloud-Pad Bonsai trunk
+    pushCircle(15.48, 5.68, 0.52); // East Islet Pine trunk
+    pushCircle(11.8, 3.5, 0.36);   // East Islet channel beacon post
+
+    // Emergent Lake Boulders
+    pushCircle(4.8, -2.4, 1.48);
+    pushCircle(6.15, -1.75, 0.82);
+    pushCircle(-8.6, 9.8, 1.35);
+    pushCircle(20.6, -9.8, 1.52);
+
+    // Southeast Campsite A-Frame Tent & Stone Campfire Ring
+    const [campBaseX, campBaseZ] = this.getShoreWorldPoint(0.74, 2.5);
+    const campYaw = Math.atan2(-campBaseX, -campBaseZ) + 0.25;
+    const cc = Math.cos(campYaw);
+    const cs = Math.sin(campYaw);
+    const tentWx = campBaseX + (-1.15 * cc + -0.55 * cs);
+    const tentWz = campBaseZ + (1.15 * cs + -0.55 * cc);
+    const fireWx = campBaseX + (0.65 * cc + 1.15 * cs);
+    const fireWz = campBaseZ + (-0.65 * cs + 1.15 * cc);
+    pushCircle(tentWx, tentWz, 1.25);
+    pushCircle(fireWx, fireWz, 0.58);
+
+    // 3. Parked Wooden Skiff 3-Sphere Capsule Hull Collider (so swimming around your boat feels physical!)
+    if (curY < 0.72) {
+      const sinB = Math.sin(skiffYaw);
+      const cosB = Math.cos(skiffYaw);
+      for (const localZ of [-1.05, 0.0, 1.05]) {
+        pushCircle(skiffX + sinB * localZ, skiffZ + cosB * localZ, 0.68);
+      }
+    }
+
+    // 4. Outer Lush Forest Meadow Perimeter (`dist <= shoreRadius + 7.8m`)
+    const ang = Math.atan2(rz, rx);
+    const maxR = this.getShoreRadius(ang) + 7.8;
+    const ellipDist = Math.hypot(rx * 0.92, rz * 0.96);
+    if (ellipDist > maxR) {
+      const scale = maxR / ellipDist;
+      rx *= scale;
+      rz *= scale;
+    }
+
+    return { x: rx, z: rz };
+  }
+
+  /**
+   * Finds the most natural disembark point from the skiff:
+   * - Prefers stepping straight onto a nearby dry dock, boat-landing platform, fishing pier, island, or beach (`<= 2.9m`)!
+   * - Otherwise hops cleanly over the gunwale into navigable water alongside the boat!
+   */
+  public findNearestDisembarkSpot(
+    boatX: number,
+    boatZ: number,
+    boatYaw: number
+  ): { x: number; y: number; z: number; yaw: number; intoWater: boolean } {
+    // Check 16 radial candidates around the boat for dry wood/sand/grass landing (`dist = 1.45..2.85m`)
+    let bestDry: { x: number; y: number; z: number; dist: number } | null = null;
+
+    // Explicit priority check for Boathouse Boat-Landing Platform (`lx = 2.85, lz = 3.65`)
+    const [landWx, landWz] = this.boathouseLocalToWorld(2.85, 3.65);
+    const dLanding = Math.hypot(landWx - boatX, landWz - boatZ);
+    if (dLanding <= 3.35) {
+      const surf = this.sampleWalkableSurface(landWx, landWz, 0.35);
+      return {
+        x: landWx,
+        y: surf.height,
+        z: landWz,
+        yaw: Math.atan2(landWx - boatX, landWz - boatZ),
+        intoWater: false
+      };
+    }
+
+    for (const r of [1.65, 2.25, 2.80]) {
+      for (let i = 0; i < 16; i++) {
+        const a = boatYaw + Math.PI * 0.5 + (i / 16) * Math.PI * 2;
+        const cx = boatX + Math.sin(a) * r;
+        const cz = boatZ + Math.cos(a) * r;
+        const resolved = this.resolveCharacterMovement(cx, 1.15, cz, cx, cz, boatX, boatZ, boatYaw);
+        if (Math.hypot(resolved.x - cx, resolved.z - cz) > 0.25) continue;
+        const surf = this.sampleWalkableSurface(cx, cz, 1.15);
+        if (surf.waterDepth <= 0.16 && surf.height >= -0.14) {
+          if (!bestDry || r < bestDry.dist) {
+            bestDry = { x: cx, y: surf.height, z: cz, dist: r };
+          }
+        }
+      }
+      if (bestDry) break;
+    }
+
+    if (bestDry) {
+      return {
+        x: bestDry.x,
+        y: bestDry.y,
+        z: bestDry.z,
+        yaw: Math.atan2(bestDry.x - boatX, bestDry.z - boatZ),
+        intoWater: false
+      };
+    }
+
+    // Open water: hop cleanly off starboard or port gunwale (`1.35m` perpendicular to hull)!
+    const cosB = Math.cos(boatYaw);
+    const sinB = Math.sin(boatYaw);
+    for (const side of [1, -1] as const) {
+      const wx = boatX + cosB * side * 1.38;
+      const wz = boatZ - sinB * side * 1.38;
+      const res = this.resolveCharacterMovement(wx, 0, wz, wx, wz, boatX, boatZ, boatYaw);
+      const surf = this.sampleWalkableSurface(res.x, res.z, 0);
+      return {
+        x: res.x,
+        y: surf.height,
+        z: res.z,
+        yaw: Math.atan2(res.x - boatX, res.z - boatZ),
+        intoWater: surf.waterDepth > 0.35
+      };
+    }
+
+    return { x: boatX + 1.35, y: -1.5, z: boatZ, yaw: boatYaw, intoWater: true };
   }
 
   public spawnRipple(x: number, z: number, strength = 0.85, maxAge = 1.6): void {
@@ -2487,12 +2774,13 @@ export class CoveEnvironment {
     const rainDim = this.currentWeather === 'rain' ? 0.78 : 1.0;
     this.sunLight.intensity += (target.sunIntensity * rainDim - this.sunLight.intensity) * lerpRate;
     this.sunOffset.lerp(target.sunPos, lerpRate);
-    // Keep high-resolution shadow frustum centered around the boat across the entire expanded lake!
-    this.sunLight.target.position.set(boatLanternWorldPos.x, 0, boatLanternWorldPos.z);
+    // Keep high-resolution shadow frustum centered around active player/boat focus across the entire lake!
+    const focusPos = boatWorldPos ?? boatLanternWorldPos;
+    this.sunLight.target.position.set(focusPos.x, 0, focusPos.z);
     this.sunLight.position.set(
-      boatLanternWorldPos.x + this.sunOffset.x,
+      focusPos.x + this.sunOffset.x,
       this.sunOffset.y,
-      boatLanternWorldPos.z + this.sunOffset.z
+      focusPos.z + this.sunOffset.z
     );
     this.sunLight.target.updateMatrixWorld();
 
@@ -2597,9 +2885,9 @@ export class CoveEnvironment {
         let y1 = rPos.getY(i) - fallDist;
         let z1 = rPos.getZ(i);
         if (y1 < 0) {
-          x1 = boatLanternWorldPos.x + (Math.random() - 0.5) * 38;
+          x1 = focusPos.x + (Math.random() - 0.5) * 38;
           y1 = 15 + Math.random() * 5;
-          z1 = boatLanternWorldPos.z + (Math.random() - 0.5) * 38;
+          z1 = focusPos.z + (Math.random() - 0.5) * 38;
         }
         rPos.setXYZ(i, x1, y1, z1);
         rPos.setXYZ(i + 1, x1 - 0.24, y1 - 1.35, z1 + 0.1);
@@ -2609,8 +2897,8 @@ export class CoveEnvironment {
       this.rainDropTimer -= dt;
       if (this.rainDropTimer <= 0) {
         this.rainDropTimer = 0.07;
-        const rx = boatLanternWorldPos.x + (Math.random() - 0.5) * 24;
-        const rz = boatLanternWorldPos.z + (Math.random() - 0.5) * 24;
+        const rx = focusPos.x + (Math.random() - 0.5) * 24;
+        const rz = focusPos.z + (Math.random() - 0.5) * 24;
         if (this.getBedHeight(rx, rz) < -0.3) {
           this.vfx.spawnDashedRing(rx, rz, 0.1, 0.72, 0.9, 0.42, 10);
           this.waveSim.addWorldImpulse(rx, rz, 0.42, -0.14);

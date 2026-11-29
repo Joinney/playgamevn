@@ -86,6 +86,13 @@ window.addEventListener('keydown', (e) => {
     controller.toggleMute();
     return;
   }
+  if (e.code === 'KeyE') {
+    if (!ui.isJournalOpen()) {
+      const msg = controller.toggleEmbarkDisembark();
+      if (msg) ui.showEnvironmentToast(msg);
+    }
+    return;
+  }
   if (e.code === 'Equal' || e.code === 'NumpadAdd') {
     targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * 0.88, MIN_ZOOM, MAX_ZOOM);
     return;
@@ -286,34 +293,38 @@ function animate(): void {
   );
 
   const bowLanternPos = skiff.getBowLanternWorldPos();
-  env.update(dt, elapsed, bowLanternPos, skiff.boatGroup.position);
-  wildlife.update(dt, elapsed, controller.tod, skiff.boatGroup.position);
+  const activeFocusPos = skiff.getActiveFocusWorldPos();
+  env.update(dt, elapsed, bowLanternPos, activeFocusPos);
+  wildlife.update(dt, elapsed, controller.tod, activeFocusPos);
   vfx.update(dt, elapsed);
 
   const distWaterfall = Math.hypot(
-    skiff.boatGroup.position.x - 27.3,
-    skiff.boatGroup.position.z + 20.6
+    activeFocusPos.x - 27.3,
+    activeFocusPos.z + 20.6
   );
   const wfProx = THREE.MathUtils.clamp(1 - distWaterfall / 38, 0, 1);
   sound.updateAmbience(dt, controller.tod, controller.weather, wfProx);
 
-  const boatPos = skiff.boatGroup.position;
-  let focusX = boatPos.x;
-  let focusZ = boatPos.z;
+  let focusX = activeFocusPos.x;
+  let focusY = skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y * 0.85;
+  let focusZ = activeFocusPos.z;
   if (
     controller.fishingState !== 'idle' &&
     controller.fishingState !== 'caught' &&
     controller.fishingState !== 'leaping'
   ) {
-    focusX = THREE.MathUtils.lerp(boatPos.x, controller.bobberPos.x, 0.24);
-    focusZ = THREE.MathUtils.lerp(boatPos.z, controller.bobberPos.z, 0.24);
+    focusX = THREE.MathUtils.lerp(activeFocusPos.x, controller.bobberPos.x, 0.24);
+    focusZ = THREE.MathUtils.lerp(activeFocusPos.z, controller.bobberPos.z, 0.24);
   }
 
-  camLookTarget.x += (focusX - camLookTarget.x) * Math.min(1, dt * 3.8);
-  camLookTarget.z += (focusZ - camLookTarget.z) * Math.min(1, dt * 3.8);
+  const camFollowRate = Math.min(1, dt * (skiff.locomotionMode === 'boating' ? 3.8 : 5.6));
+  camLookTarget.x += (focusX - camLookTarget.x) * camFollowRate;
+  camLookTarget.y += (focusY - camLookTarget.y) * camFollowRate;
+  camLookTarget.z += (focusZ - camLookTarget.z) * camFollowRate;
 
   // Dynamic Cinematic Action Zoom:
   // - Widens subtly when rowing briskly so you see open water ahead
+  // - Gently frames closer when walking ashore or swimming so character footwork & strokes shine!
   // - Zooms in smoothly on Bite, Reeling & Catch Celebration for dramatic focus!
   let targetActionZoom = 1.0;
   if (controller.fishingState === 'bite') {
@@ -322,6 +333,8 @@ function animate(): void {
     targetActionZoom = THREE.MathUtils.lerp(0.84, 0.74, controller.reelProgress);
   } else if (controller.fishingState === 'leaping' || controller.fishingState === 'caught') {
     targetActionZoom = 0.74;
+  } else if (skiff.locomotionMode !== 'boating') {
+    targetActionZoom = 0.86;
   } else if (skiff.oarActivity > 0.25) {
     targetActionZoom = 1.07;
   }
@@ -341,11 +354,11 @@ function animate(): void {
 
   desiredCamPos.set(
     camLookTarget.x + Math.sin(totalYaw) * horizDist,
-    vertDist,
+    camLookTarget.y + vertDist,
     camLookTarget.z + Math.cos(totalYaw) * horizDist
   );
   camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.2));
-  camera.lookAt(camLookTarget.x, -0.15, camLookTarget.z - 0.6);
+  camera.lookAt(camLookTarget.x, camLookTarget.y - 0.15, camLookTarget.z - 0.6);
 
   // 1. Step GPU 2D Shallow-Water Wave PDE Simulation
   waveSim.step(renderer, dt);

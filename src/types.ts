@@ -90,6 +90,9 @@ export type FishingPhase =
   | 'leaping'
   | 'caught';
 
+export type LocomotionMode = 'boating' | 'onFoot' | 'wading' | 'swimming';
+export type WalkSurfaceKind = 'wood' | 'grass' | 'sand' | 'rock' | 'water';
+
 export interface ReplayFrame {
   t: number;
   boatX: number;
@@ -97,6 +100,13 @@ export interface ReplayFrame {
   boatRot: number;
   oarPhase: number;
   oarActive: number;
+  locomotionMode: LocomotionMode;
+  playerX: number;
+  playerY: number;
+  playerZ: number;
+  playerYaw: number;
+  locoPhase: number;
+  locoSpeed: number;
   fishingState: FishingPhase;
   bobberX: number;
   bobberY: number;
