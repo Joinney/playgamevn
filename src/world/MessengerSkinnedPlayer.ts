@@ -401,17 +401,27 @@ export class MessengerSkinnedPlayer {
           if (minHy < maxHy) headMidY = (minHy + maxHy) * 0.5;
         }
         const sideCutY = headMidY - 0.015;
+        const capRimY = headMidY + 0.005;
         for (let k = 0; k < posAttr.count; k++) {
-          const vx = posAttr.getX(k);
-          const vy = posAttr.getY(k);
-          const vz = posAttr.getZ(k);
-          // Smoothly shorten long sideburn locks (`hai bên mai`) above jaw level while keeping neat bangs & nape!
+          let vx = posAttr.getX(k);
+          let vy = posAttr.getY(k);
+          let vz = posAttr.getZ(k);
+          // 1. Compress upper/back crown hair slightly inward so zero black tufts ever poke through the red cap!
+          if (vy > capRimY && vz < 0.05) {
+            const blend = THREE.MathUtils.clamp((vy - capRimY) / 0.045, 0, 1);
+            const shrink = 1 - blend * 0.16;
+            vx *= shrink;
+            vz *= shrink;
+          }
+          // 2. Smoothly shorten long sideburn locks (`hai bên mai`) above jaw level while keeping neat bangs & nape!
           if (Math.abs(vx) > 0.072 && vz > -0.055 && vy < sideCutY) {
             const excess = sideCutY - vy;
-            const newY = sideCutY - excess * 0.12;
+            vy = sideCutY - excess * 0.12;
             const pullIn = Math.min(0.14, excess * 0.65);
-            posAttr.setXYZ(k, vx * (1 - pullIn), newY, vz * (1 - pullIn * 0.5));
+            vx *= 1 - pullIn;
+            vz *= 1 - pullIn * 0.5;
           }
+          posAttr.setXYZ(k, vx, vy, vz);
         }
         posAttr.needsUpdate = true;
         trimmedGeo.computeVertexNormals();
