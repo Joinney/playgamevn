@@ -71,8 +71,15 @@ controller.onMapTransition = (indoors: boolean, message: string) => {
   // Snap camera focus cleanly to the new room / porch so camera doesn't pan across the whole lake!
   const focus = skiff.getActiveFocusWorldPos();
   camLookTarget.set(focus.x, focus.y, focus.z);
-  ui.showEnvironmentToast(message);
+  if (message) {
+    ui.showEnvironmentToast(message);
+  }
 };
+
+// Start the game with the player right inside their own luxury Ottervplay Villa!
+controller.spawnInsideVilla(true);
+camera.position.set(0.35, 16.2, 16.8);
+camera.lookAt(0.35, 0, 1.35);
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
