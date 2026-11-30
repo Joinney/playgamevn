@@ -85,7 +85,8 @@ export const HAIR_CATALOG: WardrobeItemDef[] = [
   { id: 'baseball-cap', name: 'Street Snapback Cap' },
   { id: 'winter-beanie', name: 'Knit Beanie' },
   { id: 'rounded-bob', name: 'Chic Jawline Bob' },
-  { id: 'dj-headphones', name: 'White Studio Headphones (Tai Nghe Trắng)' }
+  { id: 'dj-headphones', name: 'White Studio Headphones (Tai Nghe Trắng)' },
+  { id: 'backward-red-cap', name: 'Tóc Đen & Mũ Lưỡi Trai Đỏ Đội Ngược' }
 ];
 
 export const TOP_CATALOG: WardrobeItemDef[] = [
