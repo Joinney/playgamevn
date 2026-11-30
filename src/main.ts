@@ -59,7 +59,7 @@ const controller = new FishingController(
 );
 const ui = new UIManager(uiRoot, controller);
 
-const indoorBgColor = new THREE.Color(0x1b1824);
+const indoorBgColor = new THREE.Color(0x252830);
 controller.onMapTransition = (indoors: boolean, message: string) => {
   env.group.visible = !indoors;
   skiff.boatGroup.visible = !indoors;
