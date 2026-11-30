@@ -395,11 +395,6 @@ export function buildPlayerPersonalVilla(
   lampShade.position.set(0, floorH + gfH - 0.68, -0.5);
   group.add(lampShade);
 
-  const interiorLight = new THREE.PointLight(0xffcb80, 1.8, 14, 1.6);
-  interiorLight.position.set(0, floorH + gfH - 0.85, -0.5);
-  group.add(interiorLight);
-  lampLights.push(interiorLight);
-
   // =========================================================================
   // 4. FRONT VERANDA COLUMNS, SIGNBOARD, HANGING SILK LANTERNS & PORCH BENCH
   // =========================================================================
@@ -430,18 +425,17 @@ export function buildPlayerPersonalVilla(
     addLocalBoxCollider(side * 2.9, 4.45, 1.18, 0.14);
   }
 
-  // Hanging Vietnamese red silk lanterns flanking the porch entrance
+  // Hanging Vietnamese red silk lanterns flanking the porch entrance (1 shared PointLight for high FPS!)
   for (const side of [-1, 1]) {
     const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), redSilkMat);
     lantern.scale.set(1, 1.22, 1);
     lantern.position.set(side * 1.65, floorH + gfH - 0.52, 4.82);
     group.add(lantern);
-
-    const porchLight = new THREE.PointLight(0xffb454, 1.2, 10, 1.8);
-    porchLight.position.set(side * 1.65, floorH + gfH - 0.65, 4.95);
-    group.add(porchLight);
-    lampLights.push(porchLight);
   }
+  const porchLight = new THREE.PointLight(0xffb454, 1.25, 12, 1.7);
+  porchLight.position.set(0, floorH + gfH - 0.60, 4.95);
+  group.add(porchLight);
+  lampLights.push(porchLight);
 
   // Custom Wooden Villa Nameplate ("NHÀ CỦA TÔI · OTTERVPLAY VILLA")
   const signTex = createVillaSignTexture();

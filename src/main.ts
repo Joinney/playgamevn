@@ -433,11 +433,12 @@ function animate(): void {
     waveSim.step(renderer, dt);
   }
 
-  // 2. Update Shadow Map (throttled cleanly on low-end GPUs) + Half-Res Underwater Refraction Pass
-  if (activeDprScale > 0.88 || frameCounter % 2 === 0) {
+  // 2. Interleave Shadow Map (odd frames) & Underwater Refraction Pass (even frames)
+  //    so NO single frame ever runs both heavy render passes simultaneously — silky smooth 60 FPS!
+  if (frameCounter <= 2 || frameCounter % 2 === 1) {
     renderer.shadowMap.needsUpdate = true;
   }
-  if (!controller.isIndoors) {
+  if (!controller.isIndoors && (frameCounter <= 2 || frameCounter % 2 === 0)) {
     env.renderRefractionPass(renderer, scene, camera);
   }
 

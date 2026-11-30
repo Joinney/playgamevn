@@ -215,8 +215,8 @@ export class CoveEnvironment {
     this.scene.add(this.group);
     this.group.add(this.aboveWaterGroup);
 
-    const rtW = Math.max(2, Math.floor(window.innerWidth * 0.5));
-    const rtH = Math.max(2, Math.floor(window.innerHeight * 0.5));
+    const rtW = Math.min(640, Math.max(2, Math.floor(window.innerWidth * 0.42)));
+    const rtH = Math.min(400, Math.max(2, Math.floor(window.innerHeight * 0.42)));
     const depthTex = new THREE.DepthTexture(rtW, rtH);
     depthTex.type = THREE.UnsignedIntType;
     depthTex.format = THREE.DepthFormat;
@@ -253,7 +253,7 @@ export class CoveEnvironment {
     this.sunLight = new THREE.DirectionalLight(initP.sunColor.getHex(), initP.sunIntensity);
     this.sunLight.position.copy(initP.sunPos);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1536, 1536);
     this.sunLight.shadow.camera.near = 4;
     this.sunLight.shadow.camera.far = 110;
     const d = 24;
@@ -351,8 +351,8 @@ export class CoveEnvironment {
   }
 
   public setSize(width: number, height: number, _dpr: number): void {
-    const rtW = Math.max(2, Math.floor(width * 0.5));
-    const rtH = Math.max(2, Math.floor(height * 0.5));
+    const rtW = Math.min(640, Math.max(2, Math.floor(width * 0.42)));
+    const rtH = Math.min(400, Math.max(2, Math.floor(height * 0.42)));
     this.refractionRT.setSize(rtW, rtH);
   }
 
@@ -3087,6 +3087,7 @@ export class CoveEnvironment {
     const lStr = this.waterUniforms.uLanternStrength.value;
     const dockFlicker = 0.93 + Math.sin(elapsed * 8.2) * 0.05;
     this.boathouseLantern.intensity = lStr * 0.85 * dockFlicker;
+    this.boathouseLantern.visible = this.boathouseLantern.intensity > 0.02;
     const shoreLit = lStr > 0.04;
     this.shoreLanternGlassMat.color.setHex(shoreLit ? 0xe8a856 : 0xc8b59a);
     this.shoreLanternGlassMat.opacity = shoreLit ? 0.82 : 0.5;
@@ -3107,6 +3108,11 @@ export class CoveEnvironment {
     const fireFlicker = 0.86 + Math.sin(elapsed * 11.5) * 0.09 + Math.cos(elapsed * 17.3) * 0.07;
     const baseFire = 0.32 + lStr * 0.52;
     this.campfireLight.intensity = baseFire * 0.95 * fireFlicker;
+    const distCamp = Math.hypot(
+      this.campfireLight.position.x - focusPos.x,
+      this.campfireLight.position.z - focusPos.z
+    );
+    this.campfireLight.visible = this.campfireLight.intensity > 0.02 && distCamp < 28;
     if (this.campfireHalo) {
       this.campfireHalo.scale.set(1.45, 1.45, 1);
       (this.campfireHalo.material as THREE.SpriteMaterial).opacity =
@@ -3134,8 +3140,19 @@ export class CoveEnvironment {
     for (const vWin of this.villageWindowMaterials) {
       vWin.color.copy(this.boathouseWindowMat.color);
     }
+    // Smart PointLight culling: disable all village/villa PointLights in bright midday,
+    // and at dusk/night only activate lights within 26m of the player to keep GPU shaders blazing fast!
+    const lampTargetIntensity = lStr * 1.15;
+    const lampWorldPos = this.tmpDirVec;
     for (const vLamp of this.villageLampLights) {
-      vLamp.intensity = lStr * 1.15;
+      vLamp.intensity = lampTargetIntensity;
+      if (lampTargetIntensity <= 0.02) {
+        vLamp.visible = false;
+      } else {
+        vLamp.getWorldPosition(lampWorldPos);
+        const dLamp = Math.hypot(lampWorldPos.x - focusPos.x, lampWorldPos.z - focusPos.z);
+        vLamp.visible = dLamp < 26;
+      }
     }
     for (const vGlass of this.villageLampGlassMaterials) {
       vGlass.color.setRGB(
