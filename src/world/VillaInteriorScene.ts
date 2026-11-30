@@ -367,12 +367,12 @@ export class VillaInteriorScene {
       metalness: 0.06
     });
     const wallAlabasterMat = new THREE.MeshStandardMaterial({
-      color: 0xfbf8f2,
-      roughness: 0.80
+      color: 0xefe9de,
+      roughness: 0.84
     });
     const wallWarmGreyMat = new THREE.MeshStandardMaterial({
-      color: 0xeee9df,
-      roughness: 0.82
+      color: 0xe4ddd1,
+      roughness: 0.85
     });
     const walnutMat = new THREE.MeshStandardMaterial({
       color: 0x5c3c24,
@@ -942,15 +942,15 @@ export class VillaInteriorScene {
     this.group.add(this.exitRingMesh);
 
     // =========================================================================
-    // 8. BRIGHT, CLEAN STUDIO ARCHITECTURAL LIGHTING (ONLY ACTIVE INDOORS!)
+    // 8. BALANCED LUXURY ARCHITECTURAL LIGHTING (OUTDOOR SUN IS TURNED OFF INDOORS!)
     // =========================================================================
-    // Crisp daylight sky fill + warm oak bounce
-    const hemi = new THREE.HemisphereLight(0xf6f9ff, 0x9e8264, 1.25);
+    // Soft daylight sky fill + warm oak floor bounce (rich contrast, zero glare!)
+    const hemi = new THREE.HemisphereLight(0xf2f6ff, 0x7c6248, 0.72);
     this.group.add(hemi);
     this.lights.push(hemi);
 
-    // Soft sunlit window directional key light casting clean architectural shadows
-    const sunKey = new THREE.DirectionalLight(0xfff4e0, 1.35);
+    // Gentle angled sunlit window key light casting clean architectural shadows
+    const sunKey = new THREE.DirectionalLight(0xfff1db, 0.95);
     sunKey.position.set(-7.5, 9.5, 5.5);
     sunKey.castShadow = true;
     sunKey.shadow.mapSize.set(1024, 1024);
@@ -965,18 +965,18 @@ export class VillaInteriorScene {
     this.group.add(sunKey);
     this.lights.push(sunKey);
 
-    // Warm 3000K architectural accent pools (Living Room, Bedside Lamp, Floor Lamp)
-    const livingLight = new THREE.PointLight(0xffe0b2, 1.85, 16, 1.4);
+    // Subtle warm 3000K architectural accent pools (Living Room, Bedside Lamp, Floor Lamp)
+    const livingLight = new THREE.PointLight(0xffdca8, 0.78, 15, 1.5);
     livingLight.position.set(-1.4, 3.6, 0.8);
     this.group.add(livingLight);
     this.lights.push(livingLight);
 
-    const bedLight = new THREE.PointLight(0xffd28f, 1.35, 11, 1.5);
+    const bedLight = new THREE.PointLight(0xffcf8a, 0.62, 10, 1.6);
     bedLight.position.set(2.4, 1.6, -3.6);
     this.group.add(bedLight);
     this.lights.push(bedLight);
 
-    const readLight = new THREE.PointLight(0xffd89c, 1.25, 10, 1.5);
+    const readLight = new THREE.PointLight(0xffd596, 0.58, 9, 1.6);
     readLight.position.set(4.3, 2.2, 1.1);
     this.group.add(readLight);
     this.lights.push(readLight);

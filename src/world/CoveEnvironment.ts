@@ -356,6 +356,13 @@ export class CoveEnvironment {
     this.refractionRT.setSize(rtW, rtH);
   }
 
+  public setOutdoorLightsVisible(visible: boolean): void {
+    this.sunLight.visible = visible;
+    this.hemiLight.visible = visible;
+    this.boathouseLantern.visible = visible;
+    this.campfireLight.visible = visible;
+  }
+
   public renderRefractionPass(
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,

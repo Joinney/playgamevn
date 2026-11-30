@@ -62,6 +62,7 @@ const ui = new UIManager(uiRoot, controller);
 const indoorBgColor = new THREE.Color(0x252830);
 controller.onMapTransition = (indoors: boolean, message: string) => {
   env.group.visible = !indoors;
+  env.setOutdoorLightsVisible(!indoors);
   skiff.boatGroup.visible = !indoors;
   wildlife.group.visible = !indoors;
   vfx.group.visible = !indoors;
