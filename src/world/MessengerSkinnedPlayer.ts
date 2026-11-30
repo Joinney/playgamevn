@@ -309,7 +309,8 @@ export class MessengerSkinnedPlayer {
     const bindAccessory = (
       geo: THREE.BufferGeometry,
       visible = true,
-      mat: THREE.Material | THREE.Material[] = this.material
+      mat: THREE.Material | THREE.Material[] = this.material,
+      attachSkeleton = false
     ): THREE.SkinnedMesh => {
       geo.computeVertexNormals();
       const sm = new THREE.SkinnedMesh(geo, mat);
@@ -317,7 +318,9 @@ export class MessengerSkinnedPlayer {
       sm.castShadow = true;
       sm.receiveShadow = true;
       sm.visible = visible;
-      roots.forEach((r) => sm.add(this.skeleton.bones[r]));
+      if (attachSkeleton) {
+        roots.forEach((r) => sm.add(this.skeleton.bones[r]));
+      }
       sm.bind(this.skeleton);
       sm.normalizeSkinWeights();
       this.root.add(sm);
@@ -359,9 +362,9 @@ export class MessengerSkinnedPlayer {
         baseGeo.addGroup(0, bodyIndices.length, 0);
         baseGeo.addGroup(bodyIndices.length, eyeIndices.length, 1);
 
-        this.baseMesh = bindAccessory(baseGeo, true, [this.skinMaterial, this.eyeMaterial]);
+        this.baseMesh = bindAccessory(baseGeo, true, [this.skinMaterial, this.eyeMaterial], true);
       } else {
-        this.baseMesh = bindAccessory(baseGeo, true, this.skinMaterial);
+        this.baseMesh = bindAccessory(baseGeo, true, this.skinMaterial, true);
       }
     }
 
