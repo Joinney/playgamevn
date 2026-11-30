@@ -76,11 +76,6 @@ controller.onMapTransition = (indoors: boolean, message: string) => {
   }
 };
 
-// Start the game with the player right inside their own luxury Ottervplay Villa!
-controller.spawnInsideVilla(true);
-camera.position.set(0.35, 16.2, 16.8);
-camera.lookAt(0.35, 0, 1.35);
-
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyJ') {
@@ -283,10 +278,15 @@ function applyViewportResolution(): void {
 
 window.addEventListener('resize', applyViewportResolution);
 
-const camLookTarget = new THREE.Vector3(-1.4, 0, 0.8);
+const camLookTarget = new THREE.Vector3(0.35, 0, 1.35);
 const desiredCamPos = new THREE.Vector3();
-let currentActionZoom = 1.0;
+let currentActionZoom = 0.72;
 const BASE_CAM_DIST = 30.8;
+
+// Start the game with the player right inside their own luxury Ottervplay Villa!
+controller.spawnInsideVilla(true);
+camera.position.set(0.35, 16.2, 16.8);
+camera.lookAt(0.35, 0, 1.35);
 const clock = new THREE.Clock();
 let perfFrameCount = 0;
 let perfTimeAccum = 0;
