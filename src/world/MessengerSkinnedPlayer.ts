@@ -401,7 +401,7 @@ export class MessengerSkinnedPlayer {
           if (minHy < maxHy) headMidY = (minHy + maxHy) * 0.5;
         }
         const sideCutY = headMidY - 0.015;
-        const capRimY = headMidY + 0.005;
+        const capRimY = headMidY + 0.024;
         for (let k = 0; k < posAttr.count; k++) {
           let vx = posAttr.getX(k);
           let vy = posAttr.getY(k);
@@ -409,7 +409,7 @@ export class MessengerSkinnedPlayer {
           // 1. Compress upper/back crown hair slightly inward so zero black tufts ever poke through the red cap!
           if (vy > capRimY && vz < 0.05) {
             const blend = THREE.MathUtils.clamp((vy - capRimY) / 0.045, 0, 1);
-            const shrink = 1 - blend * 0.16;
+            const shrink = 1 - blend * 0.12;
             vx *= shrink;
             vz *= shrink;
           }
@@ -749,8 +749,9 @@ export class MessengerSkinnedPlayer {
     brimGeo.computeVertexNormals();
 
     const brim = new THREE.Mesh(brimGeo, capRedMat);
-    brim.position.set(0, -r * 0.04, -r * 0.72);
-    brim.rotation.x = 0.20;
+    // Seamlessly join brim root flush with the crown rim (`y = -0.075r`) and angle visor smoothly backward!
+    brim.position.set(0, -r * 0.075, -r * 0.56);
+    brim.rotation.x = -0.04;
     brim.castShadow = true;
     brim.receiveShadow = true;
     capGroup.add(brim);
