@@ -406,10 +406,10 @@ export class MessengerSkinnedPlayer {
           let vx = posAttr.getX(k);
           let vy = posAttr.getY(k);
           let vz = posAttr.getZ(k);
-          // 1. Compress upper/back crown hair slightly inward so zero black tufts ever poke through the red cap!
-          if (vy > capRimY && vz < 0.05) {
-            const blend = THREE.MathUtils.clamp((vy - capRimY) / 0.045, 0, 1);
-            const shrink = 1 - blend * 0.12;
+          // 1. Compress upper/back crown hair slightly inward so zero black tufts ever poke through the tighter fitted red cap!
+          if (vy > capRimY) {
+            const blend = THREE.MathUtils.clamp((vy - capRimY) / 0.04, 0, 1);
+            const shrink = 1 - blend * 0.22;
             vx *= shrink;
             vz *= shrink;
           }
@@ -701,39 +701,39 @@ export class MessengerSkinnedPlayer {
 
     const r = headR;
 
-    // Sleek, fitted Backward Red Snapback Cap hugging `hair1`'s crown cleanly (compact, never oversized!)
+    // Tight, head-hugging Backward Red Snapback Cap (zero forehead overhang gap!)
     const capGroup = new THREE.Group();
-    capGroup.position.set(0, r * 0.01, -r * 0.03);
-    capGroup.rotation.x = -0.15;
+    capGroup.position.set(0, -r * 0.015, -r * 0.095);
+    capGroup.rotation.x = -0.14;
 
-    // Fitted 6-panel domed crown (tight, proportional silhouette!)
-    const crownGeo = new THREE.SphereGeometry(r * 1.03, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
-    crownGeo.scale(1.01, 0.84, 1.03);
+    // Fitted 6-panel domed crown hugging the exact head width & forehead cleanly
+    const crownGeo = new THREE.SphereGeometry(r * 0.94, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
+    crownGeo.scale(0.98, 0.86, 0.96);
     const crown = new THREE.Mesh(crownGeo, capCrownMat);
     crown.castShadow = true;
     crown.receiveShadow = true;
     capGroup.add(crown);
 
     // Cute subtle crown button on top (`nút chóp mũ`)
-    const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.075, 12, 8), capRedDarkMat);
+    const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.07, 12, 8), capRedDarkMat);
     topBtn.scale.set(1, 0.48, 1);
-    topBtn.position.set(0, r * 0.87, 0);
+    topBtn.position.set(0, r * 0.81, 0);
     capGroup.add(topBtn);
 
     // Sleek curved backward red visor / brim extending cleanly over the back of the neck (`-Z`)
     const brimShape = new THREE.Shape();
-    const bw = r * 0.84;
-    const bl = r * 1.02;
+    const bw = r * 0.78;
+    const bl = r * 0.96;
     brimShape.moveTo(-bw, 0);
     brimShape.quadraticCurveTo(-bw * 0.90, -bl * 0.86, 0, -bl);
     brimShape.quadraticCurveTo(bw * 0.90, -bl * 0.86, bw, 0);
-    brimShape.quadraticCurveTo(0, r * 0.18, -bw, 0);
+    brimShape.quadraticCurveTo(0, r * 0.16, -bw, 0);
 
     const brimGeo = new THREE.ExtrudeGeometry(brimShape, {
-      depth: r * 0.036,
+      depth: r * 0.034,
       bevelEnabled: true,
-      bevelThickness: r * 0.012,
-      bevelSize: r * 0.012,
+      bevelThickness: r * 0.011,
+      bevelSize: r * 0.011,
       bevelSegments: 2
     });
     brimGeo.rotateX(Math.PI / 2);
@@ -744,16 +744,15 @@ export class MessengerSkinnedPlayer {
       const bz = bp.getZ(i);
       // Keep the brim root 100% LEVEL with the crown rim; only curve gently toward the outer back tip!
       const tipFactor = THREE.MathUtils.clamp(-bz / bl, 0, 1);
-      const sideArch = -(bx * bx) / (bw * bw) * r * 0.06 * tipFactor;
-      const tipDip = -tipFactor * tipFactor * r * 0.05;
+      const sideArch = -(bx * bx) / (bw * bw) * r * 0.05 * tipFactor;
+      const tipDip = -tipFactor * tipFactor * r * 0.045;
       bp.setY(i, by + sideArch + tipDip);
     }
     brimGeo.computeVertexNormals();
 
     const brim = new THREE.Mesh(brimGeo, capRedMat);
-    // Exact bottom rim of crownGeo is at y = -0.108r; brim thickness is 0.036r downward,
-    // so y = -0.068r aligns the brim bottom 100% FLUSH & LEVEL with the crown rim!
-    brim.position.set(0, -r * 0.068, -r * 0.52);
+    // Exact bottom rim of crownGeo is at y = -0.101r; brim thickness is 0.034r downward -> y = -0.064r is 100% flush!
+    brim.position.set(0, -r * 0.064, -r * 0.45);
     brim.rotation.x = 0.0;
     brim.castShadow = true;
     brim.receiveShadow = true;
