@@ -368,12 +368,12 @@ export class MessengerSkinnedPlayer {
       }
     }
 
-    // 5. Load Hairs (1..6) + build Custom Hair #7: Spiky Black Anime Hair & Backward Red Snapback Cap!
+    // 5. Load Hairs (1..6) + build Custom Hair #7: Artist-sculpted black hair2 + Backward Red Snapback Cap!
     for (let i = 1; i <= 6; i++) {
       try {
         const geo = await this.client.load(`/assets/avatar/accessories/hair${i}.drc`);
         if (geo) {
-          this.hairMeshes.push(bindAccessory(geo, false));
+          this.hairMeshes.push(bindAccessory(geo, i === 2));
         }
       } catch (e) {
         console.warn(`Failed hair${i}.drc`, e);
@@ -649,14 +649,14 @@ export class MessengerSkinnedPlayer {
 
     const r = headR;
 
-    // Sleek, low-profile Backward Red Snapback Cap sitting snugly over `hair2`'s bangs!
+    // Sleek, low-profile Backward Red Snapback Cap sitting snugly down over `hair2`'s crown!
     const capGroup = new THREE.Group();
-    capGroup.position.set(0, r * 0.16, -r * 0.04);
-    capGroup.rotation.x = -0.22; // Iconic slightly tilted-back street snapback angle!
+    capGroup.position.set(0, -r * 0.03, -r * 0.05);
+    capGroup.rotation.x = -0.18; // Iconic slightly tilted-back street snapback angle!
 
-    // Smooth 6-panel domed crown (snug fit, NOT oversized helmet!)
-    const crownGeo = new THREE.SphereGeometry(r * 1.12, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
-    crownGeo.scale(1.04, 0.90, 1.07);
+    // Smooth 6-panel domed crown hugging the hair snugly (zero gap, never too high!)
+    const crownGeo = new THREE.SphereGeometry(r * 1.15, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    crownGeo.scale(1.06, 0.88, 1.09);
     const crown = new THREE.Mesh(crownGeo, capCrownMat);
     crown.castShadow = true;
     crown.receiveShadow = true;
