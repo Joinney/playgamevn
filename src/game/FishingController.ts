@@ -417,30 +417,17 @@ export class FishingController {
   }
 
   /**
-   * Spawns the player directly inside their luxury Ottervplay Villa interior on game start!
+   * Starts the player directly inside their luxury lakeside villa (`Ottervplay Villa`) on page load!
    */
-  public spawnInsideVilla(silent = false): void {
-    this.cancelActiveCast();
+  public spawnInsideVillaOnStart(): void {
     this.isIndoors = true;
-    this.doorCooldown = 1.0;
+    this.doorCooldown = 0.8;
     this.isSitting = false;
     this.skiff.sitBlend = 0;
-    this.isCharJumping = false;
-    this.charJumpVy = 0;
-    this.jumpOffset = 0;
-    this.fallTime = 0;
-    this.skiff.isJumping = false;
-    this.skiff.fallTime = 0;
-    this.skiff.isClimbing = false;
-    this.isMantling = false;
-    this.skiff.mantleProgress = 0;
-    this.charVelX = 0;
-    this.charVelZ = 0;
-
     this.skiff.waterDepth = 0;
-    this.skiff.setLocomotionMode('onFoot', 0.35, 0, 1.35, 0.15);
+    this.skiff.setLocomotionMode('onFoot', 0.25, 0, 1.35, 0.32);
     this.env.setReticle(0, 0, false);
-    this.onMapTransition?.(true, silent ? '' : 'Chào mừng về nhà · Ottervplay Villa');
+    this.onMapTransition?.(true, '');
     this.onStateChanged?.();
   }
 
@@ -707,6 +694,10 @@ export class FishingController {
     if (this.mode === 'showcase') {
       if (!this.isIndoors) {
         this.updateShowcaseAI(dt);
+      } else {
+        this.skiff.locoSpeed = 0;
+        this.idleTimer += dt;
+        this.skiff.idleDuration = this.idleTimer;
       }
     } else if (!modalOpen) {
       this.updatePlayerControls(dt);
