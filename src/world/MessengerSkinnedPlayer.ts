@@ -818,18 +818,16 @@ export class MessengerSkinnedPlayer {
           ray.direction.copy(rayDir);
 
           let bestDist = Infinity;
-          let snappedPt = basePt.clone().addScaledVector(avgN, 0.0022);
+          let snappedPt = basePt.clone().addScaledVector(avgN, 0.0032);
           let snappedN = avgN.clone();
-          let hitVertIdx = refVertIdx;
 
           for (const tri of nearbyTris) {
             if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
               const d = hitPt.distanceTo(ray.origin);
               if (d < bestDist && d < 0.14) {
                 bestDist = d;
-                snappedPt.copy(hitPt).addScaledVector(tri.n, 0.0020);
+                snappedPt.copy(hitPt).addScaledVector(tri.n, 0.0032);
                 snappedN.copy(tri.n);
-                hitVertIdx = tri.vIdx;
               }
             }
           }
@@ -837,17 +835,18 @@ export class MessengerSkinnedPlayer {
           positions.push(snappedPt.x, snappedPt.y, snappedPt.z);
           normals.push(snappedN.x, snappedN.y, snappedN.z);
           uvs.push(fu, fv);
+          // ALWAYS use the original emblem's uniform chest/bag skinning so arm/sleeve bones NEVER stretch a corner!
           skinIndices.push(
-            skinIdxAttr.getX(hitVertIdx),
-            skinIdxAttr.getY(hitVertIdx),
-            skinIdxAttr.getZ(hitVertIdx),
-            skinIdxAttr.getW(hitVertIdx)
+            skinIdxAttr.getX(refVertIdx),
+            skinIdxAttr.getY(refVertIdx),
+            skinIdxAttr.getZ(refVertIdx),
+            skinIdxAttr.getW(refVertIdx)
           );
           skinWeights.push(
-            skinWgtAttr.getX(hitVertIdx),
-            skinWgtAttr.getY(hitVertIdx),
-            skinWgtAttr.getZ(hitVertIdx),
-            skinWgtAttr.getW(hitVertIdx)
+            skinWgtAttr.getX(refVertIdx),
+            skinWgtAttr.getY(refVertIdx),
+            skinWgtAttr.getZ(refVertIdx),
+            skinWgtAttr.getW(refVertIdx)
           );
         }
       }
