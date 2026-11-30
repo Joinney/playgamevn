@@ -402,14 +402,22 @@ export class MessengerSkinnedPlayer {
         }
         const sideCutY = headMidY - 0.015;
         const capRimY = headMidY + 0.024;
+        const frontCapRimY = headMidY + 0.064;
         for (let k = 0; k < posAttr.count; k++) {
           let vx = posAttr.getX(k);
           let vy = posAttr.getY(k);
           let vz = posAttr.getZ(k);
-          // 1. Compress ONLY back/upper crown hair (`vz < 0.03`) inside the red cap — NEVER pull front forehead bangs inside the face!
+          // 1a. Compress back/side crown hair (`vz < 0.03`) inside the red cap
           if (vy > capRimY && vz < 0.03) {
             const blend = THREE.MathUtils.clamp((vy - capRimY) / 0.04, 0, 1);
             const shrink = 1 - blend * 0.22;
+            vx *= shrink;
+            vz *= shrink;
+          } else if (vy > frontCapRimY) {
+            // 1b. Gently tuck ONLY the high tips above the front cap rim (`vy > frontCapRimY`) inside the cap
+            //     so forehead bangs stay 100% full & fluffy with ZERO spikes poking through the red dome!
+            const blend = THREE.MathUtils.clamp((vy - frontCapRimY) / 0.03, 0, 1);
+            const shrink = 1 - blend * 0.16;
             vx *= shrink;
             vz *= shrink;
           }
