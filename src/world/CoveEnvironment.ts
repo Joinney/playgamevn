@@ -215,8 +215,8 @@ export class CoveEnvironment {
     this.scene.add(this.group);
     this.group.add(this.aboveWaterGroup);
 
-    const rtW = Math.min(640, Math.max(2, Math.floor(window.innerWidth * 0.42)));
-    const rtH = Math.min(400, Math.max(2, Math.floor(window.innerHeight * 0.42)));
+    const rtW = Math.max(2, Math.floor(window.innerWidth * 0.5));
+    const rtH = Math.max(2, Math.floor(window.innerHeight * 0.5));
     const depthTex = new THREE.DepthTexture(rtW, rtH);
     depthTex.type = THREE.UnsignedIntType;
     depthTex.format = THREE.DepthFormat;
@@ -351,8 +351,8 @@ export class CoveEnvironment {
   }
 
   public setSize(width: number, height: number, _dpr: number): void {
-    const rtW = Math.min(640, Math.max(2, Math.floor(width * 0.42)));
-    const rtH = Math.min(400, Math.max(2, Math.floor(height * 0.42)));
+    const rtW = Math.max(2, Math.floor(width * 0.5));
+    const rtH = Math.max(2, Math.floor(height * 0.5));
     this.refractionRT.setSize(rtW, rtH);
   }
 

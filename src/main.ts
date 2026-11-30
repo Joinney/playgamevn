@@ -433,12 +433,12 @@ function animate(): void {
     waveSim.step(renderer, dt);
   }
 
-  // 2. Interleave Shadow Map (odd frames) & Underwater Refraction Pass (even frames)
-  //    so NO single frame ever runs both heavy render passes simultaneously — silky smooth 60 FPS!
+  // 2. Update Shadow Map on alternating frames (smooth 30Hz shadows) + full-rate Underwater Refraction Pass
+  //    so the lake water stays 100% crisp and identical to before with zero camera-lag shimmer!
   if (frameCounter <= 2 || frameCounter % 2 === 1) {
     renderer.shadowMap.needsUpdate = true;
   }
-  if (!controller.isIndoors && (frameCounter <= 2 || frameCounter % 2 === 0)) {
+  if (!controller.isIndoors) {
     env.renderRefractionPass(renderer, scene, camera);
   }
 
