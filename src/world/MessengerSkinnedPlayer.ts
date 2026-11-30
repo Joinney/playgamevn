@@ -503,7 +503,10 @@ export class MessengerSkinnedPlayer {
     const totalHairs = this.hairMeshes.length + (this.customBackwardCapHair ? 1 : 0);
     const hairIdx = ((selection.hairIndex % totalHairs) + totalHairs) % totalHairs;
     const isCustomCap = this.customBackwardCapHair !== null && hairIdx === this.hairMeshes.length;
-    this.hairMeshes.forEach((m, i) => { m.visible = !isCustomCap && i === hairIdx; });
+    // When wearing our custom Backward Red Cap, show artist-sculpted `hair2` (index 1, messy spiky black anime bangs!) underneath!
+    this.hairMeshes.forEach((m, i) => {
+      m.visible = isCustomCap ? i === 1 : i === hairIdx;
+    });
     if (this.customBackwardCapHair) {
       this.customBackwardCapHair.visible = isCustomCap;
     }
@@ -520,8 +523,78 @@ export class MessengerSkinnedPlayer {
   }
 
   /**
-   * Builds the custom spiky black anime hair + backward red snapback baseball cap
-   * mounted directly onto the head bone (`bones[5]`) so it follows all head animations cleanly!
+   * Paints a crisp 512x256 6-panel red snapback cap texture with clean stitching seams
+   * and the iconic centered front keyhole cutout + adjustable snapback strap!
+   */
+  private createBackwardCapTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+
+    // Rich vibrant crimson-red cotton twill base
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#e33b2b');
+    grad.addColorStop(0.75, '#d43022');
+    grad.addColorStop(1, '#ba261a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+
+    // 6 clean vertical panel seam lines converging to the crown button
+    ctx.strokeStyle = 'rgba(110, 16, 12, 0.42)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 6; i++) {
+      const x = (i / 6) * 512 + 42;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 256);
+      ctx.stroke();
+    }
+
+    // Crisp bottom sweatband/rim trim line
+    ctx.fillStyle = '#9e1c13';
+    ctx.fillRect(0, 240, 512, 16);
+
+    // Iconic FRONT snapback keyhole arch + adjustable strap centered at u = 0.25 (+Z front of SphereGeometry!)
+    const cx = 128; // SphereGeometry u=0.25 faces +Z!
+    // Dark charcoal keyhole arch cutout
+    ctx.fillStyle = '#23242a';
+    ctx.beginPath();
+    ctx.arc(cx, 224, 34, Math.PI, 0, false);
+    ctx.lineTo(cx + 34, 256);
+    ctx.lineTo(cx - 34, 256);
+    ctx.closePath();
+    ctx.fill();
+
+    // Clean dark border around keyhole arch
+    ctx.strokeStyle = '#18181c';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Horizontal red snapback strap crossing the lower keyhole
+    ctx.fillStyle = '#e03929';
+    ctx.fillRect(cx - 38, 222, 76, 22);
+    ctx.strokeStyle = '#18181c';
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(cx - 38, 222, 76, 22);
+
+    // Subtle snapback adjustment dots
+    ctx.fillStyle = '#991b12';
+    for (let d = -2; d <= 2; d++) {
+      ctx.beginPath();
+      ctx.arc(cx + d * 11, 233, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  /**
+   * Builds a sleek, studio-grade 3D Backward Red Snapback Cap fitted snugly over
+   * the artist-sculpted messy black anime hair (`hair2.drc`) and mounted to `bones[5]`!
    */
   private buildBackwardRedCapAndHair(
     baseGeo: THREE.BufferGeometry | null,
@@ -530,7 +603,7 @@ export class MessengerSkinnedPlayer {
     const headBone = this.bones[5];
     if (!headBone) return;
 
-    // Measure exact head sphere center & radius from baseGeo vertices (`y > 1.30`)
+    // Measure exact head sphere center & radius from baseGeo vertices (`y > 1.34`)
     this.root.updateMatrixWorld(true);
     let headCenterWorld = new THREE.Vector3(0, 1.54, 0.01);
     let headR = 0.145;
@@ -548,179 +621,84 @@ export class MessengerSkinnedPlayer {
         const c = box.getCenter(new THREE.Vector3());
         const sz = box.getSize(new THREE.Vector3());
         headCenterWorld.copy(c);
-        headR = Math.max(0.12, Math.min(0.17, (sz.x + sz.z) * 0.25));
+        headR = Math.max(0.125, Math.min(0.165, (sz.x + sz.z) * 0.25));
       }
     }
 
-    // Convert head center from character-root space into bones[5] local space
     const headCenterInBone = headBone.worldToLocal(this.root.localToWorld(headCenterWorld.clone()));
 
     const g = new THREE.Group();
     g.position.copy(headCenterInBone);
 
-    const hairBlackMat = new THREE.MeshToonMaterial({
-      color: 0x1d1e24,
-      gradientMap: outfitGrad
+    const capTex = this.createBackwardCapTexture();
+    const capCrownMat = new THREE.MeshToonMaterial({
+      map: capTex,
+      gradientMap: outfitGrad,
+      side: THREE.DoubleSide
     });
     const capRedMat = new THREE.MeshToonMaterial({
-      color: 0xd93629,
+      color: 0xd93326,
       gradientMap: outfitGrad,
       side: THREE.DoubleSide
     });
     const capRedDarkMat = new THREE.MeshToonMaterial({
-      color: 0xa62219,
+      color: 0xa61f16,
       gradientMap: outfitGrad,
       side: THREE.DoubleSide
-    });
-    const strapDarkMat = new THREE.MeshToonMaterial({
-      color: 0x26272c,
-      gradientMap: outfitGrad
     });
 
     const r = headR;
 
-    // 1. Snug inner black hair shell covering crown, sides & back of head cleanly
-    const hairShell = new THREE.Mesh(
-      new THREE.SphereGeometry(r * 1.07, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.72),
-      hairBlackMat
-    );
-    hairShell.position.set(0, r * 0.04, -r * 0.04);
-    hairShell.castShadow = true;
-    g.add(hairShell);
-
-    // Helper: Sculpted tapered anime hair lock
-    const addHairLock = (
-      x: number,
-      y: number,
-      z: number,
-      rx: number,
-      ry: number,
-      rz: number,
-      rad: number,
-      len: number,
-      flatZ = 0.58
-    ) => {
-      const lGeo = new THREE.ConeGeometry(rad, len, 6);
-      lGeo.translate(0, -len * 0.45, 0);
-      lGeo.scale(1, 1, flatZ);
-      const lock = new THREE.Mesh(lGeo, hairBlackMat);
-      lock.position.set(x, y, z);
-      lock.rotation.set(rx, ry, rz);
-      lock.castShadow = true;
-      g.add(lock);
-    };
-
-    // 2. Signature spiky black anime front bangs peeking out under the front cap strap!
-    //    (Left flared tuft, center V-bangs, right brow locks — matching reference image!)
-    addHairLock(r * 0.78, r * 0.42, r * 0.62, -0.35, 0.45, 0.88, r * 0.28, r * 0.82);  // Iconic flared left-side spike
-    addHairLock(r * 0.46, r * 0.46, r * 0.86, -0.22, 0.18, 0.34, r * 0.25, r * 0.66);  // Left-mid bang
-    addHairLock(r * 0.10, r * 0.48, r * 0.96, -0.18, 0.05, 0.10, r * 0.26, r * 0.68);  // Center-left sharp bang
-    addHairLock(-r * 0.22, r * 0.46, r * 0.93, -0.18, -0.12, -0.22, r * 0.24, r * 0.62); // Center-right bang
-    addHairLock(-r * 0.56, r * 0.42, r * 0.80, -0.24, -0.28, -0.45, r * 0.24, r * 0.66); // Right brow bang
-    addHairLock(-r * 0.86, r * 0.34, r * 0.46, -0.15, -0.55, -0.68, r * 0.22, r * 0.70); // Right sideburn tuft
-
-    // Sideburns framing both ears & messy nape locks peeking out below the backward brim!
-    addHairLock(r * 0.92, r * 0.12, r * 0.14, 0.08, 0.20, 0.18, r * 0.20, r * 0.68);
-    addHairLock(-r * 0.92, r * 0.12, r * 0.14, 0.08, -0.20, -0.18, r * 0.20, r * 0.68);
-    for (let i = -2; i <= 2; i++) {
-      const ang = i * 0.38;
-      addHairLock(
-        Math.sin(ang) * r * 0.84,
-        -r * 0.18,
-        -Math.cos(ang) * r * 0.86,
-        0.52,
-        ang,
-        i * 0.14,
-        r * 0.24,
-        r * 0.72
-      );
-    }
-
-    // 3. Backward Red Snapback Baseball Cap (`mũ lưỡi trai đỏ đội ngược`)!
+    // Sleek, low-profile Backward Red Snapback Cap sitting snugly over `hair2`'s bangs!
     const capGroup = new THREE.Group();
-    capGroup.position.set(0, r * 0.26, -r * 0.03);
-    capGroup.rotation.x = -0.18; // Tilted slightly back like the reference art!
+    capGroup.position.set(0, r * 0.16, -r * 0.04);
+    capGroup.rotation.x = -0.22; // Iconic slightly tilted-back street snapback angle!
 
-    // 6-Panel Domed Red Crown
-    const crownGeo = new THREE.SphereGeometry(r * 1.18, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    crownGeo.scale(1.02, 0.96, 1.06);
-    const crown = new THREE.Mesh(crownGeo, capRedMat);
+    // Smooth 6-panel domed crown (snug fit, NOT oversized helmet!)
+    const crownGeo = new THREE.SphereGeometry(r * 1.12, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
+    crownGeo.scale(1.04, 0.90, 1.07);
+    const crown = new THREE.Mesh(crownGeo, capCrownMat);
     crown.castShadow = true;
     crown.receiveShadow = true;
     capGroup.add(crown);
 
-    // Subtle dark-crimson cap rim band
-    const rimBand = new THREE.Mesh(
-      new THREE.TorusGeometry(r * 1.17, r * 0.045, 8, 28),
-      capRedDarkMat
-    );
-    rimBand.rotation.x = Math.PI / 2;
-    rimBand.scale.set(1.02, 1.06, 1.0);
-    rimBand.position.y = -r * 0.09;
-    capGroup.add(rimBand);
-
-    // Cute red top crown button (`nút chóp mũ`)
-    const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.10, 10, 8), capRedDarkMat);
-    topBtn.scale.set(1, 0.55, 1);
-    topBtn.position.set(0, r * 1.13, 0);
+    // Cute subtle crown button on top (`nút chóp mũ`)
+    const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.085, 12, 8), capRedDarkMat);
+    topBtn.scale.set(1, 0.48, 1);
+    topBtn.position.set(0, r * 1.01, 0);
     capGroup.add(topBtn);
 
-    // Signature FRONT snapback keyhole arch & adjustable strap (facing +Z forehead!)
-    const keyhole = new THREE.Mesh(
-      new THREE.CylinderGeometry(r * 0.28, r * 0.30, r * 0.08, 14, 1, false, 0, Math.PI),
-      strapDarkMat
-    );
-    keyhole.rotation.x = Math.PI / 2;
-    keyhole.rotation.z = Math.PI;
-    keyhole.position.set(0, r * 0.12, r * 1.17);
-    capGroup.add(keyhole);
-
-    const frontStrap = new THREE.Mesh(
-      new THREE.BoxGeometry(r * 0.62, r * 0.15, r * 0.09),
-      capRedMat
-    );
-    frontStrap.position.set(0, r * 0.03, r * 1.20);
-    capGroup.add(frontStrap);
-
-    const strapOutline = new THREE.Mesh(
-      new THREE.BoxGeometry(r * 0.66, r * 0.04, r * 0.095),
-      strapDarkMat
-    );
-    strapOutline.position.set(0, r * 0.11, r * 1.20);
-    capGroup.add(strapOutline);
-
-    // Curved Backward Red Visor / Brim extending toward -Z (back of neck)!
+    // Sleek curved backward red visor / brim extending cleanly over the back of the neck (`-Z`)
     const brimShape = new THREE.Shape();
-    const bw = r * 1.02;
-    const bl = r * 1.18;
+    const bw = r * 0.96;
+    const bl = r * 1.32;
     brimShape.moveTo(-bw, 0);
-    brimShape.quadraticCurveTo(-bw * 0.92, -bl * 0.88, 0, -bl);
-    brimShape.quadraticCurveTo(bw * 0.92, -bl * 0.88, bw, 0);
-    brimShape.quadraticCurveTo(0, r * 0.18, -bw, 0);
+    brimShape.quadraticCurveTo(-bw * 0.90, -bl * 0.86, 0, -bl);
+    brimShape.quadraticCurveTo(bw * 0.90, -bl * 0.86, bw, 0);
+    brimShape.quadraticCurveTo(0, r * 0.22, -bw, 0);
 
     const brimGeo = new THREE.ExtrudeGeometry(brimShape, {
-      depth: r * 0.065,
+      depth: r * 0.042,
       bevelEnabled: true,
-      bevelThickness: r * 0.02,
-      bevelSize: r * 0.02,
+      bevelThickness: r * 0.015,
+      bevelSize: r * 0.015,
       bevelSegments: 2
     });
     brimGeo.rotateX(Math.PI / 2);
-    // Subtle natural downward curve on the visor tip
     const bp = brimGeo.attributes.position;
     for (let i = 0; i < bp.count; i++) {
       const bx = bp.getX(i);
       const by = bp.getY(i);
       const bz = bp.getZ(i);
-      const sideArch = -(bx * bx) / (bw * bw) * r * 0.16;
-      const tipDip = -(bz * bz) / (bl * bl) * r * 0.06;
+      const sideArch = -(bx * bx) / (bw * bw) * r * 0.14;
+      const tipDip = -(bz * bz) / (bl * bl) * r * 0.05;
       bp.setY(i, by + sideArch + tipDip);
     }
     brimGeo.computeVertexNormals();
 
     const brim = new THREE.Mesh(brimGeo, capRedMat);
-    brim.position.set(0, -r * 0.04, -r * 0.84);
-    brim.rotation.x = 0.22; // Angles brim naturally down over the nape!
+    brim.position.set(0, -r * 0.06, -r * 0.78);
+    brim.rotation.x = 0.18;
     brim.castShadow = true;
     brim.receiveShadow = true;
     capGroup.add(brim);
