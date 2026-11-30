@@ -1,0 +1,575 @@
+import * as THREE from 'three';
+
+/**
+ * Clones `hair1.drc` and trims long sideburn locks & upper-crown vertices so it sits
+ * cleanly under the fitted Backward Red Snapback Cap with full forehead bangs!
+ */
+export function buildTrimmedCapHairGeometry(
+  hair1Geo: THREE.BufferGeometry,
+  baseGeo: THREE.BufferGeometry | null
+): THREE.BufferGeometry {
+  const trimmedGeo = hair1Geo.clone();
+  const posAttr = trimmedGeo.attributes.position as THREE.BufferAttribute;
+  if (!posAttr) return trimmedGeo;
+
+  let headMidY = 1.50;
+  if (baseGeo && baseGeo.attributes.position) {
+    const bp = baseGeo.attributes.position;
+    let minHy = Infinity;
+    let maxHy = -Infinity;
+    for (let k = 0; k < bp.count; k++) {
+      const vy = bp.getY(k);
+      if (vy > 1.34) {
+        if (vy < minHy) minHy = vy;
+        if (vy > maxHy) maxHy = vy;
+      }
+    }
+    if (minHy < maxHy) headMidY = (minHy + maxHy) * 0.5;
+  }
+
+  const sideCutY = headMidY - 0.015;
+  const capRimY = headMidY + 0.024;
+  const frontCapRimY = headMidY + 0.064;
+  for (let k = 0; k < posAttr.count; k++) {
+    let vx = posAttr.getX(k);
+    let vy = posAttr.getY(k);
+    let vz = posAttr.getZ(k);
+    // 1a. Compress back/side crown hair (`vz < 0.03`) inside the red cap
+    if (vy > capRimY && vz < 0.03) {
+      const blend = THREE.MathUtils.clamp((vy - capRimY) / 0.04, 0, 1);
+      const shrink = 1 - blend * 0.22;
+      vx *= shrink;
+      vz *= shrink;
+    } else if (vy > frontCapRimY) {
+      // 1b. Gently tuck ONLY the high tips above the front cap rim inside the cap
+      const blend = THREE.MathUtils.clamp((vy - frontCapRimY) / 0.03, 0, 1);
+      const shrink = 1 - blend * 0.16;
+      vx *= shrink;
+      vz *= shrink;
+    }
+    // 2. Shorten long sideburn locks (`hai bên mai`) cleanly to mid-ear level
+    if (Math.abs(vx) > 0.072 && vz > -0.055 && vy < sideCutY) {
+      const excess = sideCutY - vy;
+      vy = sideCutY - excess * 0.12;
+      const pullIn = Math.min(0.14, excess * 0.65);
+      vx *= 1 - pullIn;
+      vz *= 1 - pullIn * 0.5;
+    }
+    posAttr.setXYZ(k, vx, vy, vz);
+  }
+  posAttr.needsUpdate = true;
+  trimmedGeo.computeVertexNormals();
+  return trimmedGeo;
+}
+
+/**
+ * Paints a crisp 512x256 6-panel red snapback cap texture with clean stitching seams
+ * and the centered front keyhole arch + adjustable snapback strap.
+ */
+function createBackwardCapTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#e33b2b');
+  grad.addColorStop(0.75, '#d43022');
+  grad.addColorStop(1, '#ba261a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  ctx.strokeStyle = 'rgba(110, 16, 12, 0.42)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 6; i++) {
+    const x = (i / 6) * 512 + 42;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 256);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#9e1c13';
+  ctx.fillRect(0, 240, 512, 16);
+
+  const cx = 128; // SphereGeometry u=0.25 faces +Z front!
+  ctx.fillStyle = '#23242a';
+  ctx.beginPath();
+  ctx.arc(cx, 224, 34, Math.PI, 0, false);
+  ctx.lineTo(cx + 34, 256);
+  ctx.lineTo(cx - 34, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#18181c';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.fillStyle = '#e03929';
+  ctx.fillRect(cx - 38, 222, 76, 22);
+  ctx.strokeStyle = '#18181c';
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(cx - 38, 222, 76, 22);
+
+  ctx.fillStyle = '#991b12';
+  for (let d = -2; d <= 2; d++) {
+    ctx.beginPath();
+    ctx.arc(cx + d * 11, 233, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Builds the fitted 3D Backward Red Snapback Baseball Cap mounted directly to `headBone` (`bones[5]`).
+ */
+export function createBackwardRedCapGroup(
+  root: THREE.Group,
+  headBone: THREE.Bone,
+  baseGeo: THREE.BufferGeometry | null,
+  outfitGrad: THREE.DataTexture
+): THREE.Group {
+  root.updateMatrixWorld(true);
+  const headCenterWorld = new THREE.Vector3(0, 1.54, 0.01);
+  let headR = 0.145;
+  if (baseGeo && baseGeo.attributes.position) {
+    const p = baseGeo.attributes.position;
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      if (v.y > 1.34) box.expandByPoint(v);
+    }
+    if (!box.isEmpty()) {
+      const c = box.getCenter(new THREE.Vector3());
+      const sz = box.getSize(new THREE.Vector3());
+      headCenterWorld.copy(c);
+      headR = Math.max(0.125, Math.min(0.165, (sz.x + sz.z) * 0.25));
+    }
+  }
+
+  const headCenterInBone = headBone.worldToLocal(root.localToWorld(headCenterWorld.clone()));
+  const g = new THREE.Group();
+  g.position.copy(headCenterInBone);
+
+  const capTex = createBackwardCapTexture();
+  const capCrownMat = new THREE.MeshToonMaterial({
+    map: capTex,
+    gradientMap: outfitGrad,
+    side: THREE.DoubleSide
+  });
+  const capRedMat = new THREE.MeshToonMaterial({
+    color: 0xd93326,
+    gradientMap: outfitGrad,
+    side: THREE.DoubleSide
+  });
+  const capRedDarkMat = new THREE.MeshToonMaterial({
+    color: 0xa61f16,
+    gradientMap: outfitGrad,
+    side: THREE.DoubleSide
+  });
+
+  const r = headR;
+  const capGroup = new THREE.Group();
+  capGroup.position.set(0, -r * 0.015, -r * 0.095);
+  capGroup.rotation.x = -0.14;
+
+  const crownGeo = new THREE.SphereGeometry(r * 0.94, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
+  crownGeo.scale(0.98, 0.86, 0.96);
+  const crown = new THREE.Mesh(crownGeo, capCrownMat);
+  crown.castShadow = true;
+  crown.receiveShadow = true;
+  capGroup.add(crown);
+
+  const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.07, 12, 8), capRedDarkMat);
+  topBtn.scale.set(1, 0.48, 1);
+  topBtn.position.set(0, r * 0.81, 0);
+  capGroup.add(topBtn);
+
+  const brimShape = new THREE.Shape();
+  const bw = r * 0.78;
+  const bl = r * 0.96;
+  brimShape.moveTo(-bw, 0);
+  brimShape.quadraticCurveTo(-bw * 0.90, -bl * 0.86, 0, -bl);
+  brimShape.quadraticCurveTo(bw * 0.90, -bl * 0.86, bw, 0);
+  brimShape.quadraticCurveTo(0, r * 0.16, -bw, 0);
+
+  const brimGeo = new THREE.ExtrudeGeometry(brimShape, {
+    depth: r * 0.034,
+    bevelEnabled: true,
+    bevelThickness: r * 0.011,
+    bevelSize: r * 0.011,
+    bevelSegments: 2
+  });
+  brimGeo.rotateX(Math.PI / 2);
+  const bp = brimGeo.attributes.position;
+  for (let i = 0; i < bp.count; i++) {
+    const bx = bp.getX(i);
+    const by = bp.getY(i);
+    const bz = bp.getZ(i);
+    const tipFactor = THREE.MathUtils.clamp(-bz / bl, 0, 1);
+    const sideArch = -(bx * bx) / (bw * bw) * r * 0.05 * tipFactor;
+    const tipDip = -tipFactor * tipFactor * r * 0.045;
+    bp.setY(i, by + sideArch + tipDip);
+  }
+  brimGeo.computeVertexNormals();
+
+  const brim = new THREE.Mesh(brimGeo, capRedMat);
+  brim.position.set(0, -r * 0.064, -r * 0.45);
+  brim.rotation.x = 0.0;
+  brim.castShadow = true;
+  brim.receiveShadow = true;
+  capGroup.add(brim);
+
+  g.add(capGroup);
+  return g;
+}
+
+/**
+ * Loads `/assets/vdt-logo.png`, crops border artifacts, keys out the red leather background cleanly,
+ * and tints the crisp VDT + swoosh graphic either white (for the red bag) or crimson red (for the white hoodie).
+ */
+export function createVdtLogoTexture(tintHex: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 320;
+  const ctx = c.getContext('2d')!;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  const tint = new THREE.Color(tintHex);
+  const tr = Math.round(tint.r * 255);
+  const tg = Math.round(tint.g * 255);
+  const tb = Math.round(tint.b * 255);
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    ctx.clearRect(0, 0, c.width, c.height);
+    const cropL = Math.round(img.width * 0.03);
+    const cropR = Math.round(img.width * 0.05);
+    const cropT = Math.round(img.height * 0.03);
+    const cropB = Math.round(img.height * 0.03);
+    ctx.drawImage(
+      img,
+      cropL,
+      cropT,
+      img.width - cropL - cropR,
+      img.height - cropT - cropB,
+      0,
+      0,
+      c.width,
+      c.height
+    );
+    const id = ctx.getImageData(0, 0, c.width, c.height);
+    const d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const g = d[i + 1];
+      const b = d[i + 2];
+      const gbMin = Math.min(g, b);
+      const alpha = THREE.MathUtils.clamp((gbMin - 108) / 88, 0, 1);
+      d[i] = tr;
+      d[i + 1] = tg;
+      d[i + 2] = tb;
+      d[i + 3] = Math.round(alpha * 255);
+    }
+    ctx.putImageData(id, 0, 0);
+    tex.needsUpdate = true;
+  };
+  img.src = '/assets/vdt-logo.png';
+  return tex;
+}
+
+/**
+ * Surgically removes the two flat emblem polygon islands on `top1.drc` (chest emblem + red bag emblem)
+ * and builds surface-conformal curved 6x4 skinned decal meshes with uniform chest/bag bone skinning!
+ */
+export function replaceTop1EmblemsWithVdt(geo: THREE.BufferGeometry): {
+  cleanedGeo: THREE.BufferGeometry;
+  chestDecalGeo?: THREE.BufferGeometry;
+  bagDecalGeo?: THREE.BufferGeometry;
+} {
+  const pos = geo.attributes.position;
+  const idx = geo.index;
+  const skinIdxAttr = geo.attributes.skinIndex;
+  const skinWgtAttr = geo.attributes.skinWeight;
+  if (!pos || !idx || !skinIdxAttr || !skinWgtAttr) {
+    return { cleanedGeo: geo };
+  }
+
+  const triCount = Math.floor(idx.count / 3);
+  const arr = idx.array;
+
+  const vertToKey: string[] = new Array(pos.count);
+  for (let v = 0; v < pos.count; v++) {
+    vertToKey[v] = `${Math.round(pos.getX(v) * 1500)}_${Math.round(pos.getY(v) * 1500)}_${Math.round(pos.getZ(v) * 1500)}`;
+  }
+
+  const keyToTris = new Map<string, number[]>();
+  for (let t = 0; t < triCount; t++) {
+    for (let c = 0; c < 3; c++) {
+      const k = vertToKey[arr[t * 3 + c]];
+      let list = keyToTris.get(k);
+      if (!list) {
+        list = [];
+        keyToTris.set(k, list);
+      }
+      list.push(t);
+    }
+  }
+
+  const visited = new Uint8Array(triCount);
+  const chestTris: number[] = [];
+  const bagTris: number[] = [];
+  const removeSet = new Set<number>();
+
+  const p0 = new THREE.Vector3();
+  const p1 = new THREE.Vector3();
+  const p2 = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const nTmp = new THREE.Vector3();
+
+  for (let t = 0; t < triCount; t++) {
+    if (visited[t]) continue;
+    const comp: number[] = [];
+    const stack = [t];
+    visited[t] = 1;
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      comp.push(cur);
+      for (let c = 0; c < 3; c++) {
+        const k = vertToKey[arr[cur * 3 + c]];
+        const nbrs = keyToTris.get(k);
+        if (nbrs) {
+          for (const nt of nbrs) {
+            if (!visited[nt]) {
+              visited[nt] = 1;
+              stack.push(nt);
+            }
+          }
+        }
+      }
+    }
+
+    if (comp.length > 36) continue;
+
+    const box = new THREE.Box3();
+    const avgN = new THREE.Vector3();
+    const verts: THREE.Vector3[] = [];
+    for (const ct of comp) {
+      const i0 = arr[ct * 3];
+      const i1 = arr[ct * 3 + 1];
+      const i2 = arr[ct * 3 + 2];
+      p0.fromBufferAttribute(pos, i0);
+      p1.fromBufferAttribute(pos, i1);
+      p2.fromBufferAttribute(pos, i2);
+      box.expandByPoint(p0);
+      box.expandByPoint(p1);
+      box.expandByPoint(p2);
+      verts.push(p0.clone(), p1.clone(), p2.clone());
+      e1.subVectors(p1, p0);
+      e2.subVectors(p2, p0);
+      nTmp.crossVectors(e1, e2);
+      avgN.add(nTmp);
+    }
+
+    const diag = box.min.distanceTo(box.max);
+    if (diag > 0.17 || avgN.lengthSq() < 1e-10) continue;
+    avgN.normalize();
+
+    const center = box.getCenter(new THREE.Vector3());
+    let minProj = Infinity;
+    let maxProj = -Infinity;
+    for (const v of verts) {
+      const proj = v.clone().sub(center).dot(avgN);
+      if (proj < minProj) minProj = proj;
+      if (proj > maxProj) maxProj = proj;
+    }
+    if (maxProj - minProj > 0.025) continue;
+
+    if (center.z > 0.05 && center.y > 1.05 && center.y < 1.38 && avgN.z > 0.45) {
+      for (const ct of comp) {
+        chestTris.push(ct);
+        removeSet.add(ct);
+      }
+    } else if (center.z < -0.05 && center.y > 0.72 && center.y < 1.32 && avgN.z < -0.35) {
+      for (const ct of comp) {
+        bagTris.push(ct);
+        removeSet.add(ct);
+      }
+    }
+  }
+
+  const kept: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    if (!removeSet.has(t)) {
+      kept.push(arr[t * 3], arr[t * 3 + 1], arr[t * 3 + 2]);
+    }
+  }
+  if (removeSet.size > 0) {
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(kept), 1));
+  }
+
+  const buildConformalDecal = (
+    tris: number[],
+    targetW: number,
+    shiftU: number,
+    shiftV: number,
+    tiltRad: number
+  ): THREE.BufferGeometry | undefined => {
+    if (tris.length === 0) return undefined;
+
+    const avgN = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    const pts: THREE.Vector3[] = [];
+    const refVertIdx = arr[tris[0] * 3];
+
+    for (const ct of tris) {
+      const i0 = arr[ct * 3];
+      const i1 = arr[ct * 3 + 1];
+      const i2 = arr[ct * 3 + 2];
+      p0.fromBufferAttribute(pos, i0);
+      p1.fromBufferAttribute(pos, i1);
+      p2.fromBufferAttribute(pos, i2);
+      pts.push(p0.clone(), p1.clone(), p2.clone());
+      e1.subVectors(p1, p0);
+      e2.subVectors(p2, p0);
+      nTmp.crossVectors(e1, e2);
+      avgN.add(nTmp);
+    }
+    for (const p of pts) center.add(p);
+    center.divideScalar(pts.length);
+    avgN.normalize();
+
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    const baseU = new THREE.Vector3().crossVectors(worldUp, avgN).normalize();
+    const baseV = new THREE.Vector3().crossVectors(avgN, baseU).normalize();
+    const cosT = Math.cos(tiltRad);
+    const sinT = Math.sin(tiltRad);
+    const U = baseU.clone().multiplyScalar(cosT).addScaledVector(baseV, sinT).normalize();
+    const V = baseV.clone().multiplyScalar(cosT).addScaledVector(baseU, -sinT).normalize();
+
+    let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+    for (const p of pts) {
+      const rel = p.clone().sub(center);
+      const du = rel.dot(U);
+      const dv = rel.dot(V);
+      if (du < minU) minU = du;
+      if (du > maxU) maxU = du;
+      if (dv < minV) minV = dv;
+      if (dv > maxV) maxV = dv;
+    }
+
+    const midU = (minU + maxU) * 0.5 + shiftU;
+    const midV = (minV + maxV) * 0.5 + shiftV;
+    center.addScaledVector(U, midU).addScaledVector(V, midV);
+
+    const targetH = targetW / 1.62;
+    const hw = targetW * 0.5;
+    const hh = targetH * 0.5;
+
+    const nearbyTris: { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; n: THREE.Vector3 }[] = [];
+    const searchR = targetW * 1.45;
+    for (let k = 0; k < kept.length; k += 3) {
+      const ia = kept[k], ib = kept[k + 1], ic = kept[k + 2];
+      const va = new THREE.Vector3().fromBufferAttribute(pos, ia);
+      if (va.distanceTo(center) > searchR) continue;
+      const vb = new THREE.Vector3().fromBufferAttribute(pos, ib);
+      const vc = new THREE.Vector3().fromBufferAttribute(pos, ic);
+      const tn = new THREE.Vector3().subVectors(vb, va).cross(new THREE.Vector3().subVectors(vc, va));
+      if (tn.lengthSq() < 1e-12) continue;
+      tn.normalize();
+      if (tn.dot(avgN) > 0.20) {
+        nearbyTris.push({ a: va, b: vb, c: vc, n: tn });
+      }
+    }
+
+    const segU = 6;
+    const segV = 4;
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const skinIndices: number[] = [];
+    const skinWeights: number[] = [];
+    const indices: number[] = [];
+
+    const ray = new THREE.Ray();
+    const rayDir = avgN.clone().negate();
+    const hitPt = new THREE.Vector3();
+
+    for (let iv = 0; iv <= segV; iv++) {
+      const fv = iv / segV;
+      for (let iu = 0; iu <= segU; iu++) {
+        const fu = iu / segU;
+        const basePt = center
+          .clone()
+          .addScaledVector(U, (fu - 0.5) * 2 * hw)
+          .addScaledVector(V, (fv - 0.5) * 2 * hh);
+
+        ray.origin.copy(basePt).addScaledVector(avgN, 0.06);
+        ray.direction.copy(rayDir);
+
+        let bestDist = Infinity;
+        let snappedPt = basePt.clone().addScaledVector(avgN, 0.0032);
+        let snappedN = avgN.clone();
+
+        for (const tri of nearbyTris) {
+          if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
+            const d = hitPt.distanceTo(ray.origin);
+            if (d < bestDist && d < 0.14) {
+              bestDist = d;
+              snappedPt.copy(hitPt).addScaledVector(tri.n, 0.0032);
+              snappedN.copy(tri.n);
+            }
+          }
+        }
+
+        positions.push(snappedPt.x, snappedPt.y, snappedPt.z);
+        normals.push(snappedN.x, snappedN.y, snappedN.z);
+        uvs.push(fu, fv);
+        skinIndices.push(
+          skinIdxAttr.getX(refVertIdx),
+          skinIdxAttr.getY(refVertIdx),
+          skinIdxAttr.getZ(refVertIdx),
+          skinIdxAttr.getW(refVertIdx)
+        );
+        skinWeights.push(
+          skinWgtAttr.getX(refVertIdx),
+          skinWgtAttr.getY(refVertIdx),
+          skinWgtAttr.getZ(refVertIdx),
+          skinWgtAttr.getW(refVertIdx)
+        );
+      }
+    }
+
+    for (let iv = 0; iv < segV; iv++) {
+      for (let iu = 0; iu < segU; iu++) {
+        const a = iv * (segU + 1) + iu;
+        const b = a + 1;
+        const c = a + (segU + 1);
+        const d = c + 1;
+        indices.push(a, b, d, a, d, c);
+      }
+    }
+
+    const dGeo = new THREE.BufferGeometry();
+    dGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    dGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    dGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    dGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+    dGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+    dGeo.setIndex(indices);
+    return dGeo;
+  };
+
+  const chestDecalGeo = buildConformalDecal(chestTris, 0.088, 0.016, 0.004, 0.04);
+  const bagDecalGeo = buildConformalDecal(bagTris, 0.145, -0.014, 0.022, 0.34);
+
+  return { cleanedGeo: geo, chestDecalGeo, bagDecalGeo };
+}

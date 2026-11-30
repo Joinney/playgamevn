@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { Soundscape } from './audio/Soundscape';
+import { MapSceneManager } from './core/MapSceneManager';
 import { FishingController } from './game/FishingController';
 import { UIManager } from './ui/UIManager';
 import { CoveEnvironment } from './world/CoveEnvironment';
@@ -60,20 +61,70 @@ const controller = new FishingController(
 const ui = new UIManager(uiRoot, controller);
 
 const indoorBgColor = new THREE.Color(0x252830);
-controller.onMapTransition = (indoors: boolean, message: string) => {
-  env.group.visible = !indoors;
-  env.setOutdoorLightsVisible(!indoors);
-  skiff.boatGroup.visible = !indoors;
-  wildlife.group.visible = !indoors;
-  vfx.group.visible = !indoors;
-  villaInterior.setActive(indoors);
+const mapManager = new MapSceneManager();
 
-  // Snap camera focus cleanly to the new room / porch so camera doesn't pan across the whole lake!
+mapManager.registerMap({
+  id: 'outdoor-cove',
+  onEnter: () => {
+    env.group.visible = true;
+    env.setOutdoorLightsVisible(true);
+    skiff.boatGroup.visible = true;
+    wildlife.group.visible = true;
+    vfx.group.visible = true;
+  },
+  onExit: () => {
+    env.group.visible = false;
+    env.setOutdoorLightsVisible(false);
+    skiff.boatGroup.visible = false;
+    wildlife.group.visible = false;
+    vfx.group.visible = false;
+  },
+  onUpdate: (dt, elapsed) => {
+    const bowLanternPos = skiff.getBowLanternWorldPos();
+    const activeFocusPos = skiff.getActiveFocusWorldPos();
+    env.update(dt, elapsed, bowLanternPos, activeFocusPos);
+    wildlife.update(dt, elapsed, controller.tod, activeFocusPos);
+    vfx.update(dt, elapsed);
+
+    const distWaterfall = Math.hypot(activeFocusPos.x - 27.3, activeFocusPos.z + 20.6);
+    const wfProx = THREE.MathUtils.clamp(1 - distWaterfall / 38, 0, 1);
+    sound.updateAmbience(dt, controller.tod, controller.weather, wfProx);
+  },
+  onPreRender: (r, s, c, dt) => {
+    waveSim.step(r, dt);
+    env.renderRefractionPass(r, s, c);
+  }
+});
+
+mapManager.registerMap({
+  id: 'villa-interior',
+  onEnter: () => {
+    villaInterior.setActive(true);
+    (scene.background as THREE.Color).copy(indoorBgColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) fog.density = 0;
+  },
+  onExit: () => {
+    villaInterior.setActive(false);
+  },
+  onUpdate: (dt, elapsed) => {
+    villaInterior.update(elapsed);
+    (scene.background as THREE.Color).copy(indoorBgColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) fog.density = 0;
+    sound.updateAmbience(dt, controller.tod, 'clear', 0);
+  }
+});
+
+// Start in the Outdoor Cove map (persistent character is created ONCE and never recreated across map switches!)
+mapManager.switchMap('outdoor-cove', false);
+
+controller.onMapTransition = (indoors: boolean, message: string) => {
+  mapManager.switchMap(indoors ? 'villa-interior' : 'outdoor-cove', true);
+  // Snap camera focus cleanly to the persistent character's new spawn position
   const focus = skiff.getActiveFocusWorldPos();
   camLookTarget.set(focus.x, focus.y, focus.z);
-  if (message) {
-    ui.showEnvironmentToast(message);
-  }
+  ui.showEnvironmentToast(message);
 };
 
 window.addEventListener('keydown', (e) => {
@@ -278,18 +329,14 @@ function applyViewportResolution(): void {
 
 window.addEventListener('resize', applyViewportResolution);
 
-const camLookTarget = new THREE.Vector3(0.25, 0, 1.35);
+const camLookTarget = new THREE.Vector3(-1.4, 0, 0.8);
 const desiredCamPos = new THREE.Vector3();
-let currentActionZoom = 0.72;
+let currentActionZoom = 1.0;
 const BASE_CAM_DIST = 30.8;
 const clock = new THREE.Clock();
 let perfFrameCount = 0;
 let perfTimeAccum = 0;
 let frameCounter = 0;
-
-// Start player directly inside their luxury lakeside villa (`Ottervplay Villa`) on initial launch!
-controller.spawnInsideVillaOnStart();
-camera.position.set(0.25, 16.5, 16.2);
 
 function animate(): void {
   requestAnimationFrame(animate);
@@ -339,25 +386,8 @@ function animate(): void {
     controller.leapProgress
   );
 
-  const bowLanternPos = skiff.getBowLanternWorldPos();
   const activeFocusPos = skiff.getActiveFocusWorldPos();
-  if (controller.isIndoors) {
-    villaInterior.update(elapsed);
-    (scene.background as THREE.Color).copy(indoorBgColor);
-    const fog = scene.fog as THREE.FogExp2 | null;
-    if (fog) fog.density = 0;
-  } else {
-    env.update(dt, elapsed, bowLanternPos, activeFocusPos);
-    wildlife.update(dt, elapsed, controller.tod, activeFocusPos);
-    vfx.update(dt, elapsed);
-  }
-
-  const distWaterfall = Math.hypot(
-    activeFocusPos.x - 27.3,
-    activeFocusPos.z + 20.6
-  );
-  const wfProx = controller.isIndoors ? 0 : THREE.MathUtils.clamp(1 - distWaterfall / 38, 0, 1);
-  sound.updateAmbience(dt, controller.tod, controller.isIndoors ? 'clear' : controller.weather, wfProx);
+  mapManager.updateActive(dt, elapsed);
 
   let focusX = activeFocusPos.x;
   let focusY = skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y;
@@ -434,17 +464,9 @@ function animate(): void {
   camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.8));
   camera.lookAt(camLookTarget.x, lookAtY, lookAtZ);
 
-  // 1. Step GPU 2D Shallow-Water Wave PDE Simulation (paused while indoors!)
-  if (!controller.isIndoors) {
-    waveSim.step(renderer, dt);
-  }
-
-  // 2. Update Shadow Map every frame (at 1536x1536) + full-rate Underwater Refraction Pass
-  //    so sunLight.position and shadow.matrix stay 100% synced (ZERO shadow strobing on character!)
+  // Update Shadow Map every frame + active map pre-render passes (wave sim & refraction for outdoor map)
   renderer.shadowMap.needsUpdate = true;
-  if (!controller.isIndoors) {
-    env.renderRefractionPass(renderer, scene, camera);
-  }
+  mapManager.preRenderActive(renderer, scene, camera, dt);
 
   // 3. Render Main Scene + Post-Processing (1/3-res Bloom + Fast Early-Out Diorama Lens)
   postProcessor.render();

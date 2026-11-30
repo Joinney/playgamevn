@@ -1,83 +1,15 @@
 import * as THREE from 'three';
 import { LocomotionMode, WardrobeSelection } from '../types';
+import { CustomDracoClient, createSkinAnimation } from '../player/PlayerDracoLoader';
+import { PlayerEyeController, PlayerExpression } from '../player/PlayerExpressions';
+import {
+  buildTrimmedCapHairGeometry,
+  createBackwardRedCapGroup,
+  createVdtLogoTexture,
+  replaceTop1EmblemsWithVdt
+} from '../player/PlayerAccessories';
 
-export class CustomDracoClient {
-  private worker: Worker;
-  private id = 0;
-  private pending = new Map<number, (res: any) => void>();
-
-  constructor() {
-    this.worker = new Worker('/draco/draco_worker.js');
-    this.worker.onmessage = (e) => {
-      const { id, geometry, error, message } = e.data;
-      const resolver = this.pending.get(id);
-      if (resolver) {
-        this.pending.delete(id);
-        if (error) {
-          console.error('Draco decode error:', message);
-          resolver(null);
-        } else {
-          resolver(geometry);
-        }
-      }
-    };
-  }
-
-  async load(url: string): Promise<THREE.BufferGeometry | null> {
-    const res = await fetch(url);
-    const buf = await res.arrayBuffer();
-    const id = ++this.id;
-    const rawGeom: any = await new Promise((resolve) => {
-      this.pending.set(id, resolve);
-      this.worker.postMessage({ id, buffer: buf, url }, [buf]);
-    });
-
-    if (!rawGeom) return null;
-
-    const geo = new THREE.BufferGeometry();
-    if (rawGeom.userData) geo.userData = rawGeom.userData;
-    if (rawGeom.index) {
-      geo.setIndex(new THREE.BufferAttribute(rawGeom.index.array, 1));
-    }
-    for (const attr of rawGeom.attributes) {
-      geo.setAttribute(attr.name, new THREE.BufferAttribute(attr.array, attr.itemSize));
-    }
-    return geo;
-  }
-}
-
-export function createSkinAnimation(name: string, animGeo: THREE.BufferGeometry): THREE.AnimationClip {
-  const fps = animGeo.userData.fps || 24;
-  const frames = animGeo.userData.frames;
-  const boneCount = animGeo.attributes.position.count / frames;
-  const duration = frames / fps;
-  const frameTime = duration / (frames - 1);
-  const times = new Float32Array(frames);
-  for (let i = 0; i < frames; i++) times[i] = i * frameTime;
-
-  const tracks: THREE.KeyframeTrack[] = [];
-  const props = ['position', 'quaternion', 'scale'] as const;
-  for (const prop of props) {
-    const attr = animGeo.attributes[prop];
-    if (!attr) continue;
-    const itemSize = attr.itemSize;
-    for (let b = 0; b < boneCount; b++) {
-      const values = new Float32Array(frames * itemSize);
-      for (let f = 0; f < frames; f++) {
-        for (let k = 0; k < itemSize; k++) {
-          values[f * itemSize + k] = (attr.array as Float32Array)[f * boneCount * itemSize + b * itemSize + k];
-        }
-      }
-      const trackName = `bone_${b}.${prop}`;
-      if (itemSize === 4) {
-        tracks.push(new THREE.QuaternionKeyframeTrack(trackName, times as any, values as any));
-      } else {
-        tracks.push(new THREE.VectorKeyframeTrack(trackName, times as any, values as any));
-      }
-    }
-  }
-  return new THREE.AnimationClip(name, duration, tracks);
-}
+export { CustomDracoClient, createSkinAnimation };
 
 export class MessengerSkinnedPlayer {
   public readonly root = new THREE.Group();
@@ -103,15 +35,10 @@ export class MessengerSkinnedPlayer {
   public bottomMeshes: THREE.SkinnedMesh[] = [];
   public shoesMeshes: THREE.SkinnedMesh[] = [];
 
-  // Native UV-mapped animated anime eye texture (renders directly on base.drc's exact eye triangles!)
-  private eyeCanvas: HTMLCanvasElement | null = null;
-  private eyeCtx: CanvasRenderingContext2D | null = null;
+  // Dedicated anime eye expression & blinking controller (`src/player/PlayerExpressions.ts`)
+  private eyeController = new PlayerEyeController();
   private sitElapsed = 0;
   private smoothPelvisYaw = 0;
-  private eyeTex: THREE.CanvasTexture | null = null;
-  private lastEyeKey = '';
-  private blinkTimer = 2.2;
-  private blinkProgress = 0;
 
   private currentAction: THREE.AnimationAction | null = null;
   private currentActionName = '';
@@ -265,9 +192,8 @@ export class MessengerSkinnedPlayer {
     });
 
     // Native animated eye canvas material (shares exact skinGrad & subsurface lighting for seamless blinks!)
-    this.initNativeEyeTexture();
     this.eyeMaterial = new THREE.MeshToonMaterial({
-      map: this.eyeTex,
+      map: this.eyeController.texture,
       gradientMap: skinGrad,
       color: new THREE.Color(1.0, 0.98, 0.96),
       emissive: new THREE.Color(0x3a2418),
@@ -307,8 +233,7 @@ export class MessengerSkinnedPlayer {
     this.restPositions = this.bones.map((b) => b.position.clone());
     this.restQuaternions = this.bones.map((b) => b.quaternion.clone());
 
-    // 3. Helper to create and bind a SkinnedMesh sharing this exact skeleton & consistent bindMatrix
-    let sharedBindMatrix: THREE.Matrix4 | null = null;
+    // 3. Helper to create and bind a SkinnedMesh sharing this exact skeleton
     const bindAccessory = (
       geo: THREE.BufferGeometry,
       visible = true,
@@ -321,17 +246,12 @@ export class MessengerSkinnedPlayer {
       sm.castShadow = true;
       sm.receiveShadow = true;
       sm.visible = visible;
-      this.root.add(sm);
       if (attachSkeleton) {
         roots.forEach((r) => sm.add(this.skeleton.bones[r]));
-        this.root.updateMatrixWorld(true);
-        sm.bind(this.skeleton);
-        sharedBindMatrix = sm.bindMatrix.clone();
-      } else {
-        this.root.updateMatrixWorld(true);
-        sm.bind(this.skeleton, sharedBindMatrix ?? undefined);
       }
+      sm.bind(this.skeleton);
       sm.normalizeSkinWeights();
+      this.root.add(sm);
       return sm;
     };
 
@@ -390,60 +310,15 @@ export class MessengerSkinnedPlayer {
       }
     }
     if (hair1RawGeo) {
-      const trimmedGeo = hair1RawGeo.clone();
-      const posAttr = trimmedGeo.attributes.position as THREE.BufferAttribute;
-      if (posAttr) {
-        // Measure head center Y from baseGeo so sideburn trim lands right at mid-ear level!
-        let headMidY = 1.50;
-        if (baseGeo && baseGeo.attributes.position) {
-          const bp = baseGeo.attributes.position;
-          let minHy = Infinity, maxHy = -Infinity;
-          for (let k = 0; k < bp.count; k++) {
-            const vy = bp.getY(k);
-            if (vy > 1.34) {
-              if (vy < minHy) minHy = vy;
-              if (vy > maxHy) maxHy = vy;
-            }
-          }
-          if (minHy < maxHy) headMidY = (minHy + maxHy) * 0.5;
-        }
-        const sideCutY = headMidY - 0.015;
-        const capRimY = headMidY + 0.024;
-        const frontCapRimY = headMidY + 0.064;
-        for (let k = 0; k < posAttr.count; k++) {
-          let vx = posAttr.getX(k);
-          let vy = posAttr.getY(k);
-          let vz = posAttr.getZ(k);
-          // 1a. Compress back/side crown hair (`vz < 0.03`) inside the red cap
-          if (vy > capRimY && vz < 0.03) {
-            const blend = THREE.MathUtils.clamp((vy - capRimY) / 0.04, 0, 1);
-            const shrink = 1 - blend * 0.22;
-            vx *= shrink;
-            vz *= shrink;
-          } else if (vy > frontCapRimY) {
-            // 1b. Gently tuck ONLY the high tips above the front cap rim (`vy > frontCapRimY`) inside the cap
-            //     so forehead bangs stay 100% full & fluffy with ZERO spikes poking through the red dome!
-            const blend = THREE.MathUtils.clamp((vy - frontCapRimY) / 0.03, 0, 1);
-            const shrink = 1 - blend * 0.16;
-            vx *= shrink;
-            vz *= shrink;
-          }
-          // 2. Smoothly shorten long sideburn locks (`hai bên mai`) above jaw level while keeping neat bangs & nape!
-          if (Math.abs(vx) > 0.072 && vz > -0.055 && vy < sideCutY) {
-            const excess = sideCutY - vy;
-            vy = sideCutY - excess * 0.12;
-            const pullIn = Math.min(0.14, excess * 0.65);
-            vx *= 1 - pullIn;
-            vz *= 1 - pullIn * 0.5;
-          }
-          posAttr.setXYZ(k, vx, vy, vz);
-        }
-        posAttr.needsUpdate = true;
-        trimmedGeo.computeVertexNormals();
-      }
+      const trimmedGeo = buildTrimmedCapHairGeometry(hair1RawGeo, baseGeo);
       this.customCapBaseHairMesh = bindAccessory(trimmedGeo, true);
     }
-    this.buildBackwardRedCapAndHair(baseGeo, outfitGrad);
+    if (this.bones[5]) {
+      const capGroup = createBackwardRedCapGroup(this.root, this.bones[5], baseGeo, outfitGrad);
+      capGroup.visible = true;
+      this.bones[5].add(capGroup);
+      this.customBackwardCapHair = capGroup;
+    }
 
     // 6. Load Tops (1..9) — for top1, replace the chest & red-bag emblems with the crisp VDT logo!
     for (let i = 1; i <= 9; i++) {
@@ -451,11 +326,11 @@ export class MessengerSkinnedPlayer {
         const geo = await this.client.load(`/assets/avatar/accessories/top${i}.drc`);
         if (geo) {
           if (i === 1) {
-            const { cleanedGeo, chestDecalGeo, bagDecalGeo } = this.replaceTop1EmblemsWithVdt(geo);
+            const { cleanedGeo, chestDecalGeo, bagDecalGeo } = replaceTop1EmblemsWithVdt(geo);
             this.topMeshes.push(bindAccessory(cleanedGeo, true));
             if (chestDecalGeo) {
               const chestMat = new THREE.MeshToonMaterial({
-                map: this.createVdtLogoTexture('#a81624'),
+                map: createVdtLogoTexture('#a81624'),
                 gradientMap: outfitGrad,
                 color: new THREE.Color(0.95, 0.95, 0.96),
                 transparent: true,
@@ -471,7 +346,7 @@ export class MessengerSkinnedPlayer {
             }
             if (bagDecalGeo) {
               const bagMat = new THREE.MeshToonMaterial({
-                map: this.createVdtLogoTexture('#f6f6f6'),
+                map: createVdtLogoTexture('#f6f6f6'),
                 gradientMap: outfitGrad,
                 color: new THREE.Color(0.95, 0.95, 0.96),
                 transparent: true,
@@ -589,566 +464,6 @@ export class MessengerSkinnedPlayer {
     this.shoesMeshes.forEach((m, i) => { m.visible = i === shoesIdx; });
   }
 
-  /**
-   * Paints a crisp 512x256 6-panel red snapback cap texture with clean stitching seams
-   * and the iconic centered front keyhole cutout + adjustable snapback strap!
-   */
-  private createBackwardCapTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
-
-    // Rich vibrant crimson-red cotton twill base
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#e33b2b');
-    grad.addColorStop(0.75, '#d43022');
-    grad.addColorStop(1, '#ba261a');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 256);
-
-    // 6 clean vertical panel seam lines converging to the crown button
-    ctx.strokeStyle = 'rgba(110, 16, 12, 0.42)';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 6; i++) {
-      const x = (i / 6) * 512 + 42;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 256);
-      ctx.stroke();
-    }
-
-    // Crisp bottom sweatband/rim trim line
-    ctx.fillStyle = '#9e1c13';
-    ctx.fillRect(0, 240, 512, 16);
-
-    // Iconic FRONT snapback keyhole arch + adjustable strap centered at u = 0.25 (+Z front of SphereGeometry!)
-    const cx = 128; // SphereGeometry u=0.25 faces +Z!
-    // Dark charcoal keyhole arch cutout
-    ctx.fillStyle = '#23242a';
-    ctx.beginPath();
-    ctx.arc(cx, 224, 34, Math.PI, 0, false);
-    ctx.lineTo(cx + 34, 256);
-    ctx.lineTo(cx - 34, 256);
-    ctx.closePath();
-    ctx.fill();
-
-    // Clean dark border around keyhole arch
-    ctx.strokeStyle = '#18181c';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    // Horizontal red snapback strap crossing the lower keyhole
-    ctx.fillStyle = '#e03929';
-    ctx.fillRect(cx - 38, 222, 76, 22);
-    ctx.strokeStyle = '#18181c';
-    ctx.lineWidth = 3.5;
-    ctx.strokeRect(cx - 38, 222, 76, 22);
-
-    // Subtle snapback adjustment dots
-    ctx.fillStyle = '#991b12';
-    for (let d = -2; d <= 2; d++) {
-      ctx.beginPath();
-      ctx.arc(cx + d * 11, 233, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    return tex;
-  }
-
-  /**
-   * Builds a sleek, studio-grade 3D Backward Red Snapback Cap fitted snugly over
-   * the artist-sculpted messy black anime hair (`hair2.drc`) and mounted to `bones[5]`!
-   */
-  private buildBackwardRedCapAndHair(
-    baseGeo: THREE.BufferGeometry | null,
-    outfitGrad: THREE.DataTexture
-  ): void {
-    const headBone = this.bones[5];
-    if (!headBone) return;
-
-    // Measure exact head sphere center & radius from baseGeo vertices (`y > 1.34`)
-    this.root.updateMatrixWorld(true);
-    let headCenterWorld = new THREE.Vector3(0, 1.54, 0.01);
-    let headR = 0.145;
-    if (baseGeo && baseGeo.attributes.position) {
-      const p = baseGeo.attributes.position;
-      const box = new THREE.Box3();
-      const v = new THREE.Vector3();
-      for (let i = 0; i < p.count; i++) {
-        v.fromBufferAttribute(p, i);
-        if (v.y > 1.34) {
-          box.expandByPoint(v);
-        }
-      }
-      if (!box.isEmpty()) {
-        const c = box.getCenter(new THREE.Vector3());
-        const sz = box.getSize(new THREE.Vector3());
-        headCenterWorld.copy(c);
-        headR = Math.max(0.125, Math.min(0.165, (sz.x + sz.z) * 0.25));
-      }
-    }
-
-    const headCenterInBone = headBone.worldToLocal(this.root.localToWorld(headCenterWorld.clone()));
-
-    const g = new THREE.Group();
-    g.position.copy(headCenterInBone);
-
-    const capTex = this.createBackwardCapTexture();
-    const capCrownMat = new THREE.MeshToonMaterial({
-      map: capTex,
-      gradientMap: outfitGrad,
-      side: THREE.DoubleSide
-    });
-    const capRedMat = new THREE.MeshToonMaterial({
-      color: 0xd93326,
-      gradientMap: outfitGrad,
-      side: THREE.DoubleSide
-    });
-    const capRedDarkMat = new THREE.MeshToonMaterial({
-      color: 0xa61f16,
-      gradientMap: outfitGrad,
-      side: THREE.DoubleSide
-    });
-
-    const r = headR;
-
-    // Tight, head-hugging Backward Red Snapback Cap (zero forehead overhang gap!)
-    const capGroup = new THREE.Group();
-    capGroup.position.set(0, -r * 0.015, -r * 0.095);
-    capGroup.rotation.x = -0.14;
-
-    // Fitted 6-panel domed crown hugging the exact head width & forehead cleanly
-    const crownGeo = new THREE.SphereGeometry(r * 0.94, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
-    crownGeo.scale(0.98, 0.86, 0.96);
-    const crown = new THREE.Mesh(crownGeo, capCrownMat);
-    crown.castShadow = true;
-    crown.receiveShadow = true;
-    capGroup.add(crown);
-
-    // Cute subtle crown button on top (`nút chóp mũ`)
-    const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.07, 12, 8), capRedDarkMat);
-    topBtn.scale.set(1, 0.48, 1);
-    topBtn.position.set(0, r * 0.81, 0);
-    capGroup.add(topBtn);
-
-    // Sleek curved backward red visor / brim extending cleanly over the back of the neck (`-Z`)
-    const brimShape = new THREE.Shape();
-    const bw = r * 0.78;
-    const bl = r * 0.96;
-    brimShape.moveTo(-bw, 0);
-    brimShape.quadraticCurveTo(-bw * 0.90, -bl * 0.86, 0, -bl);
-    brimShape.quadraticCurveTo(bw * 0.90, -bl * 0.86, bw, 0);
-    brimShape.quadraticCurveTo(0, r * 0.16, -bw, 0);
-
-    const brimGeo = new THREE.ExtrudeGeometry(brimShape, {
-      depth: r * 0.034,
-      bevelEnabled: true,
-      bevelThickness: r * 0.011,
-      bevelSize: r * 0.011,
-      bevelSegments: 2
-    });
-    brimGeo.rotateX(Math.PI / 2);
-    const bp = brimGeo.attributes.position;
-    for (let i = 0; i < bp.count; i++) {
-      const bx = bp.getX(i);
-      const by = bp.getY(i);
-      const bz = bp.getZ(i);
-      // Keep the brim root 100% LEVEL with the crown rim; only curve gently toward the outer back tip!
-      const tipFactor = THREE.MathUtils.clamp(-bz / bl, 0, 1);
-      const sideArch = -(bx * bx) / (bw * bw) * r * 0.05 * tipFactor;
-      const tipDip = -tipFactor * tipFactor * r * 0.045;
-      bp.setY(i, by + sideArch + tipDip);
-    }
-    brimGeo.computeVertexNormals();
-
-    const brim = new THREE.Mesh(brimGeo, capRedMat);
-    // Exact bottom rim of crownGeo is at y = -0.101r; brim thickness is 0.034r downward -> y = -0.064r is 100% flush!
-    brim.position.set(0, -r * 0.064, -r * 0.45);
-    brim.rotation.x = 0.0;
-    brim.castShadow = true;
-    brim.receiveShadow = true;
-    capGroup.add(brim);
-
-    g.add(capGroup);
-    g.visible = true;
-    headBone.add(g);
-    this.customBackwardCapHair = g;
-  }
-
-  /**
-   * Loads `/assets/vdt-logo.png`, keys out the red leather background cleanly, and tints
-   * the crisp VDT + swoosh graphic either white (for the red bag) or crimson red (for the white hoodie).
-   */
-  private createVdtLogoTexture(tintHex: string): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 320;
-    const ctx = c.getContext('2d')!;
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-
-    const tint = new THREE.Color(tintHex);
-    const tr = Math.round(tint.r * 255);
-    const tg = Math.round(tint.g * 255);
-    const tb = Math.round(tint.b * 255);
-
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      ctx.clearRect(0, 0, c.width, c.height);
-      // Crop out the outer 4% border of the source photo so stray edge pixels never appear!
-      const cropL = Math.round(img.width * 0.03);
-      const cropR = Math.round(img.width * 0.05);
-      const cropT = Math.round(img.height * 0.03);
-      const cropB = Math.round(img.height * 0.03);
-      ctx.drawImage(
-        img,
-        cropL,
-        cropT,
-        img.width - cropL - cropR,
-        img.height - cropT - cropB,
-        0,
-        0,
-        c.width,
-        c.height
-      );
-      const id = ctx.getImageData(0, 0, c.width, c.height);
-      const d = id.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const g = d[i + 1];
-        const b = d[i + 2];
-        // The VDT letters & swooshes are bright neutral white (high g & b); background is deep red (low g & b)!
-        const gbMin = Math.min(g, b);
-        const alpha = THREE.MathUtils.clamp((gbMin - 108) / 88, 0, 1);
-        d[i] = tr;
-        d[i + 1] = tg;
-        d[i + 2] = tb;
-        d[i + 3] = Math.round(alpha * 255);
-      }
-      ctx.putImageData(id, 0, 0);
-      tex.needsUpdate = true;
-    };
-    img.src = '/assets/vdt-logo.png';
-    return tex;
-  }
-
-  /**
-   * Surgically removes the two flat emblem polygon islands on `top1.drc` (chest emblem + red bag emblem)
-   * and builds skinned 3D decal quads in their exact 3D planes & bone weights for the crisp VDT logo!
-   */
-  private replaceTop1EmblemsWithVdt(geo: THREE.BufferGeometry): {
-    cleanedGeo: THREE.BufferGeometry;
-    chestDecalGeo?: THREE.BufferGeometry;
-    bagDecalGeo?: THREE.BufferGeometry;
-  } {
-    const pos = geo.attributes.position;
-    const idx = geo.index;
-    const skinIdxAttr = geo.attributes.skinIndex;
-    const skinWgtAttr = geo.attributes.skinWeight;
-    if (!pos || !idx || !skinIdxAttr || !skinWgtAttr) {
-      return { cleanedGeo: geo };
-    }
-
-    const triCount = Math.floor(idx.count / 3);
-    const arr = idx.array;
-
-    // 1. Spatial vertex weld so connected triangles of each emblem piece form one island
-    const keyToVerts = new Map<string, number[]>();
-    const vertToKey: string[] = new Array(pos.count);
-    for (let v = 0; v < pos.count; v++) {
-      const k = `${Math.round(pos.getX(v) * 1500)}_${Math.round(pos.getY(v) * 1500)}_${Math.round(pos.getZ(v) * 1500)}`;
-      vertToKey[v] = k;
-      let list = keyToVerts.get(k);
-      if (!list) {
-        list = [];
-        keyToVerts.set(k, list);
-      }
-      list.push(v);
-    }
-
-    const keyToTris = new Map<string, number[]>();
-    for (let t = 0; t < triCount; t++) {
-      for (let c = 0; c < 3; c++) {
-        const k = vertToKey[arr[t * 3 + c]];
-        let list = keyToTris.get(k);
-        if (!list) {
-          list = [];
-          keyToTris.set(k, list);
-        }
-        list.push(t);
-      }
-    }
-
-    // 2. Flood-fill connected triangle islands
-    const visited = new Uint8Array(triCount);
-    const chestTris: number[] = [];
-    const bagTris: number[] = [];
-    const removeSet = new Set<number>();
-
-    const p0 = new THREE.Vector3();
-    const p1 = new THREE.Vector3();
-    const p2 = new THREE.Vector3();
-    const e1 = new THREE.Vector3();
-    const e2 = new THREE.Vector3();
-    const nTmp = new THREE.Vector3();
-
-    for (let t = 0; t < triCount; t++) {
-      if (visited[t]) continue;
-      const comp: number[] = [];
-      const stack = [t];
-      visited[t] = 1;
-      while (stack.length > 0) {
-        const cur = stack.pop()!;
-        comp.push(cur);
-        for (let c = 0; c < 3; c++) {
-          const k = vertToKey[arr[cur * 3 + c]];
-          const nbrs = keyToTris.get(k);
-          if (nbrs) {
-            for (const nt of nbrs) {
-              if (!visited[nt]) {
-                visited[nt] = 1;
-                stack.push(nt);
-              }
-            }
-          }
-        }
-      }
-
-      // Only inspect small flat floating decal islands (each stroke of the emblem is 2..28 tris)
-      if (comp.length > 36) continue;
-
-      const box = new THREE.Box3();
-      const avgN = new THREE.Vector3();
-      const verts: THREE.Vector3[] = [];
-      for (const ct of comp) {
-        const i0 = arr[ct * 3];
-        const i1 = arr[ct * 3 + 1];
-        const i2 = arr[ct * 3 + 2];
-        p0.fromBufferAttribute(pos, i0);
-        p1.fromBufferAttribute(pos, i1);
-        p2.fromBufferAttribute(pos, i2);
-        box.expandByPoint(p0);
-        box.expandByPoint(p1);
-        box.expandByPoint(p2);
-        verts.push(p0.clone(), p1.clone(), p2.clone());
-        e1.subVectors(p1, p0);
-        e2.subVectors(p2, p0);
-        nTmp.crossVectors(e1, e2);
-        avgN.add(nTmp);
-      }
-
-      const diag = box.min.distanceTo(box.max);
-      if (diag > 0.17 || avgN.lengthSq() < 1e-10) continue;
-      avgN.normalize();
-
-      // Check flatness along mean normal
-      const center = box.getCenter(new THREE.Vector3());
-      let minProj = Infinity;
-      let maxProj = -Infinity;
-      for (const v of verts) {
-        const proj = v.clone().sub(center).dot(avgN);
-        if (proj < minProj) minProj = proj;
-        if (proj > maxProj) maxProj = proj;
-      }
-      const thickness = maxProj - minProj;
-      if (thickness > 0.025) continue;
-
-      // Classify: Front-left chest emblem (Hình 1) vs Back red-bag emblem (Hình 2)
-      if (center.z > 0.05 && center.y > 1.05 && center.y < 1.38 && avgN.z > 0.45) {
-        for (const ct of comp) {
-          chestTris.push(ct);
-          removeSet.add(ct);
-        }
-      } else if (center.z < -0.05 && center.y > 0.72 && center.y < 1.32 && avgN.z < -0.35) {
-        for (const ct of comp) {
-          bagTris.push(ct);
-          removeSet.add(ct);
-        }
-      }
-    }
-
-    // 3. Rebuild cleaned index buffer FIRST (without the old emblem triangles)
-    //    so we can ray-project our curved 6x4 VDT decal mesh directly onto the real hoodie & bag triangles!
-    const kept: number[] = [];
-    for (let t = 0; t < triCount; t++) {
-      if (!removeSet.has(t)) {
-        kept.push(arr[t * 3], arr[t * 3 + 1], arr[t * 3 + 2]);
-      }
-    }
-    if (removeSet.size > 0) {
-      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(kept), 1));
-    }
-
-    // Helper: Build a curved 6x4 surface-conformal skinned decal mesh snapped directly onto the underlying garment!
-    const buildConformalDecal = (
-      tris: number[],
-      targetW: number,
-      shiftU: number,
-      shiftV: number,
-      tiltRad: number
-    ): THREE.BufferGeometry | undefined => {
-      if (tris.length === 0) return undefined;
-
-      const avgN = new THREE.Vector3();
-      const center = new THREE.Vector3();
-      const pts: THREE.Vector3[] = [];
-      const refVertIdx = arr[tris[0] * 3];
-
-      for (const ct of tris) {
-        const i0 = arr[ct * 3];
-        const i1 = arr[ct * 3 + 1];
-        const i2 = arr[ct * 3 + 2];
-        p0.fromBufferAttribute(pos, i0);
-        p1.fromBufferAttribute(pos, i1);
-        p2.fromBufferAttribute(pos, i2);
-        pts.push(p0.clone(), p1.clone(), p2.clone());
-        e1.subVectors(p1, p0);
-        e2.subVectors(p2, p0);
-        nTmp.crossVectors(e1, e2);
-        avgN.add(nTmp);
-      }
-      for (const p of pts) center.add(p);
-      center.divideScalar(pts.length);
-      avgN.normalize();
-
-      // Right-handed tangent frame with optional diagonal tilt to align with bag flap / chest pocket!
-      const worldUp = new THREE.Vector3(0, 1, 0);
-      const baseU = new THREE.Vector3().crossVectors(worldUp, avgN).normalize();
-      const baseV = new THREE.Vector3().crossVectors(avgN, baseU).normalize();
-      const cosT = Math.cos(tiltRad);
-      const sinT = Math.sin(tiltRad);
-      const U = baseU.clone().multiplyScalar(cosT).addScaledVector(baseV, sinT).normalize();
-      const V = baseV.clone().multiplyScalar(cosT).addScaledVector(baseU, -sinT).normalize();
-
-      let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
-      for (const p of pts) {
-        const rel = p.clone().sub(center);
-        const du = rel.dot(U);
-        const dv = rel.dot(V);
-        if (du < minU) minU = du;
-        if (du > maxU) maxU = du;
-        if (dv < minV) minV = dv;
-        if (dv > maxV) maxV = dv;
-      }
-
-      const midU = (minU + maxU) * 0.5 + shiftU;
-      const midV = (minV + maxV) * 0.5 + shiftV;
-      center.addScaledVector(U, midU).addScaledVector(V, midV);
-
-      const targetH = targetW / 1.62;
-      const hw = targetW * 0.5;
-      const hh = targetH * 0.5;
-
-      // Pre-filter underlying cloth/bag triangles near this decal for fast exact ray-triangle snapping
-      const nearbyTris: { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; n: THREE.Vector3; vIdx: number }[] = [];
-      const searchR = targetW * 1.45;
-      for (let k = 0; k < kept.length; k += 3) {
-        const ia = kept[k], ib = kept[k + 1], ic = kept[k + 2];
-        const va = new THREE.Vector3().fromBufferAttribute(pos, ia);
-        if (va.distanceTo(center) > searchR) continue;
-        const vb = new THREE.Vector3().fromBufferAttribute(pos, ib);
-        const vc = new THREE.Vector3().fromBufferAttribute(pos, ic);
-        const tn = new THREE.Vector3().subVectors(vb, va).cross(new THREE.Vector3().subVectors(vc, va));
-        if (tn.lengthSq() < 1e-12) continue;
-        tn.normalize();
-        if (tn.dot(avgN) > 0.20) {
-          nearbyTris.push({ a: va, b: vb, c: vc, n: tn, vIdx: ia });
-        }
-      }
-
-      const segU = 6;
-      const segV = 4;
-      const positions: number[] = [];
-      const normals: number[] = [];
-      const uvs: number[] = [];
-      const skinIndices: number[] = [];
-      const skinWeights: number[] = [];
-      const indices: number[] = [];
-
-      const ray = new THREE.Ray();
-      const rayDir = avgN.clone().negate();
-      const hitPt = new THREE.Vector3();
-
-      for (let iv = 0; iv <= segV; iv++) {
-        const fv = iv / segV;
-        for (let iu = 0; iu <= segU; iu++) {
-          const fu = iu / segU;
-          const basePt = center
-            .clone()
-            .addScaledVector(U, (fu - 0.5) * 2 * hw)
-            .addScaledVector(V, (fv - 0.5) * 2 * hh);
-
-          // Cast ray from slightly outside inward along -avgN onto the exact curved hoodie/bag mesh!
-          ray.origin.copy(basePt).addScaledVector(avgN, 0.06);
-          ray.direction.copy(rayDir);
-
-          let bestDist = Infinity;
-          let snappedPt = basePt.clone().addScaledVector(avgN, 0.0032);
-          let snappedN = avgN.clone();
-
-          for (const tri of nearbyTris) {
-            if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
-              const d = hitPt.distanceTo(ray.origin);
-              if (d < bestDist && d < 0.14) {
-                bestDist = d;
-                snappedPt.copy(hitPt).addScaledVector(tri.n, 0.0032);
-                snappedN.copy(tri.n);
-              }
-            }
-          }
-
-          positions.push(snappedPt.x, snappedPt.y, snappedPt.z);
-          normals.push(snappedN.x, snappedN.y, snappedN.z);
-          uvs.push(fu, fv);
-          // ALWAYS use the original emblem's uniform chest/bag skinning so arm/sleeve bones NEVER stretch a corner!
-          skinIndices.push(
-            skinIdxAttr.getX(refVertIdx),
-            skinIdxAttr.getY(refVertIdx),
-            skinIdxAttr.getZ(refVertIdx),
-            skinIdxAttr.getW(refVertIdx)
-          );
-          skinWeights.push(
-            skinWgtAttr.getX(refVertIdx),
-            skinWgtAttr.getY(refVertIdx),
-            skinWgtAttr.getZ(refVertIdx),
-            skinWgtAttr.getW(refVertIdx)
-          );
-        }
-      }
-
-      for (let iv = 0; iv < segV; iv++) {
-        for (let iu = 0; iu < segU; iu++) {
-          const a = iv * (segU + 1) + iu;
-          const b = a + 1;
-          const c = a + (segU + 1);
-          const d = c + 1;
-          indices.push(a, b, d, a, d, c);
-        }
-      }
-
-      const dGeo = new THREE.BufferGeometry();
-      dGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      dGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-      dGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      dGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
-      dGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
-      dGeo.setIndex(indices);
-      return dGeo;
-    };
-
-    // Chest VDT: compact 0.088m wide, nudged cleanly right of the teal zipper & strap onto white fabric!
-    const chestDecalGeo = buildConformalDecal(chestTris, 0.088, 0.016, 0.004, 0.04);
-    // Red Bag VDT: compact 0.145m wide, tilted cleanly along the red messenger bag flap & centered inside!
-    const bagDecalGeo = buildConformalDecal(bagTris, 0.145, -0.014, 0.022, 0.34);
-
-    return { cleanedGeo: geo, chestDecalGeo, bagDecalGeo };
-  }
-
   public fadeToAction(name: string, duration = 0.22): void {
     if (!this.isReady || !this.mixer) return;
     const nextAction = this.actions[name];
@@ -1235,160 +550,6 @@ export class MessengerSkinnedPlayer {
     wrist.updateMatrixWorld(true);
   }
 
-  /**
-   * Initializes the native 128x128 CanvasTexture mapped directly onto base.drc's exact eye UVs!
-   * Zero floating/protruding geometry — 100% flush with exact lighting, shadows & huge anime eye shape!
-   */
-  private initNativeEyeTexture(): void {
-    const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    this.eyeCanvas = canvas;
-    this.eyeCtx = ctx;
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearFilter;
-    this.eyeTex = tex;
-
-    this.redrawEyeCanvas('idle', 0);
-  }
-
-  private redrawEyeCanvas(
-    expression: 'idle' | 'happy' | 'focused' | 'surprised',
-    blinkStep: number
-  ): void {
-    const ctx = this.eyeCtx;
-    const canvas = this.eyeCanvas;
-    if (!ctx || !canvas || !this.eyeTex) return;
-
-    const w = canvas.width;
-    const h = canvas.height;
-
-    // Warm Vietnamese skin tone matching skinAtlasTex seamlessly
-    const skinTone = '#e8bd96';
-    const lashInk = '#20130e';
-
-    // 1. Crisp white sclera background
-    ctx.fillStyle = '#fdfbfa';
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle upper sclera shadow for anime depth
-    const scleraGrad = ctx.createLinearGradient(0, 14, 0, 52);
-    scleraGrad.addColorStop(0, 'rgba(140, 130, 145, 0.28)');
-    scleraGrad.addColorStop(1, 'rgba(140, 130, 145, 0)');
-    ctx.fillStyle = scleraGrad;
-    ctx.fillRect(0, 0, w, 52);
-
-    if (expression === 'happy') {
-      // Joyful ^ ^ smiling eyes: full skin fill + bold dark curved happy eye arc!
-      ctx.fillStyle = skinTone;
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.strokeStyle = lashInk;
-      ctx.lineWidth = 10;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(w * 0.50, h * 0.62, 34, Math.PI * 1.16, Math.PI * 1.84);
-      ctx.stroke();
-    } else {
-      // 2. Big, rich Vietnamese dark-brown/black anime iris (centered at u~0.44, y~0.48)
-      const ix = w * 0.44;
-      const iy = h * 0.48;
-      const rx = expression === 'surprised' ? 23 : 27;
-      const ry = expression === 'surprised' ? 27 : 31;
-
-      // Deep espresso outer iris
-      const irisGrad = ctx.createLinearGradient(ix, iy - ry, ix, iy + ry);
-      irisGrad.addColorStop(0, '#1c100b');
-      irisGrad.addColorStop(0.55, '#331c12');
-      irisGrad.addColorStop(1, '#613824');
-      ctx.fillStyle = irisGrad;
-      ctx.beginPath();
-      ctx.ellipse(ix, iy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Dark pupil core
-      ctx.fillStyle = '#120a07';
-      ctx.beginPath();
-      ctx.ellipse(ix, iy, rx * 0.50, ry * 0.52, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Glossy anime catchlights (makes eyes look alive & sparkling!)
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.ellipse(ix - 8, iy - 11, 7.5, 9, -0.25, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(ix + 10, iy + 12, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (expression === 'surprised') {
-        // Extra bright sparkle on fish bite / water splash
-        ctx.beginPath();
-        ctx.arc(ix + 9, iy - 12, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 3. Upper eyelid (blink sweep OR focused slightly lowered lid!)
-      const lidRatio =
-        blinkStep > 0
-          ? blinkStep / 4
-          : expression === 'focused'
-            ? 0.28
-            : 0;
-
-      if (lidRatio > 0.01) {
-        const lidBottomY = 16 + lidRatio * 88;
-        ctx.fillStyle = skinTone;
-        ctx.fillRect(0, 0, w, lidBottomY);
-
-        // Crisp dark anime eyelash curve along the eyelid edge
-        ctx.strokeStyle = lashInk;
-        ctx.lineWidth = 8.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(8, lidBottomY - 3);
-        ctx.quadraticCurveTo(w * 0.50, lidBottomY + (blinkStep >= 4 ? 10 : -4), w - 8, lidBottomY - 2);
-        ctx.stroke();
-      }
-    }
-
-    this.eyeTex.needsUpdate = true;
-  }
-
-  private updateFaceExpression(
-    dt: number,
-    expression: 'idle' | 'happy' | 'focused' | 'surprised'
-  ): void {
-    if (!this.eyeTex) return;
-
-    // Natural periodic eye blinking every 2.2 - 4.4s
-    this.blinkTimer -= dt;
-    if (this.blinkTimer <= 0) {
-      this.blinkProgress += dt * 16.0;
-      if (this.blinkProgress >= Math.PI) {
-        this.blinkProgress = 0;
-        this.blinkTimer = 2.2 + Math.random() * 2.2;
-      }
-    }
-
-    const blinkStep =
-      expression === 'happy' || expression === 'surprised'
-        ? 0
-        : Math.round(Math.sin(this.blinkProgress) * 4);
-
-    const key = `${expression}_${blinkStep}`;
-    if (key !== this.lastEyeKey) {
-      this.lastEyeKey = key;
-      this.redrawEyeCanvas(expression, blinkStep);
-    }
-  }
-
   public update(
     dt: number,
     mode: LocomotionMode,
@@ -1423,13 +584,13 @@ export class MessengerSkinnedPlayer {
     this.prevWasAirborne = isJumping;
 
     // Override facial expression with surprised/focused when plunging into water or swimming fast
-    const activeExpr: 'idle' | 'happy' | 'focused' | 'surprised' =
+    const activeExpr: PlayerExpression =
       this.waterPlungeTimer > 0.15
         ? 'surprised'
         : mode === 'swimming' && locoSpeed > 0.6
           ? 'focused'
           : expression;
-    this.updateFaceExpression(dt, activeExpr);
+    this.eyeController.update(dt, activeExpr);
 
     if (mode === 'boating') {
       // -------------------------------------------------------------
