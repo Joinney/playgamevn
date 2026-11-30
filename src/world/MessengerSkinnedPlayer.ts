@@ -97,6 +97,7 @@ export class MessengerSkinnedPlayer {
   public baseMesh!: THREE.SkinnedMesh;
   public hairMeshes: THREE.SkinnedMesh[] = [];
   private customBackwardCapHair: THREE.Group | null = null;
+  private customCapBaseHairMesh: THREE.SkinnedMesh | null = null;
   public topMeshes: THREE.SkinnedMesh[] = [];
   private top1DecalMeshes: THREE.SkinnedMesh[] = [];
   public bottomMeshes: THREE.SkinnedMesh[] = [];
@@ -368,16 +369,54 @@ export class MessengerSkinnedPlayer {
       }
     }
 
-    // 5. Load Hairs (1..6) + build Custom Hair #7: Clean short black anime hair1 + Backward Red Snapback Cap!
+    // 5. Load Hairs (1..6) + build Custom Hair #7: Sideburn-trimmed short black boy hair + Backward Red Cap!
+    let hair1RawGeo: THREE.BufferGeometry | null = null;
     for (let i = 1; i <= 6; i++) {
       try {
         const geo = await this.client.load(`/assets/avatar/accessories/hair${i}.drc`);
         if (geo) {
-          this.hairMeshes.push(bindAccessory(geo, i === 1));
+          if (i === 1) hair1RawGeo = geo;
+          this.hairMeshes.push(bindAccessory(geo, false));
         }
       } catch (e) {
         console.warn(`Failed hair${i}.drc`, e);
       }
+    }
+    if (hair1RawGeo) {
+      const trimmedGeo = hair1RawGeo.clone();
+      const posAttr = trimmedGeo.attributes.position as THREE.BufferAttribute;
+      if (posAttr) {
+        // Measure head center Y from baseGeo so sideburn trim lands right at mid-ear level!
+        let headMidY = 1.50;
+        if (baseGeo && baseGeo.attributes.position) {
+          const bp = baseGeo.attributes.position;
+          let minHy = Infinity, maxHy = -Infinity;
+          for (let k = 0; k < bp.count; k++) {
+            const vy = bp.getY(k);
+            if (vy > 1.34) {
+              if (vy < minHy) minHy = vy;
+              if (vy > maxHy) maxHy = vy;
+            }
+          }
+          if (minHy < maxHy) headMidY = (minHy + maxHy) * 0.5;
+        }
+        const sideCutY = headMidY - 0.015;
+        for (let k = 0; k < posAttr.count; k++) {
+          const vx = posAttr.getX(k);
+          const vy = posAttr.getY(k);
+          const vz = posAttr.getZ(k);
+          // Smoothly shorten long sideburn locks (`hai bên mai`) above jaw level while keeping neat bangs & nape!
+          if (Math.abs(vx) > 0.072 && vz > -0.055 && vy < sideCutY) {
+            const excess = sideCutY - vy;
+            const newY = sideCutY - excess * 0.12;
+            const pullIn = Math.min(0.14, excess * 0.65);
+            posAttr.setXYZ(k, vx * (1 - pullIn), newY, vz * (1 - pullIn * 0.5));
+          }
+        }
+        posAttr.needsUpdate = true;
+        trimmedGeo.computeVertexNormals();
+      }
+      this.customCapBaseHairMesh = bindAccessory(trimmedGeo, true);
     }
     this.buildBackwardRedCapAndHair(baseGeo, outfitGrad);
 
@@ -503,10 +542,13 @@ export class MessengerSkinnedPlayer {
     const totalHairs = this.hairMeshes.length + (this.customBackwardCapHair ? 1 : 0);
     const hairIdx = ((selection.hairIndex % totalHairs) + totalHairs) % totalHairs;
     const isCustomCap = this.customBackwardCapHair !== null && hairIdx === this.hairMeshes.length;
-    // When wearing our custom Backward Red Cap, show clean short black boy hair `hair1` (index 0, zero buns!) underneath!
+    // When wearing our custom Backward Red Cap, show the sideburn-trimmed short boy hair underneath!
     this.hairMeshes.forEach((m, i) => {
-      m.visible = isCustomCap ? i === 0 : i === hairIdx;
+      m.visible = !isCustomCap && i === hairIdx;
     });
+    if (this.customCapBaseHairMesh) {
+      this.customCapBaseHairMesh.visible = isCustomCap;
+    }
     if (this.customBackwardCapHair) {
       this.customBackwardCapHair.visible = isCustomCap;
     }
