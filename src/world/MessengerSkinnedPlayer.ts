@@ -307,7 +307,8 @@ export class MessengerSkinnedPlayer {
     this.restPositions = this.bones.map((b) => b.position.clone());
     this.restQuaternions = this.bones.map((b) => b.quaternion.clone());
 
-    // 3. Helper to create and bind a SkinnedMesh sharing this exact skeleton
+    // 3. Helper to create and bind a SkinnedMesh sharing this exact skeleton & consistent bindMatrix
+    let sharedBindMatrix: THREE.Matrix4 | null = null;
     const bindAccessory = (
       geo: THREE.BufferGeometry,
       visible = true,
@@ -320,12 +321,17 @@ export class MessengerSkinnedPlayer {
       sm.castShadow = true;
       sm.receiveShadow = true;
       sm.visible = visible;
+      this.root.add(sm);
       if (attachSkeleton) {
         roots.forEach((r) => sm.add(this.skeleton.bones[r]));
+        this.root.updateMatrixWorld(true);
+        sm.bind(this.skeleton);
+        sharedBindMatrix = sm.bindMatrix.clone();
+      } else {
+        this.root.updateMatrixWorld(true);
+        sm.bind(this.skeleton, sharedBindMatrix ?? undefined);
       }
-      sm.bind(this.skeleton);
       sm.normalizeSkinWeights();
-      this.root.add(sm);
       return sm;
     };
 
