@@ -742,16 +742,19 @@ export class MessengerSkinnedPlayer {
       const bx = bp.getX(i);
       const by = bp.getY(i);
       const bz = bp.getZ(i);
-      const sideArch = -(bx * bx) / (bw * bw) * r * 0.12;
-      const tipDip = -(bz * bz) / (bl * bl) * r * 0.05;
+      // Keep the brim root 100% LEVEL with the crown rim; only curve gently toward the outer back tip!
+      const tipFactor = THREE.MathUtils.clamp(-bz / bl, 0, 1);
+      const sideArch = -(bx * bx) / (bw * bw) * r * 0.06 * tipFactor;
+      const tipDip = -tipFactor * tipFactor * r * 0.05;
       bp.setY(i, by + sideArch + tipDip);
     }
     brimGeo.computeVertexNormals();
 
     const brim = new THREE.Mesh(brimGeo, capRedMat);
-    // Seamlessly join brim root flush with the crown rim (`y = -0.075r`) and angle visor smoothly backward!
-    brim.position.set(0, -r * 0.075, -r * 0.56);
-    brim.rotation.x = -0.04;
+    // Exact bottom rim of crownGeo is at y = -0.108r; brim thickness is 0.036r downward,
+    // so y = -0.068r aligns the brim bottom 100% FLUSH & LEVEL with the crown rim!
+    brim.position.set(0, -r * 0.068, -r * 0.52);
+    brim.rotation.x = 0.0;
     brim.castShadow = true;
     brim.receiveShadow = true;
     capGroup.add(brim);
