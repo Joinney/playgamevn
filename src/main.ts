@@ -433,11 +433,9 @@ function animate(): void {
     waveSim.step(renderer, dt);
   }
 
-  // 2. Update Shadow Map on alternating frames (smooth 30Hz shadows) + full-rate Underwater Refraction Pass
-  //    so the lake water stays 100% crisp and identical to before with zero camera-lag shimmer!
-  if (frameCounter <= 2 || frameCounter % 2 === 1) {
-    renderer.shadowMap.needsUpdate = true;
-  }
+  // 2. Update Shadow Map every frame (at 1536x1536) + full-rate Underwater Refraction Pass
+  //    so sunLight.position and shadow.matrix stay 100% synced (ZERO shadow strobing on character!)
+  renderer.shadowMap.needsUpdate = true;
   if (!controller.isIndoors) {
     env.renderRefractionPass(renderer, scene, camera);
   }

@@ -3087,7 +3087,6 @@ export class CoveEnvironment {
     const lStr = this.waterUniforms.uLanternStrength.value;
     const dockFlicker = 0.93 + Math.sin(elapsed * 8.2) * 0.05;
     this.boathouseLantern.intensity = lStr * 0.85 * dockFlicker;
-    this.boathouseLantern.visible = this.boathouseLantern.intensity > 0.02;
     const shoreLit = lStr > 0.04;
     this.shoreLanternGlassMat.color.setHex(shoreLit ? 0xe8a856 : 0xc8b59a);
     this.shoreLanternGlassMat.opacity = shoreLit ? 0.82 : 0.5;
@@ -3108,11 +3107,6 @@ export class CoveEnvironment {
     const fireFlicker = 0.86 + Math.sin(elapsed * 11.5) * 0.09 + Math.cos(elapsed * 17.3) * 0.07;
     const baseFire = 0.32 + lStr * 0.52;
     this.campfireLight.intensity = baseFire * 0.95 * fireFlicker;
-    const distCamp = Math.hypot(
-      this.campfireLight.position.x - focusPos.x,
-      this.campfireLight.position.z - focusPos.z
-    );
-    this.campfireLight.visible = this.campfireLight.intensity > 0.02 && distCamp < 28;
     if (this.campfireHalo) {
       this.campfireHalo.scale.set(1.45, 1.45, 1);
       (this.campfireHalo.material as THREE.SpriteMaterial).opacity =
@@ -3140,18 +3134,18 @@ export class CoveEnvironment {
     for (const vWin of this.villageWindowMaterials) {
       vWin.color.copy(this.boathouseWindowMat.color);
     }
-    // Smart PointLight culling: disable all village/villa PointLights in bright midday,
-    // and at dusk/night only activate lights within 26m of the player to keep GPU shaders blazing fast!
+    // Smooth distance-attenuated intensity for village/villa lamps (NEVER toggle `.visible` per frame,
+    // which causes WebGL program recompiles & lighting flicker!)
     const lampTargetIntensity = lStr * 1.15;
     const lampWorldPos = this.tmpDirVec;
     for (const vLamp of this.villageLampLights) {
-      vLamp.intensity = lampTargetIntensity;
       if (lampTargetIntensity <= 0.02) {
-        vLamp.visible = false;
+        vLamp.intensity = 0;
       } else {
         vLamp.getWorldPosition(lampWorldPos);
         const dLamp = Math.hypot(lampWorldPos.x - focusPos.x, lampWorldPos.z - focusPos.z);
-        vLamp.visible = dLamp < 26;
+        const distFade = THREE.MathUtils.clamp((30 - dLamp) / 10, 0, 1);
+        vLamp.intensity = lampTargetIntensity * distFade;
       }
     }
     for (const vGlass of this.villageLampGlassMaterials) {

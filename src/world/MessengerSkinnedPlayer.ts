@@ -107,6 +107,7 @@ export class MessengerSkinnedPlayer {
   private eyeCanvas: HTMLCanvasElement | null = null;
   private eyeCtx: CanvasRenderingContext2D | null = null;
   private sitElapsed = 0;
+  private smoothPelvisYaw = 0;
   private eyeTex: THREE.CanvasTexture | null = null;
   private lastEyeKey = '';
   private blinkTimer = 2.2;
@@ -1441,13 +1442,17 @@ export class MessengerSkinnedPlayer {
       const rowPitch = -strokeSin * 0.32 * oarActivity;
       const surgeZ = -strokeSin * 0.045 * oarActivity;
 
-      // Full 360-degree bench swivel: rotate root (pelvis + thighs + knees + shoes) by pelvisYaw
-      // and scoot seat smoothly across the bench so legs clear the front edge at 0 deg and drop
-      // cleanly into the aft footwell when facing 180 deg astern!
-      const benchSeatZ = -0.070 + Math.cos(pelvisYaw) * 0.055;
-      const activeZ = isFishing || Math.abs(pelvisYaw) > 0.02 ? benchSeatZ : -0.015 + surgeZ;
+      // Smoothly damp pelvisYaw so boat wave pitch / bobber micro-jitter NEVER causes seated legs to shake!
+      const yawDiff = Math.atan2(Math.sin(pelvisYaw - this.smoothPelvisYaw), Math.cos(pelvisYaw - this.smoothPelvisYaw));
+      if (Math.abs(yawDiff) > 0.008) {
+        this.smoothPelvisYaw += yawDiff * Math.min(1, dt * 8.5);
+      }
+      const stablePelvisYaw = Math.abs(this.smoothPelvisYaw) < 0.01 ? 0 : this.smoothPelvisYaw;
+
+      // Smooth continuous bench scoot (zero discontinuous threshold snapping!)
+      const activeZ = -0.070 + Math.cos(stablePelvisYaw) * 0.055 + (isFishing ? 0 : surgeZ);
       this.root.position.set(0, -0.37, activeZ);
-      this.root.rotation.set(0, pelvisYaw, 0);
+      this.root.rotation.set(0, stablePelvisYaw, 0);
 
       // 1. Pelvis (bone_0): Pitch slightly backward (-0.12 rad) so skirt sits on bench thwart
       if (this.restPositions[0]) {
@@ -1482,7 +1487,7 @@ export class MessengerSkinnedPlayer {
       // Rotate -1.50 rad (~86 deg) around X to project thighs forward horizontally on the bench,
       // with subtle natural leg straddle when swiveling sideways across the bench (+-90 deg)!
       if (this.restQuaternions[14] && this.restQuaternions[18]) {
-        const straddleSplay = Math.pow(Math.sin(pelvisYaw), 2.0) * 0.28;
+        const straddleSplay = Math.pow(Math.sin(stablePelvisYaw), 2.0) * 0.28;
         const qHipR = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.50, 0, -straddleSplay, 'XYZ'));
         const qHipL = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.50, 0, straddleSplay, 'XYZ'));
         this.bones[14].quaternion.copy(this.restQuaternions[14]).multiply(qHipR);
