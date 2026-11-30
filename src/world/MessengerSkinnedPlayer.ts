@@ -368,12 +368,12 @@ export class MessengerSkinnedPlayer {
       }
     }
 
-    // 5. Load Hairs (1..6) + build Custom Hair #7: Artist-sculpted black hair2 + Backward Red Snapback Cap!
+    // 5. Load Hairs (1..6) + build Custom Hair #7: Clean short black anime hair1 + Backward Red Snapback Cap!
     for (let i = 1; i <= 6; i++) {
       try {
         const geo = await this.client.load(`/assets/avatar/accessories/hair${i}.drc`);
         if (geo) {
-          this.hairMeshes.push(bindAccessory(geo, i === 2));
+          this.hairMeshes.push(bindAccessory(geo, i === 1));
         }
       } catch (e) {
         console.warn(`Failed hair${i}.drc`, e);
@@ -503,9 +503,9 @@ export class MessengerSkinnedPlayer {
     const totalHairs = this.hairMeshes.length + (this.customBackwardCapHair ? 1 : 0);
     const hairIdx = ((selection.hairIndex % totalHairs) + totalHairs) % totalHairs;
     const isCustomCap = this.customBackwardCapHair !== null && hairIdx === this.hairMeshes.length;
-    // When wearing our custom Backward Red Cap, show artist-sculpted `hair2` (index 1, messy spiky black anime bangs!) underneath!
+    // When wearing our custom Backward Red Cap, show clean short black boy hair `hair1` (index 0, zero buns!) underneath!
     this.hairMeshes.forEach((m, i) => {
-      m.visible = isCustomCap ? i === 1 : i === hairIdx;
+      m.visible = isCustomCap ? i === 0 : i === hairIdx;
     });
     if (this.customBackwardCapHair) {
       this.customBackwardCapHair.visible = isCustomCap;
@@ -649,39 +649,39 @@ export class MessengerSkinnedPlayer {
 
     const r = headR;
 
-    // Sleek, low-profile Backward Red Snapback Cap sitting snugly down over `hair2`'s crown!
+    // Sleek, fitted Backward Red Snapback Cap hugging `hair1`'s crown cleanly (compact, never oversized!)
     const capGroup = new THREE.Group();
-    capGroup.position.set(0, -r * 0.03, -r * 0.05);
-    capGroup.rotation.x = -0.18; // Iconic slightly tilted-back street snapback angle!
+    capGroup.position.set(0, r * 0.01, -r * 0.03);
+    capGroup.rotation.x = -0.15;
 
-    // Smooth 6-panel domed crown hugging the hair snugly (zero gap, never too high!)
-    const crownGeo = new THREE.SphereGeometry(r * 1.15, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    crownGeo.scale(1.06, 0.88, 1.09);
+    // Fitted 6-panel domed crown (tight, proportional silhouette!)
+    const crownGeo = new THREE.SphereGeometry(r * 1.03, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
+    crownGeo.scale(1.01, 0.84, 1.03);
     const crown = new THREE.Mesh(crownGeo, capCrownMat);
     crown.castShadow = true;
     crown.receiveShadow = true;
     capGroup.add(crown);
 
     // Cute subtle crown button on top (`nút chóp mũ`)
-    const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.085, 12, 8), capRedDarkMat);
+    const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.075, 12, 8), capRedDarkMat);
     topBtn.scale.set(1, 0.48, 1);
-    topBtn.position.set(0, r * 1.01, 0);
+    topBtn.position.set(0, r * 0.87, 0);
     capGroup.add(topBtn);
 
     // Sleek curved backward red visor / brim extending cleanly over the back of the neck (`-Z`)
     const brimShape = new THREE.Shape();
-    const bw = r * 0.96;
-    const bl = r * 1.32;
+    const bw = r * 0.84;
+    const bl = r * 1.02;
     brimShape.moveTo(-bw, 0);
     brimShape.quadraticCurveTo(-bw * 0.90, -bl * 0.86, 0, -bl);
     brimShape.quadraticCurveTo(bw * 0.90, -bl * 0.86, bw, 0);
-    brimShape.quadraticCurveTo(0, r * 0.22, -bw, 0);
+    brimShape.quadraticCurveTo(0, r * 0.18, -bw, 0);
 
     const brimGeo = new THREE.ExtrudeGeometry(brimShape, {
-      depth: r * 0.042,
+      depth: r * 0.036,
       bevelEnabled: true,
-      bevelThickness: r * 0.015,
-      bevelSize: r * 0.015,
+      bevelThickness: r * 0.012,
+      bevelSize: r * 0.012,
       bevelSegments: 2
     });
     brimGeo.rotateX(Math.PI / 2);
@@ -690,15 +690,15 @@ export class MessengerSkinnedPlayer {
       const bx = bp.getX(i);
       const by = bp.getY(i);
       const bz = bp.getZ(i);
-      const sideArch = -(bx * bx) / (bw * bw) * r * 0.14;
+      const sideArch = -(bx * bx) / (bw * bw) * r * 0.12;
       const tipDip = -(bz * bz) / (bl * bl) * r * 0.05;
       bp.setY(i, by + sideArch + tipDip);
     }
     brimGeo.computeVertexNormals();
 
     const brim = new THREE.Mesh(brimGeo, capRedMat);
-    brim.position.set(0, -r * 0.06, -r * 0.78);
-    brim.rotation.x = 0.18;
+    brim.position.set(0, -r * 0.04, -r * 0.72);
+    brim.rotation.x = 0.20;
     brim.castShadow = true;
     brim.receiveShadow = true;
     capGroup.add(brim);
