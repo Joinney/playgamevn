@@ -406,8 +406,8 @@ export class MessengerSkinnedPlayer {
           let vx = posAttr.getX(k);
           let vy = posAttr.getY(k);
           let vz = posAttr.getZ(k);
-          // 1. Compress upper/back crown hair slightly inward so zero black tufts ever poke through the tighter fitted red cap!
-          if (vy > capRimY) {
+          // 1. Compress ONLY back/upper crown hair (`vz < 0.03`) inside the red cap — NEVER pull front forehead bangs inside the face!
+          if (vy > capRimY && vz < 0.03) {
             const blend = THREE.MathUtils.clamp((vy - capRimY) / 0.04, 0, 1);
             const shrink = 1 - blend * 0.22;
             vx *= shrink;
