@@ -97,6 +97,7 @@ export class MessengerSkinnedPlayer {
   public baseMesh!: THREE.SkinnedMesh;
   public hairMeshes: THREE.SkinnedMesh[] = [];
   public topMeshes: THREE.SkinnedMesh[] = [];
+  private top1DecalMeshes: THREE.SkinnedMesh[] = [];
   public bottomMeshes: THREE.SkinnedMesh[] = [];
   public shoesMeshes: THREE.SkinnedMesh[] = [];
 
@@ -375,12 +376,45 @@ export class MessengerSkinnedPlayer {
       }
     }
 
-    // 6. Load Tops (1..9)
+    // 6. Load Tops (1..9) — for top1, replace the chest & red-bag emblems with the crisp VDT logo!
     for (let i = 1; i <= 9; i++) {
       try {
         const geo = await this.client.load(`/assets/avatar/accessories/top${i}.drc`);
         if (geo) {
-          this.topMeshes.push(bindAccessory(geo, i === 1));
+          if (i === 1) {
+            const { cleanedGeo, chestDecalGeo, bagDecalGeo } = this.replaceTop1EmblemsWithVdt(geo);
+            this.topMeshes.push(bindAccessory(cleanedGeo, true));
+            if (chestDecalGeo) {
+              const chestMat = new THREE.MeshBasicMaterial({
+                map: this.createVdtLogoTexture('#a61422'),
+                transparent: true,
+                alphaTest: 0.12,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                side: THREE.DoubleSide
+              });
+              const cm = bindAccessory(chestDecalGeo, true, chestMat);
+              cm.castShadow = false;
+              this.top1DecalMeshes.push(cm);
+            }
+            if (bagDecalGeo) {
+              const bagMat = new THREE.MeshBasicMaterial({
+                map: this.createVdtLogoTexture('#ffffff'),
+                transparent: true,
+                alphaTest: 0.12,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                side: THREE.DoubleSide
+              });
+              const bm = bindAccessory(bagDecalGeo, true, bagMat);
+              bm.castShadow = false;
+              this.top1DecalMeshes.push(bm);
+            }
+          } else {
+            this.topMeshes.push(bindAccessory(geo, false));
+          }
         }
       } catch (e) {
         console.warn(`Failed top${i}.drc`, e);
@@ -462,12 +496,316 @@ export class MessengerSkinnedPlayer {
 
     const topIdx = ((selection.topIndex % this.topMeshes.length) + this.topMeshes.length) % this.topMeshes.length;
     this.topMeshes.forEach((m, i) => { m.visible = i === topIdx; });
+    this.top1DecalMeshes.forEach((m) => { m.visible = topIdx === 0; });
 
     const bottomIdx = ((selection.bottomIndex % this.bottomMeshes.length) + this.bottomMeshes.length) % this.bottomMeshes.length;
     this.bottomMeshes.forEach((m, i) => { m.visible = i === bottomIdx; });
 
     const shoesIdx = ((selection.shoesIndex % this.shoesMeshes.length) + this.shoesMeshes.length) % this.shoesMeshes.length;
     this.shoesMeshes.forEach((m, i) => { m.visible = i === shoesIdx; });
+  }
+
+  /**
+   * Loads `/assets/vdt-logo.png`, keys out the red leather background cleanly, and tints
+   * the crisp VDT + swoosh graphic either white (for the red bag) or crimson red (for the white hoodie).
+   */
+  private createVdtLogoTexture(tintHex: string): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 320;
+    const ctx = c.getContext('2d')!;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+
+    const tint = new THREE.Color(tintHex);
+    const tr = Math.round(tint.r * 255);
+    const tg = Math.round(tint.g * 255);
+    const tb = Math.round(tint.b * 255);
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const id = ctx.getImageData(0, 0, c.width, c.height);
+      const d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i];
+        const g = d[i + 1];
+        const b = d[i + 2];
+        // The VDT letters & swooshes are bright neutral white (high g & b); background is deep red (low g & b)!
+        const gbMin = Math.min(g, b);
+        const alpha = THREE.MathUtils.clamp((gbMin - 95) / 95, 0, 1);
+        d[i] = tr;
+        d[i + 1] = tg;
+        d[i + 2] = tb;
+        d[i + 3] = Math.round(alpha * 255);
+      }
+      ctx.putImageData(id, 0, 0);
+      tex.needsUpdate = true;
+    };
+    img.src = '/assets/vdt-logo.png';
+    return tex;
+  }
+
+  /**
+   * Surgically removes the two flat emblem polygon islands on `top1.drc` (chest emblem + red bag emblem)
+   * and builds skinned 3D decal quads in their exact 3D planes & bone weights for the crisp VDT logo!
+   */
+  private replaceTop1EmblemsWithVdt(geo: THREE.BufferGeometry): {
+    cleanedGeo: THREE.BufferGeometry;
+    chestDecalGeo?: THREE.BufferGeometry;
+    bagDecalGeo?: THREE.BufferGeometry;
+  } {
+    const pos = geo.attributes.position;
+    const idx = geo.index;
+    const skinIdxAttr = geo.attributes.skinIndex;
+    const skinWgtAttr = geo.attributes.skinWeight;
+    if (!pos || !idx || !skinIdxAttr || !skinWgtAttr) {
+      return { cleanedGeo: geo };
+    }
+
+    const triCount = Math.floor(idx.count / 3);
+    const arr = idx.array;
+
+    // 1. Spatial vertex weld so connected triangles of each emblem piece form one island
+    const keyToVerts = new Map<string, number[]>();
+    const vertToKey: string[] = new Array(pos.count);
+    for (let v = 0; v < pos.count; v++) {
+      const k = `${Math.round(pos.getX(v) * 1500)}_${Math.round(pos.getY(v) * 1500)}_${Math.round(pos.getZ(v) * 1500)}`;
+      vertToKey[v] = k;
+      let list = keyToVerts.get(k);
+      if (!list) {
+        list = [];
+        keyToVerts.set(k, list);
+      }
+      list.push(v);
+    }
+
+    const keyToTris = new Map<string, number[]>();
+    for (let t = 0; t < triCount; t++) {
+      for (let c = 0; c < 3; c++) {
+        const k = vertToKey[arr[t * 3 + c]];
+        let list = keyToTris.get(k);
+        if (!list) {
+          list = [];
+          keyToTris.set(k, list);
+        }
+        list.push(t);
+      }
+    }
+
+    // 2. Flood-fill connected triangle islands
+    const visited = new Uint8Array(triCount);
+    const chestTris: number[] = [];
+    const bagTris: number[] = [];
+    const removeSet = new Set<number>();
+
+    const p0 = new THREE.Vector3();
+    const p1 = new THREE.Vector3();
+    const p2 = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const nTmp = new THREE.Vector3();
+
+    for (let t = 0; t < triCount; t++) {
+      if (visited[t]) continue;
+      const comp: number[] = [];
+      const stack = [t];
+      visited[t] = 1;
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        comp.push(cur);
+        for (let c = 0; c < 3; c++) {
+          const k = vertToKey[arr[cur * 3 + c]];
+          const nbrs = keyToTris.get(k);
+          if (nbrs) {
+            for (const nt of nbrs) {
+              if (!visited[nt]) {
+                visited[nt] = 1;
+                stack.push(nt);
+              }
+            }
+          }
+        }
+      }
+
+      // Only inspect small flat floating decal islands (each stroke of the emblem is 2..28 tris)
+      if (comp.length > 36) continue;
+
+      const box = new THREE.Box3();
+      const avgN = new THREE.Vector3();
+      const verts: THREE.Vector3[] = [];
+      for (const ct of comp) {
+        const i0 = arr[ct * 3];
+        const i1 = arr[ct * 3 + 1];
+        const i2 = arr[ct * 3 + 2];
+        p0.fromBufferAttribute(pos, i0);
+        p1.fromBufferAttribute(pos, i1);
+        p2.fromBufferAttribute(pos, i2);
+        box.expandByPoint(p0);
+        box.expandByPoint(p1);
+        box.expandByPoint(p2);
+        verts.push(p0.clone(), p1.clone(), p2.clone());
+        e1.subVectors(p1, p0);
+        e2.subVectors(p2, p0);
+        nTmp.crossVectors(e1, e2);
+        avgN.add(nTmp);
+      }
+
+      const diag = box.min.distanceTo(box.max);
+      if (diag > 0.17 || avgN.lengthSq() < 1e-10) continue;
+      avgN.normalize();
+
+      // Check flatness along mean normal
+      const center = box.getCenter(new THREE.Vector3());
+      let minProj = Infinity;
+      let maxProj = -Infinity;
+      for (const v of verts) {
+        const proj = v.clone().sub(center).dot(avgN);
+        if (proj < minProj) minProj = proj;
+        if (proj > maxProj) maxProj = proj;
+      }
+      const thickness = maxProj - minProj;
+      if (thickness > 0.025) continue;
+
+      // Classify: Front-left chest emblem (Hình 1) vs Back red-bag emblem (Hình 2)
+      if (center.z > 0.05 && center.y > 1.05 && center.y < 1.38 && avgN.z > 0.45) {
+        for (const ct of comp) {
+          chestTris.push(ct);
+          removeSet.add(ct);
+        }
+      } else if (center.z < -0.05 && center.y > 0.72 && center.y < 1.32 && avgN.z < -0.35) {
+        for (const ct of comp) {
+          bagTris.push(ct);
+          removeSet.add(ct);
+        }
+      }
+    }
+
+    // 3. Helper: Build a crisp skinned 2-triangle decal quad fitted to the exact replaced emblem plane!
+    const buildDecalFromTris = (tris: number[], sizeBoost: number): THREE.BufferGeometry | undefined => {
+      if (tris.length === 0) return undefined;
+
+      const avgN = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      const pts: THREE.Vector3[] = [];
+      let refVertIdx = arr[tris[0] * 3];
+
+      for (const ct of tris) {
+        const i0 = arr[ct * 3];
+        const i1 = arr[ct * 3 + 1];
+        const i2 = arr[ct * 3 + 2];
+        p0.fromBufferAttribute(pos, i0);
+        p1.fromBufferAttribute(pos, i1);
+        p2.fromBufferAttribute(pos, i2);
+        pts.push(p0.clone(), p1.clone(), p2.clone());
+        e1.subVectors(p1, p0);
+        e2.subVectors(p2, p0);
+        nTmp.crossVectors(e1, e2);
+        avgN.add(nTmp);
+      }
+      for (const p of pts) center.add(p);
+      center.divideScalar(pts.length);
+      avgN.normalize();
+
+      // Build right-handed tangent frame (U = right when looking at decal from outside, V = up)
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      const U = new THREE.Vector3().crossVectors(worldUp, avgN).normalize();
+      const V = new THREE.Vector3().crossVectors(avgN, U).normalize();
+
+      let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+      for (const p of pts) {
+        const rel = p.clone().sub(center);
+        const du = rel.dot(U);
+        const dv = rel.dot(V);
+        if (du < minU) minU = du;
+        if (du > maxU) maxU = du;
+        if (dv < minV) minV = dv;
+        if (dv > maxV) maxV = dv;
+      }
+
+      const midU = (minU + maxU) * 0.5;
+      const midV = (minV + maxV) * 0.5;
+      center.addScaledVector(U, midU).addScaledVector(V, midV).addScaledVector(avgN, 0.004);
+
+      const rawW = Math.max(0.04, maxU - minU);
+      const rawH = Math.max(0.03, maxV - minV);
+      // Match VDT logo aspect ratio (~1.6 : 1) cleanly centered over the original emblem footprint
+      const targetW = Math.max(rawW, rawH * 1.45) * sizeBoost;
+      const targetH = targetW / 1.60;
+      const hw = targetW * 0.5;
+      const hh = targetH * 0.5;
+
+      // 4 corners: bottom-left, bottom-right, top-right, top-left (facing +avgN)
+      const c0 = center.clone().addScaledVector(U, -hw).addScaledVector(V, -hh);
+      const c1 = center.clone().addScaledVector(U, hw).addScaledVector(V, -hh);
+      const c2 = center.clone().addScaledVector(U, hw).addScaledVector(V, hh);
+      const c3 = center.clone().addScaledVector(U, -hw).addScaledVector(V, hh);
+
+      const dGeo = new THREE.BufferGeometry();
+      dGeo.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute(
+          [c0.x, c0.y, c0.z, c1.x, c1.y, c1.z, c2.x, c2.y, c2.z, c3.x, c3.y, c3.z],
+          3
+        )
+      );
+      dGeo.setAttribute(
+        'normal',
+        new THREE.Float32BufferAttribute(
+          [
+            avgN.x, avgN.y, avgN.z,
+            avgN.x, avgN.y, avgN.z,
+            avgN.x, avgN.y, avgN.z,
+            avgN.x, avgN.y, avgN.z
+          ],
+          3
+        )
+      );
+      dGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+
+      // Copy exact bone skinning from the replaced emblem so decal moves seamlessly with chest & bag!
+      const si = [
+        skinIdxAttr.getX(refVertIdx),
+        skinIdxAttr.getY(refVertIdx),
+        skinIdxAttr.getZ(refVertIdx),
+        skinIdxAttr.getW(refVertIdx)
+      ];
+      const sw = [
+        skinWgtAttr.getX(refVertIdx),
+        skinWgtAttr.getY(refVertIdx),
+        skinWgtAttr.getZ(refVertIdx),
+        skinWgtAttr.getW(refVertIdx)
+      ];
+      dGeo.setAttribute(
+        'skinIndex',
+        new THREE.Uint16BufferAttribute([...si, ...si, ...si, ...si], 4)
+      );
+      dGeo.setAttribute(
+        'skinWeight',
+        new THREE.Float32BufferAttribute([...sw, ...sw, ...sw, ...sw], 4)
+      );
+      dGeo.setIndex([0, 1, 2, 0, 2, 3]);
+      return dGeo;
+    };
+
+    const chestDecalGeo = buildDecalFromTris(chestTris, 1.18);
+    const bagDecalGeo = buildDecalFromTris(bagTris, 1.24);
+
+    // 4. Rebuild cleaned index buffer without the old emblem triangles
+    if (removeSet.size > 0) {
+      const kept: number[] = [];
+      for (let t = 0; t < triCount; t++) {
+        if (!removeSet.has(t)) {
+          kept.push(arr[t * 3], arr[t * 3 + 1], arr[t * 3 + 2]);
+        }
+      }
+      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(kept), 1));
+    }
+
+    return { cleanedGeo: geo, chestDecalGeo, bagDecalGeo };
   }
 
   public fadeToAction(name: string, duration = 0.22): void {
