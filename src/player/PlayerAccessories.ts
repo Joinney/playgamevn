@@ -844,12 +844,25 @@ export function splitTopAndBagGeometry(geo: THREE.BufferGeometry): {
     const triCount = c.tris.length / 3;
     const spanY = c.maxY - c.minY;
     const spanZ = c.maxZ - c.minZ;
-    const protrudesBack = c.minZ < -0.145;
-    const isShoulderStrap = spanZ > 0.16 && spanY > 0.18;
+    const isSymmetricCenter = c.minX < -0.05 && c.maxX > 0.05;
+    const isOneShoulderOnly = c.minX > 0.015 || c.maxX < -0.015;
+
+    // 1. Preserve Hoodie Hoods & Collars: symmetric across X=0 and sitting high around the neck (`minY > 1.16`)!
+    const isHoodieHood = isSymmetricCenter && c.minY > 1.16;
+    if (isHoodieHood) {
+      for (let k = 0; k < c.tris.length; k++) shirtIndices.push(c.tris[k]);
+      continue;
+    }
+
+    // 2. Classify Bag / Backpack / Shoulder Strap / Shoulder Pad islands:
+    const protrudesBack = c.minZ < -0.145 && c.minY < 1.16;
+    const isShoulderStrap = spanZ > 0.15 && spanY > 0.16 && c.minY < 1.18;
+    const isShoulderPad =
+      isOneShoulderOnly && c.maxY > 1.22 && c.minZ < -0.02 && c.maxZ > 0.02;
     const isSideCrossbodyBag =
       (c.maxX > 0.21 || c.minX < -0.21) && c.minY < 1.06 && spanY > 0.10 && triCount >= 16;
 
-    if (protrudesBack || isShoulderStrap || isSideCrossbodyBag) {
+    if (protrudesBack || isShoulderStrap || isShoulderPad || isSideCrossbodyBag) {
       for (let k = 0; k < c.tris.length; k++) bagIndices.push(c.tris[k]);
     } else {
       for (let k = 0; k < c.tris.length; k++) shirtIndices.push(c.tris[k]);
