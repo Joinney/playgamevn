@@ -539,7 +539,7 @@ export class FishingController {
     this.sound.playFootstep('sand', false);
     this.onMapTransition?.(
       'topo-town',
-      'Map Thị Trấn Thực Tế (a1 + a2) · WASD đi bộ · Shift chạy nhanh · Bấm G hoặc bước vào vòng vàng để về hồ'
+      'Map Thị Trấn Thực Tế (a1 + a2 + a3 + a4) · WASD đi bộ · Shift chạy nhanh · Bấm G để về hồ'
     );
     this.onStateChanged?.();
   }

@@ -37,7 +37,7 @@ const camera = new THREE.PerspectiveCamera(
   28.5,
   window.innerWidth / window.innerHeight,
   0.28,
-  2400
+  3800
 );
 camera.position.set(-1.4, 22.8, 21.4);
 
@@ -255,7 +255,7 @@ let targetUserZoom = 1.0;
 let currentUserZoom = 1.0;
 const MIN_ZOOM = 0.085; // Extreme face portrait & macro wildlife inspection view
 function getMaxZoom(): number {
-  if (controller.activeMap === 'topo-town') return 28.0; // Full 1.3km bird's-eye overview of a1 + a2 town
+  if (controller.activeMap === 'topo-town') return 44.0; // Full 2.4km bird's-eye overview of a1 + a2 + a3 + a4
   if (controller.activeMap === 'villa-interior') return 2.2;
   return 4.8; // Grand panoramic view across the entire lake, waterfall & village
 }

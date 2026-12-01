@@ -21,10 +21,10 @@ interface BuildingBox {
   maxZ: number;
 }
 
-const ORIGIN_X = 193208.5;
-const ORIGIN_Y = 1373738.3;
+const ORIGIN_X = 192641.5;
+const ORIGIN_Y = 1373512.4;
 const GRID_CELL_SIZE = 20;
-const MAP_BOUND = 740;
+const MAP_BOUND = 1340;
 
 const WALL_PALETTE = [
   new THREE.Color(0xf4ead8), // Warm cream plaster
@@ -103,8 +103,8 @@ export class TopoTownMapScene {
     this.group.add(this.sunLight);
     this.group.add(this.sunLight.target);
 
-    // Base sunlit terrain ground plane
-    const groundGeo = new THREE.PlaneGeometry(1900, 1900);
+    // Base sunlit terrain ground plane covering full a1 + a2 + a3 + a4 (2.43km x 1.67km)
+    const groundGeo = new THREE.PlaneGeometry(3400, 3400);
     groundGeo.rotateX(-Math.PI / 2);
     const groundMat = new THREE.MeshLambertMaterial({ color: 0x82b464 });
     const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -200,22 +200,32 @@ export class TopoTownMapScene {
   }
 
   private async loadGeoJsonDatasets(): Promise<void> {
-    const folders = ['a1', 'a2'];
-    const [b1, b2, r1, r2, t1, t2, w1, w2] = await Promise.all([
-      this.fetchJson(`/assets/maps/${folders[0]}/buildings_3d_Buildings_Overture.geojson`),
-      this.fetchJson(`/assets/maps/${folders[1]}/buildings_3d_Buildings_Overture.geojson`),
-      this.fetchJson(`/assets/maps/${folders[0]}/roads_Transportation_Overture.geojson`),
-      this.fetchJson(`/assets/maps/${folders[1]}/roads_Transportation_Overture.geojson`),
-      this.fetchJson(`/assets/maps/${folders[0]}/trees_Trees_TPX.geojson`),
-      this.fetchJson(`/assets/maps/${folders[1]}/trees_Trees_TPX.geojson`),
-      this.fetchJson(`/assets/maps/${folders[0]}/waterways_Base_Overture_0.geojson`),
-      this.fetchJson(`/assets/maps/${folders[1]}/waterways_Base_Overture_0.geojson`)
-    ]);
+    const folders = ['a1', 'a2', 'a3', 'a4'];
+    const perTile = await Promise.all(
+      folders.map(async (dir) => {
+        const [b, r, t, w0, w2] = await Promise.all([
+          this.fetchJson(`/assets/maps/${dir}/buildings_3d_Buildings_Overture.geojson`),
+          this.fetchJson(`/assets/maps/${dir}/roads_Transportation_Overture.geojson`),
+          this.fetchJson(`/assets/maps/${dir}/trees_Trees_TPX.geojson`),
+          this.fetchJson(`/assets/maps/${dir}/waterways_Base_Overture_0.geojson`),
+          this.fetchJson(`/assets/maps/${dir}/waterways_Base_Overture_2.geojson`)
+        ]);
+        return { b, r, t, w0, w2 };
+      })
+    );
 
-    const buildings = [...(b1?.features ?? []), ...(b2?.features ?? [])];
-    const roads = [...(r1?.features ?? []), ...(r2?.features ?? [])];
-    const trees = [...(t1?.features ?? []), ...(t2?.features ?? [])];
-    const waterways = [...(w1?.features ?? []), ...(w2?.features ?? [])];
+    const buildings: GeoJsonFeature[] = [];
+    const roads: GeoJsonFeature[] = [];
+    const trees: GeoJsonFeature[] = [];
+    const waterways: GeoJsonFeature[] = [];
+
+    for (const tile of perTile) {
+      if (tile.b?.features) buildings.push(...tile.b.features);
+      if (tile.r?.features) roads.push(...tile.r.features);
+      if (tile.t?.features) trees.push(...tile.t.features);
+      if (tile.w0?.features) waterways.push(...tile.w0.features);
+      if (tile.w2?.features) waterways.push(...tile.w2.features);
+    }
 
     this.buildWaterways(waterways);
     this.buildBuildings(buildings);
@@ -226,51 +236,101 @@ export class TopoTownMapScene {
   private buildWaterways(features: GeoJsonFeature[]): void {
     const seen = new Set<string>();
     const shapes: THREE.Shape[] = [];
+    const streamPos: number[] = [];
 
     for (const f of features) {
       const geom = f.geometry;
       if (!geom) continue;
-      const polygons: number[][][][] =
-        geom.type === 'MultiPolygon'
-          ? (geom.coordinates as number[][][][])
-          : geom.type === 'Polygon'
-            ? [geom.coordinates as number[][][]]
-            : [];
 
-      for (const poly of polygons) {
-        const ring = poly[0];
-        if (!ring || ring.length < 3) continue;
-        const fx = utmToWorldX(ring[0][0]);
-        const fz = utmToWorldZ(ring[0][1]);
-        const key = `${Math.round(fx / 4)}_${Math.round(fz / 4)}_${ring.length}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
+      // 1. Polygon / MultiPolygon rivers & lakes
+      if (geom.type === 'MultiPolygon' || geom.type === 'Polygon') {
+        const polygons: number[][][][] =
+          geom.type === 'MultiPolygon'
+            ? (geom.coordinates as number[][][][])
+            : [geom.coordinates as number[][][]];
 
-        const shape = new THREE.Shape();
-        for (let i = 0; i < ring.length; i++) {
-          const wx = utmToWorldX(ring[i][0]);
-          const wz = utmToWorldZ(ring[i][1]);
-          // PlaneGeometry / ShapeGeometry rotated -PI/2 around X maps shapeY -> -worldZ
-          if (i === 0) shape.moveTo(wx, -wz);
-          else shape.lineTo(wx, -wz);
+        for (const poly of polygons) {
+          const ring = poly[0];
+          if (!ring || ring.length < 3) continue;
+          const fx = utmToWorldX(ring[0][0]);
+          const fz = utmToWorldZ(ring[0][1]);
+          const key = `poly_${Math.round(fx / 4)}_${Math.round(fz / 4)}_${ring.length}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+
+          const shape = new THREE.Shape();
+          for (let i = 0; i < ring.length; i++) {
+            const wx = utmToWorldX(ring[i][0]);
+            const wz = utmToWorldZ(ring[i][1]);
+            if (i === 0) shape.moveTo(wx, -wz);
+            else shape.lineTo(wx, -wz);
+          }
+          shapes.push(shape);
         }
-        shapes.push(shape);
+        continue;
+      }
+
+      // 2. LineString / MultiLineString canals & streams (e.g. waterways_Base_Overture_2)
+      if (geom.type === 'LineString' || geom.type === 'MultiLineString') {
+        const lines: number[][][] =
+          geom.type === 'LineString'
+            ? [geom.coordinates as number[][]]
+            : (geom.coordinates as number[][][]);
+        const halfW = 2.4;
+
+        for (const line of lines) {
+          if (!line || line.length < 2) continue;
+          for (let i = 0; i < line.length - 1; i++) {
+            const ax = utmToWorldX(line[i][0]);
+            const az = utmToWorldZ(line[i][1]);
+            const bx = utmToWorldX(line[i + 1][0]);
+            const bz = utmToWorldZ(line[i + 1][1]);
+            const dx = bx - ax;
+            const dz = bz - az;
+            const len = Math.hypot(dx, dz);
+            if (len < 0.2) continue;
+            const nx = -dz / len;
+            const nz = dx / len;
+            const ex = (dx / len) * (halfW * 0.28);
+            const ez = (dz / len) * (halfW * 0.28);
+            this.pushRoadQuad(
+              streamPos,
+              ax - ex,
+              az - ez,
+              bx + ex,
+              bz + ez,
+              nx * halfW,
+              nz * halfW,
+              0.045
+            );
+          }
+        }
       }
     }
 
-    if (shapes.length === 0) return;
-
-    const waterGeo = new THREE.ShapeGeometry(shapes);
-    waterGeo.rotateX(-Math.PI / 2);
     const waterMat = new THREE.MeshStandardMaterial({
       color: 0x389fb8,
       roughness: 0.24,
       metalness: 0.12
     });
-    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-    waterMesh.position.y = 0.04;
-    waterMesh.receiveShadow = true;
-    this.group.add(waterMesh);
+
+    if (shapes.length > 0) {
+      const waterGeo = new THREE.ShapeGeometry(shapes);
+      waterGeo.rotateX(-Math.PI / 2);
+      const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+      waterMesh.position.y = 0.04;
+      waterMesh.receiveShadow = true;
+      this.group.add(waterMesh);
+    }
+
+    if (streamPos.length > 0) {
+      const streamGeo = new THREE.BufferGeometry();
+      streamGeo.setAttribute('position', new THREE.Float32BufferAttribute(streamPos, 3));
+      streamGeo.computeVertexNormals();
+      const streamMesh = new THREE.Mesh(streamGeo, waterMat);
+      streamMesh.receiveShadow = true;
+      this.group.add(streamMesh);
+    }
   }
 
   private buildBuildings(features: GeoJsonFeature[]): void {
