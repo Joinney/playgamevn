@@ -1,0 +1,348 @@
+{
+  "roads": [
+    {
+      "name": "Đường Nguyễn Huệ",
+      "type": "service",
+      "utmX": 193127.6,
+      "utmY": 1373928.8
+    },
+    {
+      "name": "Đường Y Jút",
+      "type": "residential",
+      "utmX": 192321.2,
+      "utmY": 1373458.4
+    },
+    {
+      "name": "Đường Lê Hồng Phong",
+      "type": "residential",
+      "utmX": 192491.9,
+      "utmY": 1373357.6
+    },
+    {
+      "name": "Đường Tôn Thất Tùng",
+      "type": "residential",
+      "utmX": 192603,
+      "utmY": 1373465.4
+    },
+    {
+      "name": "Đường Nơ Trang Lơng",
+      "type": "tertiary",
+      "utmX": 192945.7,
+      "utmY": 1373455.6
+    },
+    {
+      "name": "Đường Lê Lai",
+      "type": "tertiary",
+      "utmX": 192489.6,
+      "utmY": 1373054.4
+    },
+    {
+      "name": "Đường Nguyễn Trung Trực",
+      "type": "residential",
+      "utmX": 192689.1,
+      "utmY": 1373268.4
+    },
+    {
+      "name": "Đường Bà Triệu",
+      "type": "residential",
+      "utmX": 192641.9,
+      "utmY": 1373165.6
+    },
+    {
+      "name": "Đường Lạc Long Quân",
+      "type": "residential",
+      "utmX": 192618.7,
+      "utmY": 1373355.5
+    },
+    {
+      "name": "Đường Nguyễn Du",
+      "type": "residential",
+      "utmX": 193005.4,
+      "utmY": 1373486.4
+    },
+    {
+      "name": "Đường Nguyễn Công Trứ",
+      "type": "residential",
+      "utmX": 192059.4,
+      "utmY": 1373149.8
+    },
+    {
+      "name": "Đường Nguyễn Trãi",
+      "type": "residential",
+      "utmX": 192419.5,
+      "utmY": 1373025.9
+    },
+    {
+      "name": "Đường Lý Thường Kiệt",
+      "type": "tertiary",
+      "utmX": 192572.9,
+      "utmY": 1373092.3
+    },
+    {
+      "name": "Trần Bình Trọng",
+      "type": "residential",
+      "utmX": 192619.2,
+      "utmY": 1373013
+    },
+    {
+      "name": "Đường Trần Bình Trọng",
+      "type": "residential",
+      "utmX": 192668.5,
+      "utmY": 1372938.6
+    },
+    {
+      "name": "Đường Ngô Quyền",
+      "type": "residential",
+      "utmX": 192436.2,
+      "utmY": 1373266.1
+    },
+    {
+      "name": "Đường Hai Bà Trưng",
+      "type": "residential",
+      "utmX": 192572.8,
+      "utmY": 1373298.4
+    },
+    {
+      "name": "Đường Hùng Vương",
+      "type": "residential",
+      "utmX": 192689.1,
+      "utmY": 1373649.4
+    },
+    {
+      "name": "Đường Nguyễn Văn Trỗi",
+      "type": "residential",
+      "utmX": 192686.1,
+      "utmY": 1373504.4
+    },
+    {
+      "name": "Đường Trần Phú",
+      "type": "residential",
+      "utmX": 192627.5,
+      "utmY": 1373634.2
+    },
+    {
+      "name": "Đường Ầu Cơ",
+      "type": "residential",
+      "utmX": 192756.8,
+      "utmY": 1373842.1
+    },
+    {
+      "name": "Đường Âu Cơ",
+      "type": "residential",
+      "utmX": 193004.1,
+      "utmY": 1373820.9
+    },
+    {
+      "name": "Đường Nguyễn Thị Minh Khai",
+      "type": "residential",
+      "utmX": 192791.2,
+      "utmY": 1373663.6
+    },
+    {
+      "name": "Đường Phan Bội Châu",
+      "type": "residential",
+      "utmX": 193076.4,
+      "utmY": 1373496.7
+    },
+    {
+      "name": "Đường Võ Thị Sáu",
+      "type": "residential",
+      "utmX": 193226.2,
+      "utmY": 1373430.8
+    },
+    {
+      "name": "Đường Y Jút",
+      "type": "residential",
+      "utmX": 192187.4,
+      "utmY": 1374019.8
+    },
+    {
+      "name": "Đường Hồ Xuân Hương",
+      "type": "residential",
+      "utmX": 193317.7,
+      "utmY": 1374047.8
+    },
+    {
+      "name": "Đường Ama Jhao",
+      "type": "residential",
+      "utmX": 192060.4,
+      "utmY": 1372830.9
+    },
+    {
+      "name": "Quốc lộ 27",
+      "type": "trunk",
+      "utmX": 191928.2,
+      "utmY": 1372983.3
+    },
+    {
+      "name": "Đường Nguyễn Tất Thành",
+      "type": "trunk",
+      "utmX": 193782.4,
+      "utmY": 1373163.5
+    },
+    {
+      "name": "Đường Lý Thường Kiệt",
+      "type": "tertiary",
+      "utmX": 192740.5,
+      "utmY": 1372647.6
+    },
+    {
+      "name": "Đường Y Ngông Niê Kdăm",
+      "type": "residential",
+      "utmX": 192527.2,
+      "utmY": 1373636
+    },
+    {
+      "name": "Đường Âu Cơ",
+      "type": "unclassified",
+      "utmX": 193230.5,
+      "utmY": 1373914.7
+    },
+    {
+      "name": "Đường Lê Quý Đôn",
+      "type": "residential",
+      "utmX": 192225.2,
+      "utmY": 1373091.3
+    }
+  ],
+  "pois": [
+    {
+      "name": "Liên Sơn",
+      "kind": "place",
+      "utmX": 192703,
+      "utmY": 1373452.3
+    },
+    {
+      "name": "Khu Du Lịch Hồ Lăk",
+      "kind": "tourism",
+      "utmX": 193431,
+      "utmY": 1374102.8
+    },
+    {
+      "name": "Apollo Oil",
+      "kind": "fuel",
+      "utmX": 193304.9,
+      "utmY": 1373451.1
+    },
+    {
+      "name": "Moi Truong Ho Lak",
+      "kind": "tourism",
+      "utmX": 193156.7,
+      "utmY": 1373784.9
+    },
+    {
+      "name": "QT Nguyễn thị Quy",
+      "kind": "pharmacy",
+      "utmX": 192651.1,
+      "utmY": 1373285.6
+    },
+    {
+      "name": "QT Thuý Đức",
+      "kind": "pharmacy",
+      "utmX": 192886.4,
+      "utmY": 1373521.1
+    },
+    {
+      "name": "Café Duc Mai homestay",
+      "kind": "tourism",
+      "utmX": 192328.2,
+      "utmY": 1373761.4
+    },
+    {
+      "name": "QT Duy Hà ( Mông Thị Việt Hà ) đường Tôn Thất Tùng",
+      "kind": "pharmacy",
+      "utmX": 192688.6,
+      "utmY": 1373405.7
+    },
+    {
+      "name": "Tổ dân phố 2",
+      "kind": "place",
+      "utmX": 193438.6,
+      "utmY": 1373456.4
+    },
+    {
+      "name": "Tổ dân phố 1",
+      "kind": "place",
+      "utmX": 192732.2,
+      "utmY": 1373617.6
+    },
+    {
+      "name": "Hợp Thành",
+      "kind": "place",
+      "utmX": 192523.2,
+      "utmY": 1373337.9
+    },
+    {
+      "name": "Hòa Thắng",
+      "kind": "place",
+      "utmX": 192360.2,
+      "utmY": 1373140.1
+    },
+    {
+      "name": "Lê",
+      "kind": "place",
+      "utmX": 192318.9,
+      "utmY": 1373563.1
+    },
+    {
+      "name": "Juin",
+      "kind": "place",
+      "utmX": 192147.9,
+      "utmY": 1374047.2
+    },
+    {
+      "name": "Pai R’Lăm",
+      "kind": "restaurant",
+      "utmX": 192311.3,
+      "utmY": 1373392.9
+    },
+    {
+      "name": "Mincha",
+      "kind": "cafe",
+      "utmX": 193566.9,
+      "utmY": 1374143.1
+    },
+    {
+      "name": "Bach hoa XANH",
+      "kind": "shop",
+      "utmX": 192665.1,
+      "utmY": 1373343.5
+    },
+    {
+      "name": "Viettel",
+      "kind": "shop",
+      "utmX": 192978.8,
+      "utmY": 1373454.1
+    },
+    {
+      "name": "Chin Hien",
+      "kind": "restaurant",
+      "utmX": 193736.1,
+      "utmY": 1373152.8
+    },
+    {
+      "name": "Coffee's & Juices with a view",
+      "kind": "cafe",
+      "utmX": 193395.4,
+      "utmY": 1374283
+    },
+    {
+      "name": "Vietnam Post",
+      "kind": "post_office",
+      "utmX": 193192.9,
+      "utmY": 1373438
+    },
+    {
+      "name": "Biệt điện Bảo Đại",
+      "kind": "tourism",
+      "utmX": 193046.9,
+      "utmY": 1374018.3
+    },
+    {
+      "name": "Trường THPT Lăk",
+      "kind": "school",
+      "utmX": 193062.1,
+      "utmY": 1373731.7
+    }
+  ]
+}

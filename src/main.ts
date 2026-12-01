@@ -138,7 +138,7 @@ mapManager.registerMap({
   },
   onUpdate: (dt, elapsed) => {
     const activeFocusPos = skiff.getActiveFocusWorldPos();
-    topoTown.update(elapsed, activeFocusPos);
+    topoTown.update(elapsed, activeFocusPos, camera.position);
     (scene.background as THREE.Color).copy(topoSkyColor);
     const fog = scene.fog as THREE.FogExp2 | null;
     if (fog) {
