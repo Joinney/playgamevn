@@ -78,11 +78,18 @@ export class UIManager {
     return this.journalOpen;
   }
 
+  public onWardrobeRequest?: (force?: boolean) => void;
+
   public isWardrobeOpen(): boolean {
     return this.wardrobeOpen;
   }
 
   public toggleWardrobe(force?: boolean): void {
+    if (this.onWardrobeRequest) {
+      if (force !== false && this.journalOpen) this.toggleJournal(false);
+      this.onWardrobeRequest(force);
+      return;
+    }
     this.wardrobeOpen = force !== undefined ? force : !this.wardrobeOpen;
     this.wardrobeOverlayEl.classList.toggle('open', this.wardrobeOpen);
     if (this.wardrobeOpen) {

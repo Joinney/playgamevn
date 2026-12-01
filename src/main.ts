@@ -9,7 +9,9 @@ import { MultiplayerHUD } from './net/MultiplayerHUD';
 import { RemotePlayerManager } from './net/RemotePlayerManager';
 import { SupabaseService } from './net/SupabaseService';
 import { PlayerProfileHUD } from './ui/PlayerProfileHUD';
+import { ProfileModal } from './ui/ProfileModal';
 import { UIManager } from './ui/UIManager';
+import { WardrobeDrawer } from './ui/WardrobeDrawer';
 import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
 import { SkiffAndAngler } from './world/SkiffAndAngler';
@@ -80,13 +82,42 @@ const accountModal = new AccountModal(
     profileHud.sync();
   }
 );
+const profileModal = new ProfileModal(
+  mpClient,
+  supabase,
+  () => controller.saveState,
+  () => accountModal.show(),
+  () => {
+    mpHud.syncStatus();
+    profileHud.sync();
+  },
+  (msg) => ui.showEnvironmentToast(msg)
+);
+const wardrobeDrawer = new WardrobeDrawer(controller, (msg) => ui.showEnvironmentToast(msg));
+wardrobeDrawer.onOpenChanged = (isOpen) => {
+  if (isOpen) wardrobeSpinOffset = 0;
+};
+ui.onWardrobeRequest = (force) => {
+  if (force !== false && profileModal.isOpen()) profileModal.close();
+  wardrobeDrawer.toggle(force);
+};
+
 const profileHud = new PlayerProfileHUD(
   mpClient,
   supabase,
   () => controller.saveState,
-  () => accountModal.toggle(),
-  () => ui.toggleWardrobe()
+  () => profileModal.toggle(),
+  () => {
+    if (profileModal.isOpen()) profileModal.close();
+    wardrobeDrawer.toggle();
+  }
 );
+// Clicking the Settings gear opens Account / Supabase Cloud Login & Leaderboard directly
+profileHud.root.querySelector('.settings-gear-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  profileModal.close();
+  accountModal.toggle();
+}, true);
 
 mpHud.onOpenAccount = () => accountModal.toggle();
 mpHud.getAvatarUrl = () => supabase.getAvatarUrl();
@@ -215,6 +246,12 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (profileModal.isOpen()) {
+    if (e.code === 'Escape') {
+      profileModal.close();
+    }
+    return;
+  }
   if (mpHud.isTyping()) {
     if (e.code === 'Escape') {
       mpHud.toggleChat(false);
@@ -223,15 +260,17 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.repeat) return;
   if (e.code === 'KeyJ') {
+    if (wardrobeDrawer.isOpen()) wardrobeDrawer.toggle(false);
     ui.toggleJournal();
     return;
   }
   if (e.code === 'KeyC' || e.code === 'KeyO') {
-    ui.toggleWardrobe();
+    if (ui.isJournalOpen()) ui.toggleJournal(false);
+    wardrobeDrawer.toggle();
     return;
   }
-  if (e.code === 'Escape' && ui.isWardrobeOpen()) {
-    ui.toggleWardrobe(false);
+  if (e.code === 'Escape' && wardrobeDrawer.isOpen()) {
+    wardrobeDrawer.toggle(false);
     return;
   }
   if (e.code === 'Escape' && ui.isJournalOpen()) {
@@ -354,11 +393,17 @@ window.addEventListener('pointerdown', (e) => {
       (target.closest('#ui-root button, .journal-book, .replay-banner') ||
         mpHud.root.contains(target) ||
         profileHud.root.contains(target) ||
+        profileModal.overlay.contains(target) ||
+        wardrobeDrawer.root.contains(target) ||
         accountModal.overlay.contains(target))
   );
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
-  controller.onPointerDown(ndcX, ndcY, isUIClick || ui.isJournalOpen() || accountModal.isOpen());
+  controller.onPointerDown(
+    ndcX,
+    ndcY,
+    isUIClick || ui.isJournalOpen() || accountModal.isOpen() || profileModal.isOpen() || wardrobeDrawer.isOpen()
+  );
 });
 
 window.addEventListener('pointermove', (e) => {
@@ -367,8 +412,12 @@ window.addEventListener('pointermove', (e) => {
     const dy = e.clientY - lastOrbitY;
     lastOrbitX = e.clientX;
     lastOrbitY = e.clientY;
-    targetOrbitYaw -= dx * 0.0065;
-    targetOrbitPitch = THREE.MathUtils.clamp(targetOrbitPitch + dy * 0.005, 0.15, 1.48);
+    if (wardrobeDrawer.isOpen()) {
+      wardrobeSpinOffset -= dx * 0.0085;
+    } else {
+      targetOrbitYaw -= dx * 0.0065;
+      targetOrbitPitch = THREE.MathUtils.clamp(targetOrbitPitch + dy * 0.005, 0.15, 1.48);
+    }
   }
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -435,6 +484,11 @@ window.addEventListener('resize', applyViewportResolution);
 
 const camLookTarget = new THREE.Vector3(-1.4, 0, 0.8);
 const desiredCamPos = new THREE.Vector3();
+const wdCamPos = new THREE.Vector3();
+const wdLookPos = new THREE.Vector3();
+const finalLookPos = new THREE.Vector3();
+let wardrobeCamBlend = 0;
+let wardrobeSpinOffset = 0;
 let currentActionZoom = 1.0;
 const BASE_CAM_DIST = 30.8;
 const clock = new THREE.Clock();
@@ -593,8 +647,46 @@ function animate(): void {
     lookAtY + vertDist,
     lookAtZ + Math.cos(totalYaw) * horizDist
   );
-  camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.8));
-  camera.lookAt(camLookTarget.x, lookAtY, lookAtZ);
+  finalLookPos.set(camLookTarget.x, lookAtY, lookAtZ);
+
+  // Smooth Cinematic Wardrobe Dressing-Room Camera (Image 2):
+  // Zooms close to full-body eye-level & shifts lookAt right so the 3D character stands on the LEFT
+  // while the sky-blue TỦ ĐỒ drawer floats cleanly on the RIGHT!
+  const targetWdBlend = wardrobeDrawer.isOpen() ? 1 : 0;
+  wardrobeCamBlend += (targetWdBlend - wardrobeCamBlend) * (1 - Math.exp(-7.5 * dt));
+  if (wardrobeCamBlend > 0.002) {
+    const charFrontYaw =
+      (skiff.locomotionMode === 'boating' ? skiff.boatGroup.rotation.y : skiff.playerYaw) +
+      wardrobeSpinOffset;
+    const wdDist = skiff.locomotionMode === 'boating' ? 5.8 : 5.15;
+    const wdPitch = 0.16;
+    const wdHoriz = Math.cos(wdPitch) * wdDist;
+    const wdVert = Math.sin(wdPitch) * wdDist;
+    const charChestY =
+      (skiff.locomotionMode === 'boating' ? 0.92 : activeFocusPos.y + 0.92);
+
+    // Camera right vector shifts lookAt to the right so character frames cleanly on the LEFT!
+    const rightX = Math.cos(charFrontYaw);
+    const rightZ = -Math.sin(charFrontYaw);
+    const sideShift = 0.78;
+
+    wdLookPos.set(
+      activeFocusPos.x + rightX * sideShift,
+      charChestY,
+      activeFocusPos.z + rightZ * sideShift
+    );
+    wdCamPos.set(
+      wdLookPos.x + Math.sin(charFrontYaw) * wdHoriz,
+      wdLookPos.y + wdVert,
+      wdLookPos.z + Math.cos(charFrontYaw) * wdHoriz
+    );
+
+    desiredCamPos.lerp(wdCamPos, wardrobeCamBlend);
+    finalLookPos.lerp(wdLookPos, wardrobeCamBlend);
+  }
+
+  camera.position.lerp(desiredCamPos, Math.min(1, dt * (wardrobeCamBlend > 0.05 ? 9.5 : 5.8)));
+  camera.lookAt(finalLookPos);
 
   // Update Shadow Map every frame + active map pre-render passes (wave sim & refraction for outdoor map)
   renderer.shadowMap.needsUpdate = true;
