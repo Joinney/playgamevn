@@ -215,8 +215,8 @@ export class CoveEnvironment {
     this.scene.add(this.group);
     this.group.add(this.aboveWaterGroup);
 
-    const rtW = Math.max(2, Math.floor(window.innerWidth * 0.5));
-    const rtH = Math.max(2, Math.floor(window.innerHeight * 0.5));
+    const rtW = Math.max(2, Math.floor(window.innerWidth * 0.38));
+    const rtH = Math.max(2, Math.floor(window.innerHeight * 0.38));
     const depthTex = new THREE.DepthTexture(rtW, rtH);
     depthTex.type = THREE.UnsignedIntType;
     depthTex.format = THREE.DepthFormat;
@@ -253,7 +253,7 @@ export class CoveEnvironment {
     this.sunLight = new THREE.DirectionalLight(initP.sunColor.getHex(), initP.sunIntensity);
     this.sunLight.position.copy(initP.sunPos);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1536, 1536);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 4;
     this.sunLight.shadow.camera.far = 110;
     const d = 24;
@@ -351,8 +351,8 @@ export class CoveEnvironment {
   }
 
   public setSize(width: number, height: number, _dpr: number): void {
-    const rtW = Math.max(2, Math.floor(width * 0.5));
-    const rtH = Math.max(2, Math.floor(height * 0.5));
+    const rtW = Math.max(2, Math.floor(width * 0.38));
+    const rtH = Math.max(2, Math.floor(height * 0.38));
     this.refractionRT.setSize(rtW, rtH);
   }
 
@@ -373,6 +373,8 @@ export class CoveEnvironment {
     this.waterUniforms.uWaveSimMap.value = this.waveSim.texture;
 
     const prevTarget = renderer.getRenderTarget();
+    const prevShadows = renderer.shadowMap.enabled;
+    renderer.shadowMap.enabled = false;
     this.waterMesh.visible = false;
     this.vfx.group.visible = false;
     this.waterfallSurfaceFXGroup.visible = false;
@@ -389,6 +391,7 @@ export class CoveEnvironment {
     this.waterfallSurfaceFXGroup.visible = true;
     this.aboveWaterGroup.visible = true;
     this.castReticle.visible = reticleWasVisible;
+    renderer.shadowMap.enabled = prevShadows;
     renderer.setRenderTarget(prevTarget);
   }
 
