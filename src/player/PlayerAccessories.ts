@@ -175,8 +175,9 @@ export function createBackwardRedCapGroup(
 
   const r = headR;
   const capGroup = new THREE.Group();
-  capGroup.position.set(0, -r * 0.015, -r * 0.095);
+  capGroup.position.set(0, r * 0.045, -r * 0.095);
   capGroup.rotation.x = -0.14;
+  capGroup.scale.setScalar(1.065);
 
   const crownGeo = new THREE.SphereGeometry(r * 0.94, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
   crownGeo.scale(0.98, 0.86, 0.96);
