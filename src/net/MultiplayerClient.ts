@@ -85,9 +85,10 @@ export class MultiplayerClient {
       this.roomId = roomParam;
     }
 
+    const defaultLiveWs = 'wss://fishingpro3d-multiplayer.voduyduydlk.workers.dev';
     const envUrl = (import.meta.env.VITE_MULTIPLAYER_WS_URL as string | undefined)?.trim();
     const queryWs = params.get('ws')?.trim();
-    const baseWs = queryWs || envUrl || '';
+    const baseWs = queryWs === 'local' ? '' : queryWs || envUrl || defaultLiveWs;
 
     if (baseWs) {
       this.wsEndpoint = baseWs.replace(/\/+$/, '');
