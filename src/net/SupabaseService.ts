@@ -63,13 +63,17 @@ export class SupabaseService {
   public localAvatarUrl: string | null = null;
 
   private saveTimer: number | null = null;
+  private isHydrating = false;
+  private cloudHydratedUserId: string | null = null;
   private pendingState: {
+    userId: string;
     displayName: string;
     saveState: SaveState;
   } | null = null;
 
   public onAuthOrProfileChanged?: () => void;
   public onCloudProfileLoaded?: (profile: PlayerCloudProfile) => void;
+  public onSignedOut?: () => void;
 
   constructor() {
     this.localAvatarUrl = window.localStorage.getItem(LOCAL_AVATAR_KEY);
@@ -94,7 +98,19 @@ export class SupabaseService {
   }
 
   public getAvatarUrl(): string | null {
-    return this.profile?.avatar_url || this.localAvatarUrl;
+    // When signed in, ONLY use the signed-in account's own cloud avatar (never leak local/previous user's avatar!)
+    if (this.user) {
+      return this.profile?.avatar_url ?? null;
+    }
+    return this.localAvatarUrl;
+  }
+
+  private cancelPendingSave(): void {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    this.pendingState = null;
   }
 
   public async init(fallbackName: string, localSave: SaveState): Promise<void> {
@@ -103,68 +119,110 @@ export class SupabaseService {
     const { data } = await this.client.auth.getSession();
     this.user = data.session?.user ?? null;
     if (this.user) {
-      await this.hydrateOrCreateProfile(fallbackName, localSave);
+      await this.hydrateOrCreateProfile(fallbackName, localSave, false);
     }
 
     this.client.auth.onAuthStateChange(async (_event, session) => {
       const nextUser = session?.user ?? null;
       const changed = nextUser?.id !== this.user?.id;
+      if (changed) {
+        this.cancelPendingSave();
+        this.cloudHydratedUserId = null;
+      }
       this.user = nextUser;
       if (!nextUser) {
         this.profile = null;
+        this.cloudHydratedUserId = null;
         this.onAuthOrProfileChanged?.();
         return;
       }
-      if (changed || !this.profile) {
-        await this.hydrateOrCreateProfile(fallbackName, localSave);
+      if (changed || (!this.profile && !this.isHydrating)) {
+        await this.hydrateOrCreateProfile(fallbackName, localSave, false);
       }
     });
   }
 
   private async hydrateOrCreateProfile(
     fallbackName: string,
-    localSave: SaveState
+    localSave: SaveState,
+    allowSeedFromLocal: boolean
   ): Promise<void> {
     if (!this.client || !this.user) return;
+    const targetUserId = this.user.id;
+    this.cancelPendingSave();
+    this.isHydrating = true;
+    this.cloudHydratedUserId = null;
 
-    const { data, error } = await this.client
-      .from('player_profiles')
-      .select('*')
-      .eq('id', this.user.id)
-      .maybeSingle();
+    try {
+      const { data, error } = await this.client
+        .from('player_profiles')
+        .select('*')
+        .eq('id', targetUserId)
+        .maybeSingle();
 
-    if (error) {
-      console.warn('Supabase load profile error:', error.message);
+      if (error) {
+        console.warn('Supabase load profile error:', error.message);
+        this.onAuthOrProfileChanged?.();
+        return;
+      }
+
+      if (data) {
+        this.profile = data as PlayerCloudProfile;
+        this.cloudHydratedUserId = targetUserId;
+        // Apply cloud profile while isHydrating=true so controller.onStateChanged NEVER echoes back a save!
+        this.onCloudProfileLoaded?.(this.profile);
+        this.onAuthOrProfileChanged?.();
+        return;
+      }
+
+      // No profile row exists yet for this user ID.
+      // Only seed from localSave on explicit brand-new signUp; on signIn, create a clean default profile
+      // so we NEVER overwrite an account with another user's or guest's localStorage data!
+      const metaName =
+        (this.user.user_metadata?.display_name as string | undefined)?.trim() || fallbackName;
+      const initial: PlayerCloudProfile = {
+        id: targetUserId,
+        display_name: metaName.slice(0, 20) || 'Cần Thủ',
+        avatar_url: allowSeedFromLocal ? this.localAvatarUrl : null,
+        wardrobe: allowSeedFromLocal
+          ? { ...localSave.wardrobe }
+          : {
+              hairIndex: 6,
+              topIndex: 0,
+              bottomIndex: 0,
+              shoesIndex: 0,
+              hatIndex: 0,
+              bagIndex: 0,
+              eyeIndex: 0
+            },
+        equipped_colorway: allowSeedFromLocal ? localSave.equippedColorway : 'classic-cedar',
+        equipped_lure: allowSeedFromLocal ? localSave.equippedLure : 'cork-bobber',
+        total_caught: allowSeedFromLocal ? localSave.totalCaught : 0,
+        records: allowSeedFromLocal ? { ...localSave.records } : {}
+      };
+
+      const { error: insertErr } = await this.client.from('player_profiles').insert(initial);
+      if (!insertErr) {
+        this.profile = initial;
+        this.cloudHydratedUserId = targetUserId;
+        this.onCloudProfileLoaded?.(this.profile);
+      } else {
+        // Row may have been created concurrently — re-fetch instead of overwriting!
+        const { data: retryData } = await this.client
+          .from('player_profiles')
+          .select('*')
+          .eq('id', targetUserId)
+          .maybeSingle();
+        if (retryData) {
+          this.profile = retryData as PlayerCloudProfile;
+          this.cloudHydratedUserId = targetUserId;
+          this.onCloudProfileLoaded?.(this.profile);
+        }
+      }
       this.onAuthOrProfileChanged?.();
-      return;
+    } finally {
+      this.isHydrating = false;
     }
-
-    if (data) {
-      this.profile = data as PlayerCloudProfile;
-      this.onCloudProfileLoaded?.(this.profile);
-      this.onAuthOrProfileChanged?.();
-      return;
-    }
-
-    // First login: seed cloud profile from current local character wardrobe & records
-    const metaName =
-      (this.user.user_metadata?.display_name as string | undefined)?.trim() || fallbackName;
-    const initial: PlayerCloudProfile = {
-      id: this.user.id,
-      display_name: metaName.slice(0, 20) || 'Cần Thủ',
-      avatar_url: this.localAvatarUrl,
-      wardrobe: localSave.wardrobe,
-      equipped_colorway: localSave.equippedColorway,
-      equipped_lure: localSave.equippedLure,
-      total_caught: localSave.totalCaught,
-      records: localSave.records
-    };
-
-    const { error: insertErr } = await this.client.from('player_profiles').upsert(initial);
-    if (!insertErr) {
-      this.profile = initial;
-    }
-    this.onAuthOrProfileChanged?.();
   }
 
   public async signUp(
@@ -176,6 +234,7 @@ export class SupabaseService {
     if (!this.client) {
       return { ok: false, message: 'Chưa cấu hình VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY.' };
     }
+    this.cancelPendingSave();
     const cleanName = displayName.trim().slice(0, 20) || 'Cần Thủ';
     const { data, error } = await this.client.auth.signUp({
       email: email.trim(),
@@ -189,7 +248,7 @@ export class SupabaseService {
     }
     if (data.session?.user) {
       this.user = data.session.user;
-      await this.hydrateOrCreateProfile(cleanName, localSave);
+      await this.hydrateOrCreateProfile(cleanName, localSave, true);
       return { ok: true, message: 'Đăng ký & đăng nhập thành công!' };
     }
     return {
@@ -207,6 +266,8 @@ export class SupabaseService {
     if (!this.client) {
       return { ok: false, message: 'Chưa cấu hình VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY.' };
     }
+    this.cancelPendingSave();
+    this.cloudHydratedUserId = null;
     const { data, error } = await this.client.auth.signInWithPassword({
       email: email.trim(),
       password
@@ -215,22 +276,32 @@ export class SupabaseService {
       return { ok: false, message: error.message };
     }
     this.user = data.user;
-    await this.hydrateOrCreateProfile(fallbackName, localSave);
-    return { ok: true, message: 'Đăng nhập thành công! Đã đồng bộ đồ & hồ sơ của bạn.' };
+    // Strictly load the signed-in account's own cloud profile — NEVER push local/guest data over it!
+    await this.hydrateOrCreateProfile(fallbackName, localSave, false);
+    return { ok: true, message: 'Đăng nhập thành công! Đã tải đúng dữ liệu tài khoản của bạn.' };
   }
 
   public async signOut(): Promise<void> {
     if (!this.client) return;
+    this.cancelPendingSave();
     await this.client.auth.signOut();
     this.user = null;
     this.profile = null;
+    this.cloudHydratedUserId = null;
+    this.localAvatarUrl = null;
+    try {
+      window.localStorage.removeItem(LOCAL_AVATAR_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    this.onSignedOut?.();
     this.onAuthOrProfileChanged?.();
   }
 
   public async updateDisplayName(nextName: string): Promise<void> {
     const clean = nextName.trim().slice(0, 20);
     if (!clean) return;
-    if (!this.client || !this.user) return;
+    if (!this.client || !this.user || this.cloudHydratedUserId !== this.user.id) return;
 
     const { error } = await this.client
       .from('player_profiles')
@@ -246,15 +317,13 @@ export class SupabaseService {
     try {
       const { blob, dataUrl } = await compressAvatarFile(file);
 
-      // Always save compressed local preview immediately so guest mode also gets a custom avatar!
-      this.localAvatarUrl = dataUrl;
-      try {
-        window.localStorage.setItem(LOCAL_AVATAR_KEY, dataUrl);
-      } catch {
-        // ignore storage quota errors
-      }
-
       if (!this.client || !this.user) {
+        this.localAvatarUrl = dataUrl;
+        try {
+          window.localStorage.setItem(LOCAL_AVATAR_KEY, dataUrl);
+        } catch {
+          // ignore storage quota errors
+        }
         this.onAuthOrProfileChanged?.();
         return { ok: true, url: dataUrl, message: 'Đã cập nhật ảnh đại diện (lưu cục bộ trên máy).' };
       }
@@ -296,14 +365,23 @@ export class SupabaseService {
 
   /**
    * Debounced cloud sync (850ms) whenever the signed-in player changes wardrobe, boat color,
-   * lure, or catches a fish — zero FPS impact!
+   * lure, or catches a fish — strictly blocked until the signed-in user's cloud profile has loaded!
    */
   public scheduleSaveGameState(displayName: string, saveState: SaveState): void {
     if (!this.client || !this.user) return;
+    if (this.isHydrating || this.cloudHydratedUserId !== this.user.id) return;
+
+    const clonedRecords: SaveState['records'] = {};
+    for (const [k, v] of Object.entries(saveState.records)) {
+      clonedRecords[k] = { count: v.count, bestCm: v.bestCm };
+    }
+
     this.pendingState = {
+      userId: this.user.id,
       displayName: displayName.trim().slice(0, 20) || 'Cần Thủ',
       saveState: {
         ...saveState,
+        records: clonedRecords,
         wardrobe: { ...saveState.wardrobe }
       }
     };
@@ -317,14 +395,17 @@ export class SupabaseService {
   }
 
   private async flushSaveGameState(): Promise<void> {
-    if (!this.client || !this.user || !this.pendingState) return;
-    const { displayName, saveState } = this.pendingState;
+    if (!this.client || !this.user || !this.pendingState || this.isHydrating) return;
+    const { userId, displayName, saveState } = this.pendingState;
     this.pendingState = null;
 
+    // Never write if the active user changed or isn't hydrated!
+    if (userId !== this.user.id || this.cloudHydratedUserId !== this.user.id) return;
+
     const payload: PlayerCloudProfile = {
-      id: this.user.id,
+      id: userId,
       display_name: displayName,
-      avatar_url: this.getAvatarUrl(),
+      avatar_url: this.profile?.avatar_url ?? null,
       wardrobe: saveState.wardrobe,
       equipped_colorway: saveState.equippedColorway,
       equipped_lure: saveState.equippedLure,
@@ -334,7 +415,7 @@ export class SupabaseService {
     };
 
     const { error } = await this.client.from('player_profiles').upsert(payload);
-    if (!error) {
+    if (!error && this.user?.id === userId) {
       this.profile = payload;
     }
   }

@@ -344,8 +344,9 @@ export class FishingController {
   }
 
   /**
-   * Hydrates the persistent 3D character's wardrobe, boat colorway, lure & fish journal
-   * from a signed-in Supabase cloud profile without recreating the character!
+   * Strictly replaces local character wardrobe, boat, lure, and fish journal
+   * with the signed-in account's exact Supabase cloud profile — NEVER merges
+   * previous local/guest records into the logged-in account!
    */
   public applyCloudProfile(profile: {
     wardrobe?: WardrobeSelection;
@@ -354,40 +355,67 @@ export class FishingController {
     total_caught?: number;
     records?: SaveState['records'];
   }): void {
-    if (profile.wardrobe) {
-      this.saveState.wardrobe = {
-        hairIndex: Number(profile.wardrobe.hairIndex ?? 6),
-        topIndex: Number(profile.wardrobe.topIndex ?? 0),
-        bottomIndex: Number(profile.wardrobe.bottomIndex ?? 0),
-        shoesIndex: Number(profile.wardrobe.shoesIndex ?? 0),
-        hatIndex: Number(profile.wardrobe.hatIndex ?? 0),
-        bagIndex: Number(profile.wardrobe.bagIndex ?? 0),
-        eyeIndex: Number(profile.wardrobe.eyeIndex ?? 0)
-      };
-      this.skiff.setWardrobe(this.saveState.wardrobe);
-    }
-    if (profile.equipped_colorway) {
-      this.saveState.equippedColorway = profile.equipped_colorway;
-      this.skiff.setColorway(this.saveState.equippedColorway);
-    }
-    if (profile.equipped_lure) {
-      this.saveState.equippedLure = profile.equipped_lure;
-      this.skiff.setLure(this.saveState.equippedLure);
-    }
-    if (typeof profile.total_caught === 'number' && profile.total_caught > this.saveState.totalCaught) {
-      this.saveState.totalCaught = profile.total_caught;
-    }
+    const w = profile.wardrobe;
+    this.saveState.wardrobe = {
+      hairIndex: Number(w?.hairIndex ?? 6),
+      topIndex: Number(w?.topIndex ?? 0),
+      bottomIndex: Number(w?.bottomIndex ?? 0),
+      shoesIndex: Number(w?.shoesIndex ?? 0),
+      hatIndex: Number(w?.hatIndex ?? 0),
+      bagIndex: Number(w?.bagIndex ?? 0),
+      eyeIndex: Number(w?.eyeIndex ?? 0)
+    };
+    this.skiff.setWardrobe(this.saveState.wardrobe);
+
+    this.saveState.equippedColorway = profile.equipped_colorway ?? 'classic-cedar';
+    this.skiff.setColorway(this.saveState.equippedColorway);
+
+    this.saveState.equippedLure = profile.equipped_lure ?? 'cork-bobber';
+    this.skiff.setLure(this.saveState.equippedLure);
+
+    this.saveState.totalCaught = typeof profile.total_caught === 'number' ? profile.total_caught : 0;
+
+    const nextRecords: SaveState['records'] = {};
     if (profile.records && typeof profile.records === 'object') {
       for (const [spId, rec] of Object.entries(profile.records)) {
-        const local = this.saveState.records[spId];
-        if (!local || rec.count > local.count || rec.bestCm > local.bestCm) {
-          this.saveState.records[spId] = {
-            count: Math.max(local?.count ?? 0, rec.count ?? 0),
-            bestCm: Math.max(local?.bestCm ?? 0, rec.bestCm ?? 0)
+        if (rec && typeof rec === 'object') {
+          nextRecords[spId] = {
+            count: Number(rec.count ?? 0),
+            bestCm: Number(rec.bestCm ?? 0)
           };
         }
       }
     }
+    this.saveState.records = nextRecords;
+
+    persistSaveState(this.saveState);
+    this.onStateChanged?.();
+  }
+
+  /**
+   * Resets local save state to clean guest defaults upon sign-out so the signed-out
+   * account's cloud data never remains on screen or leaks into the next login.
+   */
+  public resetToGuestDefault(): void {
+    this.saveState = {
+      totalCaught: 0,
+      records: {},
+      equippedLure: 'cork-bobber',
+      equippedColorway: 'classic-cedar',
+      wardrobe: {
+        hairIndex: 6,
+        topIndex: 0,
+        bottomIndex: 0,
+        shoesIndex: 0,
+        hatIndex: 0,
+        bagIndex: 0,
+        eyeIndex: 0
+      },
+      muted: this.saveState.muted
+    };
+    this.skiff.setWardrobe(this.saveState.wardrobe);
+    this.skiff.setColorway(this.saveState.equippedColorway);
+    this.skiff.setLure(this.saveState.equippedLure);
     persistSaveState(this.saveState);
     this.onStateChanged?.();
   }

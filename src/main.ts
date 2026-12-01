@@ -149,7 +149,15 @@ supabase.onCloudProfileLoaded = (profile) => {
   controller.applyCloudProfile(profile);
   mpHud.syncStatus();
   profileHud.sync();
-  ui.showEnvironmentToast(`☁️ Đã đồng bộ hồ sơ ${profile.display_name} từ Supabase!`);
+  ui.showEnvironmentToast(`☁️ Đã tải dữ liệu tài khoản ${profile.display_name}!`);
+};
+supabase.onSignedOut = () => {
+  const guestName = `Cần Thủ #${Math.floor(100 + Math.random() * 900)}`;
+  mpClient.setPlayerName(guestName);
+  controller.resetToGuestDefault();
+  mpHud.syncStatus();
+  profileHud.sync();
+  ui.showEnvironmentToast('Đã đăng xuất · Chuyển về chế độ khách');
 };
 void supabase.init(mpClient.playerName, controller.saveState);
 
