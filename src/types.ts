@@ -77,7 +77,35 @@ export interface WardrobeSelection {
   topIndex: number;
   bottomIndex: number;
   shoesIndex: number;
+  hatIndex?: number;
+  bagIndex?: number;
+  eyeIndex?: number;
 }
+
+export const HAT_CATALOG: WardrobeItemDef[] = [
+  { id: 'backward-red-cap', name: 'Mũ Lưỡi Trai Đỏ Ngược' },
+  { id: 'no-hat', name: 'Không Đội Mũ' },
+  { id: 'backward-black-cap', name: 'Mũ Lưỡi Trai Đen Ngược' },
+  { id: 'backward-navy-cap', name: 'Mũ Lưỡi Trai Xanh Navy' },
+  { id: 'angler-bucket-hat', name: 'Nón Tai Bèo Câu Cá' }
+];
+
+export const BAG_CATALOG: WardrobeItemDef[] = [
+  { id: 'classic-vdt-bag', name: 'Túi Đeo Chéo VDT Đỏ' },
+  { id: 'no-bag', name: 'Không Đeo Túi' },
+  { id: 'forest-backpack', name: 'Balo Dã Ngoại Xanh Rêu' },
+  { id: 'black-gold-pack', name: 'Balo Câu Cá Đen Vàng' },
+  { id: 'ocean-backpack', name: 'Balo Thám Hiểm Xanh Biển' }
+];
+
+export const EYE_CATALOG: WardrobeItemDef[] = [
+  { id: 'espresso-brown', name: 'Nâu Đen Tự Nhiên' },
+  { id: 'ocean-blue', name: 'Xanh Đại Dương' },
+  { id: 'emerald-green', name: 'Xanh Ngọc Lục Bảo' },
+  { id: 'golden-amber', name: 'Hổ Phách Vàng' },
+  { id: 'sunset-violet', name: 'Tím Hoàng Hôn' },
+  { id: 'anime-ruby', name: 'Đỏ Ruby Anime' }
+];
 
 export const HAIR_CATALOG: WardrobeItemDef[] = [
   { id: 'twin-buns', name: 'Twin Space Buns' },

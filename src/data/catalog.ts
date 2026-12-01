@@ -1,6 +1,9 @@
 import {
+  BAG_CATALOG,
   BOTTOM_CATALOG,
+  EYE_CATALOG,
   HAIR_CATALOG,
+  HAT_CATALOG,
   LureDef,
   Rarity,
   SaveState,
@@ -13,8 +16,11 @@ import {
 } from '../types';
 
 export {
+  BAG_CATALOG,
   BOTTOM_CATALOG,
+  EYE_CATALOG,
   HAIR_CATALOG,
+  HAT_CATALOG,
   SHOES_CATALOG,
   TOP_CATALOG
 };
@@ -1469,7 +1475,10 @@ export function loadSaveState(): SaveState {
       hairIndex: 6,
       topIndex: 0,
       bottomIndex: 0,
-      shoesIndex: 0
+      shoesIndex: 0,
+      hatIndex: 0,
+      bagIndex: 0,
+      eyeIndex: 0
     },
     muted: false
   };
@@ -1488,7 +1497,10 @@ export function loadSaveState(): SaveState {
         hairIndex: typeof w?.hairIndex === 'number' && isV3 ? Math.max(0, w.hairIndex) : 6,
         topIndex: typeof w?.topIndex === 'number' ? Math.max(0, w.topIndex) : 0,
         bottomIndex: typeof w?.bottomIndex === 'number' ? Math.max(0, w.bottomIndex) : 0,
-        shoesIndex: typeof w?.shoesIndex === 'number' ? Math.max(0, w.shoesIndex) : 0
+        shoesIndex: typeof w?.shoesIndex === 'number' ? Math.max(0, w.shoesIndex) : 0,
+        hatIndex: typeof w?.hatIndex === 'number' ? Math.max(0, w.hatIndex) : 0,
+        bagIndex: typeof w?.bagIndex === 'number' ? Math.max(0, w.bagIndex) : 0,
+        eyeIndex: typeof w?.eyeIndex === 'number' ? Math.max(0, w.eyeIndex) : 0
       },
       muted: Boolean(parsed.muted)
     };

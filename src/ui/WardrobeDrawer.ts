@@ -1,49 +1,107 @@
-import { BOTTOM_CATALOG, HAIR_CATALOG, SHOES_CATALOG, TOP_CATALOG } from '../data/catalog';
+import {
+  BAG_CATALOG,
+  BOTTOM_CATALOG,
+  EYE_CATALOG,
+  HAIR_CATALOG,
+  HAT_CATALOG,
+  SHOES_CATALOG,
+  TOP_CATALOG
+} from '../data/catalog';
 import { FishingController } from '../game/FishingController';
 
-type WardrobeCategory = 'top' | 'bottom' | 'hair' | 'shoes';
+type WardrobeCategory = 'top' | 'bag' | 'hat' | 'hair' | 'eye' | 'bottom' | 'shoes';
 
 const TOP_SWATCHES = ['#f1f5f9', '#6e472b', '#22c55e', '#7c3aed', '#0ea5e9', '#f97316', '#ec4899', '#eab308', '#334155'];
 const BOTTOM_SWATCHES = ['#2a607a', '#3b5240', '#1e293b', '#854d0e', '#475569', '#991b1b', '#312e81'];
-const HAIR_SWATCHES = ['#1f2428', '#5c3a21', '#27272a', '#7c4a2d', '#d97706', '#334155', '#dc2626'];
+const HAIR_SWATCHES = ['#1f2428', '#5c3a21', '#27272a', '#7c4a2d', '#d97706', '#334155', '#181c20'];
 const SHOE_SWATCHES = ['#e2e8f0', '#ef4444', '#1e293b', '#3b82f6', '#eab308', '#22c55e', '#8b5cf6'];
+const EYE_SWATCHES = ['#3b2014', '#1d6fa5', '#1f8a5b', '#c97818', '#7c48c4', '#cc243c'];
 
 function makeItemSvg(cat: WardrobeCategory, idx: number): string {
   if (cat === 'top') {
     const c = TOP_SWATCHES[idx % TOP_SWATCHES.length];
     const accent = idx === 0 ? '#22b8aa' : 'rgba(15,23,42,0.28)';
-    return `<svg viewBox="0 0 64 64" width="54" height="54">
+    return `<svg viewBox="0 0 64 64" width="50" height="50">
       <path d="M20 12 L44 12 L56 24 L48 33 L43 28 L43 54 L21 54 L21 28 L16 33 L8 24 Z" fill="${c}" stroke="#263544" stroke-width="2.4" stroke-linejoin="round"/>
       <path d="M26 12 Q32 20 38 12" fill="none" stroke="${accent}" stroke-width="3.2" stroke-linecap="round"/>
       <line x1="32" y1="20" x2="32" y2="54" stroke="${accent}" stroke-width="2.2" opacity="0.75"/>
     </svg>`;
   }
-  if (cat === 'bottom') {
-    const c = BOTTOM_SWATCHES[idx % BOTTOM_SWATCHES.length];
-    return `<svg viewBox="0 0 64 64" width="54" height="54">
-      <path d="M18 12 L46 12 L50 52 L35 52 L32 30 L29 52 L14 52 Z" fill="${c}" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/>
-      <line x1="18" y1="19" x2="46" y2="19" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>
+  if (cat === 'bag') {
+    if (idx === 1) {
+      return `<svg viewBox="0 0 64 64" width="50" height="50">
+        <circle cx="32" cy="32" r="20" fill="none" stroke="#94a3b8" stroke-width="3" stroke-dasharray="5 4"/>
+        <line x1="20" y1="20" x2="44" y2="44" stroke="#ef4444" stroke-width="3.5" stroke-linecap="round"/>
+      </svg>`;
+    }
+    const colors = [
+      ['#dc2626', '#991b1b', '#f8fafc'],
+      ['#94a3b8', '#64748b', '#fff'],
+      ['#3d6e4c', '#8a5a36', '#e8c266'],
+      ['#232830', '#3a414d', '#f5c542'],
+      ['#266da8', '#1b4e7a', '#f8fafc']
+    ];
+    const [body, flap, buckle] = colors[idx % colors.length];
+    return `<svg viewBox="0 0 64 64" width="50" height="50">
+      <path d="M22 18 C22 10, 42 10, 42 18" fill="none" stroke="${flap}" stroke-width="4" stroke-linecap="round"/>
+      <rect x="15" y="18" width="34" height="36" rx="8" fill="${body}" stroke="#1e293b" stroke-width="2.4"/>
+      <rect x="15" y="18" width="34" height="12" rx="6" fill="${flap}" stroke="#1e293b" stroke-width="2"/>
+      <rect x="20" y="34" width="24" height="14" rx="4" fill="${flap}" opacity="0.85"/>
+      <rect x="28" y="27" width="8" height="5" rx="2" fill="${buckle}"/>
+    </svg>`;
+  }
+  if (cat === 'hat') {
+    if (idx === 1) {
+      return `<svg viewBox="0 0 64 64" width="50" height="50">
+        <circle cx="32" cy="32" r="20" fill="none" stroke="#94a3b8" stroke-width="3" stroke-dasharray="5 4"/>
+        <line x1="20" y1="20" x2="44" y2="44" stroke="#ef4444" stroke-width="3.5" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (idx === 4) {
+      // Beige Angler Bucket Hat
+      return `<svg viewBox="0 0 64 64" width="50" height="50">
+        <path d="M18 36 L22 18 L42 18 L46 36 Z" fill="#d8c39e" stroke="#6b5437" stroke-width="2.2" stroke-linejoin="round"/>
+        <rect x="18" y="30" width="28" height="6" fill="#3b6e52"/>
+        <ellipse cx="32" cy="39" rx="24" ry="7" fill="#d8c39e" stroke="#6b5437" stroke-width="2.2"/>
+      </svg>`;
+    }
+    const c = idx === 2 ? '#252a32' : idx === 3 ? '#244785' : '#dc2626';
+    const d = idx === 2 ? '#111318' : idx === 3 ? '#152b54' : '#991b1b';
+    return `<svg viewBox="0 0 64 64" width="50" height="50">
+      <path d="M14 40 C14 18, 50 18, 50 40 Z" fill="${c}" stroke="${d}" stroke-width="2.4"/>
+      <path d="M46 35 L58 38 C59 42, 54 44, 46 42 Z" fill="${d}" stroke="${d}" stroke-width="2"/>
+      <rect x="24" y="32" width="16" height="7" rx="3.5" fill="#18181b"/>
+      <rect x="26" y="34.5" width="12" height="3" rx="1.5" fill="${c}"/>
+      <circle cx="32" cy="19" r="3" fill="${d}"/>
     </svg>`;
   }
   if (cat === 'hair') {
-    if (idx === HAIR_CATALOG.length - 1) {
-      // Iconic Backward Red Snapback Cap!
-      return `<svg viewBox="0 0 64 64" width="54" height="54">
-        <path d="M14 40 C14 18, 50 18, 50 40 Z" fill="#dc2626" stroke="#7f1d1d" stroke-width="2.4"/>
-        <path d="M46 35 L58 38 C59 42, 54 44, 46 42 Z" fill="#b91c1c" stroke="#7f1d1d" stroke-width="2"/>
-        <rect x="24" y="32" width="16" height="7" rx="3.5" fill="#18181b"/>
-        <rect x="26" y="34.5" width="12" height="3" rx="1.5" fill="#ef4444"/>
-        <circle cx="32" cy="19" r="3" fill="#991b1b"/>
-      </svg>`;
-    }
     const c = HAIR_SWATCHES[idx % HAIR_SWATCHES.length];
-    return `<svg viewBox="0 0 64 64" width="54" height="54">
+    return `<svg viewBox="0 0 64 64" width="50" height="50">
       <ellipse cx="32" cy="39" rx="14" ry="15" fill="#f3cfa9" stroke="#7c5a3e" stroke-width="1.8"/>
       <path d="M15 36 C14 14, 50 14, 49 36 L44 29 L38 34 L32 27 L26 34 L20 29 Z" fill="${c}" stroke="#18181b" stroke-width="2" stroke-linejoin="round"/>
     </svg>`;
   }
+  if (cat === 'eye') {
+    const iris = EYE_SWATCHES[idx % EYE_SWATCHES.length];
+    return `<svg viewBox="0 0 64 64" width="50" height="50">
+      <ellipse cx="32" cy="34" rx="22" ry="15" fill="#ffffff" stroke="#1e293b" stroke-width="2.6"/>
+      <circle cx="32" cy="34" r="11" fill="${iris}"/>
+      <circle cx="32" cy="34" r="5" fill="#0f172a"/>
+      <circle cx="36" cy="30" r="3.4" fill="#ffffff"/>
+      <circle cx="28" cy="38" r="1.8" fill="#ffffff" opacity="0.85"/>
+      <path d="M10 30 Q32 16 54 30" fill="none" stroke="#1e293b" stroke-width="4" stroke-linecap="round"/>
+    </svg>`;
+  }
+  if (cat === 'bottom') {
+    const c = BOTTOM_SWATCHES[idx % BOTTOM_SWATCHES.length];
+    return `<svg viewBox="0 0 64 64" width="50" height="50">
+      <path d="M18 12 L46 12 L50 52 L35 52 L32 30 L29 52 L14 52 Z" fill="${c}" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/>
+      <line x1="18" y1="19" x2="46" y2="19" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>
+    </svg>`;
+  }
   const c = SHOE_SWATCHES[idx % SHOE_SWATCHES.length];
-  return `<svg viewBox="0 0 64 64" width="54" height="54">
+  return `<svg viewBox="0 0 64 64" width="50" height="50">
     <path d="M14 26 L28 26 L36 38 L52 40 C55 41, 56 46, 54 48 L12 48 L12 30 Z" fill="${c}" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/>
     <rect x="12" y="45" width="43" height="5" rx="2.5" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>
     <line x1="29" y1="32" x2="36" y2="33" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/>
@@ -52,14 +110,17 @@ function makeItemSvg(cat: WardrobeCategory, idx: number): string {
 
 const CAT_TABS: { id: WardrobeCategory; label: string; icon: string }[] = [
   { id: 'top', label: 'Áo', icon: '👕' },
+  { id: 'bag', label: 'Túi xách', icon: '🎒' },
+  { id: 'hat', label: 'Mũ', icon: '🧢' },
+  { id: 'hair', label: 'Tóc', icon: '💇' },
+  { id: 'eye', label: 'Mắt', icon: '👀' },
   { id: 'bottom', label: 'Quần', icon: '👖' },
-  { id: 'hair', label: 'Tóc & Mũ', icon: '🧢' },
   { id: 'shoes', label: 'Giày', icon: '👟' }
 ];
 
 /**
- * Right-Side Sky-Blue "TỦ ĐỒ" Dressing Room Panel (`src/ui/WardrobeDrawer.ts`) matching Image 2.
- * Pairs with the smooth Wardrobe Camera in `main.ts` that zooms into the 3D character on the left!
+ * Right-Side Sky-Blue "TỦ ĐỒ" Dressing Room Panel (`src/ui/WardrobeDrawer.ts`)
+ * with 7 separate categories: Áo, Túi xách, Mũ, Tóc, Mắt, Quần, Giày!
  */
 export class WardrobeDrawer {
   public readonly root: HTMLDivElement;
@@ -105,19 +166,32 @@ export class WardrobeDrawer {
     const items =
       this.activeCat === 'top'
         ? TOP_CATALOG
-        : this.activeCat === 'bottom'
-          ? BOTTOM_CATALOG
-          : this.activeCat === 'hair'
-            ? HAIR_CATALOG
-            : SHOES_CATALOG;
+        : this.activeCat === 'bag'
+          ? BAG_CATALOG
+          : this.activeCat === 'hat'
+            ? HAT_CATALOG
+            : this.activeCat === 'hair'
+              ? HAIR_CATALOG
+              : this.activeCat === 'eye'
+                ? EYE_CATALOG
+                : this.activeCat === 'bottom'
+                  ? BOTTOM_CATALOG
+                  : SHOES_CATALOG;
+
     const equippedIdx =
       this.activeCat === 'top'
         ? w.topIndex
-        : this.activeCat === 'bottom'
-          ? w.bottomIndex
-          : this.activeCat === 'hair'
-            ? w.hairIndex
-            : w.shoesIndex;
+        : this.activeCat === 'bag'
+          ? (w.bagIndex ?? 0)
+          : this.activeCat === 'hat'
+            ? (w.hatIndex ?? 0)
+            : this.activeCat === 'hair'
+              ? w.hairIndex
+              : this.activeCat === 'eye'
+                ? (w.eyeIndex ?? 0)
+                : this.activeCat === 'bottom'
+                  ? w.bottomIndex
+                  : w.shoesIndex;
 
     const topTabsHtml = CAT_TABS.map(
       (t) => `
@@ -144,7 +218,7 @@ export class WardrobeDrawer {
         <div class="wd-title">TỦ ĐỒ</div>
         <button type="button" class="pm-close-btn" id="wd-close" title="Đóng (C hoặc Esc)">✕</button>
       </div>
-      <div class="wd-top-tabs">${topTabsHtml}</div>
+      <div class="wd-top-tabs wd-tabs-7">${topTabsHtml}</div>
       <div class="wd-grid-scroll">
         <div class="wd-item-grid">${cardsHtml}</div>
       </div>
@@ -173,8 +247,11 @@ export class WardrobeDrawer {
         const idx = Number(btn.dataset.idx);
         const nextW = { ...this.controller.saveState.wardrobe };
         if (this.activeCat === 'top') nextW.topIndex = idx;
-        else if (this.activeCat === 'bottom') nextW.bottomIndex = idx;
+        else if (this.activeCat === 'bag') nextW.bagIndex = idx;
+        else if (this.activeCat === 'hat') nextW.hatIndex = idx;
         else if (this.activeCat === 'hair') nextW.hairIndex = idx;
+        else if (this.activeCat === 'eye') nextW.eyeIndex = idx;
+        else if (this.activeCat === 'bottom') nextW.bottomIndex = idx;
         else nextW.shoesIndex = idx;
         this.controller.setWardrobe(nextW);
         this.render();

@@ -573,3 +573,148 @@ export function replaceTop1EmblemsWithVdt(geo: THREE.BufferGeometry): {
 
   return { cleanedGeo: geo, chestDecalGeo, bagDecalGeo };
 }
+
+
+/**
+ * Recolors a Backward Snapback Cap group to Red (0), Matte Black (2), or Navy Blue (3).
+ */
+export function tintBackwardCapGroup(capRoot: THREE.Group, hatIndex: number): void {
+  const palette =
+    hatIndex === 2
+      ? { crown: 0x30363f, brim: 0x252a32, dark: 0x181c22 } // Matte Black
+      : hatIndex === 3
+        ? { crown: 0x2a4f8c, brim: 0x203f73, dark: 0x162c52 } // Navy Blue
+        : { crown: 0xffffff, brim: 0xd93326, dark: 0xa61f16 }; // Original Red (textured crown uses white multiplier)
+
+  let meshIdx = 0;
+  capRoot.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) {
+      const mat = (o as THREE.Mesh).material as THREE.MeshToonMaterial;
+      if (meshIdx === 0) mat.color.setHex(palette.crown);
+      else if (meshIdx === 1) mat.color.setHex(palette.dark);
+      else mat.color.setHex(palette.brim);
+      meshIdx++;
+    }
+  });
+}
+
+/**
+ * Builds a cozy 3D beige Angler Bucket Hat (`Nón Tai Bèo Câu Cá`) mounted cleanly on `headBone`.
+ */
+export function createAnglerBucketHatGroup(
+  root: THREE.Group,
+  headBone: THREE.Bone,
+  baseGeo: THREE.BufferGeometry | null,
+  outfitGrad: THREE.DataTexture
+): THREE.Group {
+  root.updateMatrixWorld(true);
+  const headCenterWorld = new THREE.Vector3(0, 1.54, 0.01);
+  let headR = 0.145;
+  if (baseGeo && baseGeo.attributes.position) {
+    const p = baseGeo.attributes.position;
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      if (v.y > 1.34) box.expandByPoint(v);
+    }
+    if (!box.isEmpty()) {
+      const c = box.getCenter(new THREE.Vector3());
+      const sz = box.getSize(new THREE.Vector3());
+      headCenterWorld.copy(c);
+      headR = Math.max(0.125, Math.min(0.165, (sz.x + sz.z) * 0.25));
+    }
+  }
+
+  const headCenterInBone = headBone.worldToLocal(root.localToWorld(headCenterWorld.clone()));
+  const g = new THREE.Group();
+  g.position.copy(headCenterInBone);
+
+  const canvasMat = new THREE.MeshToonMaterial({
+    color: 0xd8c39e,
+    gradientMap: outfitGrad,
+    side: THREE.DoubleSide
+  });
+  const bandMat = new THREE.MeshToonMaterial({
+    color: 0x3b6e52,
+    gradientMap: outfitGrad
+  });
+
+  const r = headR;
+  const hat = new THREE.Group();
+  hat.position.set(0, r * 0.22, -r * 0.04);
+  hat.rotation.x = -0.08;
+
+  // Tapered flat-top bucket crown
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r * 0.98, r * 0.72, 24), canvasMat);
+  crown.position.y = r * 0.30;
+  crown.castShadow = true;
+  hat.add(crown);
+
+  // Decorative olive-green ribbon band
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.955, r * 0.995, r * 0.14, 24), bandMat);
+  band.position.y = r * 0.02;
+  hat.add(band);
+
+  // Sloped 360-deg floppy angler brim
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.98, r * 1.44, r * 0.18, 28, 1, true), canvasMat);
+  brim.position.y = -r * 0.08;
+  brim.castShadow = true;
+  hat.add(brim);
+
+  g.add(hat);
+  return g;
+}
+
+/**
+ * Builds a stylized 3D Adventure / Fishing Backpack mounted cleanly on the character's upper spine bone.
+ * Supports instant recoloring for Forest Green (2), Black-Gold (3), and Ocean Blue (4)!
+ */
+export function createCustomBackpackGroup(outfitGrad: THREE.DataTexture): {
+  group: THREE.Group;
+  setStyle: (bagIndex: number) => void;
+} {
+  const group = new THREE.Group();
+  // Positioned cleanly against the upper back of the spine bone
+  group.position.set(0, 0.08, -0.16);
+
+  const bodyMat = new THREE.MeshToonMaterial({ color: 0x3d6e4c, gradientMap: outfitGrad });
+  const accentMat = new THREE.MeshToonMaterial({ color: 0x8a5a36, gradientMap: outfitGrad });
+  const buckleMat = new THREE.MeshToonMaterial({ color: 0xf4c430, gradientMap: outfitGrad });
+
+  const mainPack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.14), bodyMat);
+  mainPack.castShadow = true;
+  group.add(mainPack);
+
+  const topFlap = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.09, 0.155), accentMat);
+  topFlap.position.set(0, 0.14, 0.005);
+  group.add(topFlap);
+
+  const frontPocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.15, 0.06), accentMat);
+  frontPocket.position.set(0, -0.06, -0.085);
+  group.add(frontPocket);
+
+  const buckleL = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.04, 0.02), buckleMat);
+  buckleL.position.set(-0.075, 0.07, -0.082);
+  const buckleR = buckleL.clone();
+  buckleR.position.x = 0.075;
+  group.add(buckleL, buckleR);
+
+  const setStyle = (bagIndex: number) => {
+    if (bagIndex === 2) {
+      bodyMat.color.setHex(0x3d6e4c); // Forest green
+      accentMat.color.setHex(0x8a5a36); // Tan leather
+      buckleMat.color.setHex(0xe8c266);
+    } else if (bagIndex === 3) {
+      bodyMat.color.setHex(0x232830); // Matte black
+      accentMat.color.setHex(0x3a414d);
+      buckleMat.color.setHex(0xf5c542); // Gold trim
+    } else {
+      bodyMat.color.setHex(0x266da8); // Ocean blue
+      accentMat.color.setHex(0x1b4e7a);
+      buckleMat.color.setHex(0xf8fafc);
+    }
+  };
+
+  return { group, setStyle };
+}

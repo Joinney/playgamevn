@@ -224,7 +224,7 @@ export class RemotePlayerManager {
   }
 
   private wardrobeKey(w: WardrobeSelection): string {
-    return `${w.hairIndex}_${w.topIndex}_${w.bottomIndex}_${w.shoesIndex}`;
+    return `${w.hairIndex}_${w.topIndex}_${w.bottomIndex}_${w.shoesIndex}_${w.hatIndex ?? 0}_${w.bagIndex ?? 0}_${w.eyeIndex ?? 0}`;
   }
 
   public update(

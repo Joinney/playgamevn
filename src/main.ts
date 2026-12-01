@@ -95,7 +95,10 @@ const profileModal = new ProfileModal(
 );
 const wardrobeDrawer = new WardrobeDrawer(controller, (msg) => ui.showEnvironmentToast(msg));
 wardrobeDrawer.onOpenChanged = (isOpen) => {
-  if (isOpen) wardrobeSpinOffset = 0;
+  if (isOpen) {
+    wardrobeSpinOffset = 0;
+    controller.clearKeys();
+  }
 };
 ui.onWardrobeRequest = (force) => {
   if (force !== false && profileModal.isOpen()) profileModal.close();
@@ -259,18 +262,19 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.repeat) return;
+  if (wardrobeDrawer.isOpen()) {
+    if (e.code === 'Escape' || e.code === 'KeyC' || e.code === 'KeyO') {
+      wardrobeDrawer.toggle(false);
+    }
+    return;
+  }
   if (e.code === 'KeyJ') {
-    if (wardrobeDrawer.isOpen()) wardrobeDrawer.toggle(false);
     ui.toggleJournal();
     return;
   }
   if (e.code === 'KeyC' || e.code === 'KeyO') {
     if (ui.isJournalOpen()) ui.toggleJournal(false);
     wardrobeDrawer.toggle();
-    return;
-  }
-  if (e.code === 'Escape' && wardrobeDrawer.isOpen()) {
-    wardrobeDrawer.toggle(false);
     return;
   }
   if (e.code === 'Escape' && ui.isJournalOpen()) {
@@ -366,7 +370,7 @@ let activePinchDist = 0;
 window.addEventListener(
   'wheel',
   (e) => {
-    if (ui.isJournalOpen()) return;
+    if (ui.isJournalOpen() || wardrobeDrawer.isOpen() || profileModal.isOpen() || accountModal.isOpen()) return;
     e.preventDefault();
     const zoomDelta = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY) * 0.0014, 0.18);
     targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * (1 + zoomDelta), MIN_ZOOM, getMaxZoom());
@@ -521,7 +525,12 @@ function animate(): void {
     }
   }
 
-  controller.update(dt, elapsed, ui.isJournalOpen());
+  const anyModalBlocking =
+    ui.isJournalOpen() ||
+    wardrobeDrawer.isOpen() ||
+    profileModal.isOpen() ||
+    accountModal.isOpen();
+  controller.update(dt, elapsed, anyModalBlocking);
 
   const lanternStrength =
     controller.tod === 'starlight'

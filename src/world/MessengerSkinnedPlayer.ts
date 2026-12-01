@@ -4,9 +4,12 @@ import { CustomDracoClient, createSkinAnimation } from '../player/PlayerDracoLoa
 import { PlayerEyeController, PlayerExpression } from '../player/PlayerExpressions';
 import {
   buildTrimmedCapHairGeometry,
+  createAnglerBucketHatGroup,
   createBackwardRedCapGroup,
+  createCustomBackpackGroup,
   createVdtLogoTexture,
-  replaceTop1EmblemsWithVdt
+  replaceTop1EmblemsWithVdt,
+  tintBackwardCapGroup
 } from '../player/PlayerAccessories';
 
 export { CustomDracoClient, createSkinAnimation };
@@ -151,7 +154,10 @@ export class MessengerSkinnedPlayer {
   public baseMesh!: THREE.SkinnedMesh;
   public hairMeshes: THREE.SkinnedMesh[] = [];
   private customBackwardCapHair: THREE.Group | null = null;
-  private customCapBaseHairMesh: THREE.SkinnedMesh | null = null;
+  private customBucketHat: THREE.Group | null = null;
+  private customBackpack: { group: THREE.Group; setStyle: (bagIndex: number) => void } | null = null;
+  private customCapBaseHairMesh: THREE.SkinnedMesh[] | THREE.SkinnedMesh | null = null;
+  private pendingWardrobe: WardrobeSelection | null = null;
   public topMeshes: THREE.SkinnedMesh[] = [];
   private top1DecalMeshes: THREE.SkinnedMesh[] = [];
   public bottomMeshes: THREE.SkinnedMesh[] = [];
@@ -338,6 +344,17 @@ export class MessengerSkinnedPlayer {
       capGroup.visible = true;
       this.bones[5].add(capGroup);
       this.customBackwardCapHair = capGroup;
+
+      const bucketHat = createAnglerBucketHatGroup(this.root, this.bones[5], baseGeo, outfitGrad);
+      bucketHat.visible = false;
+      this.bones[5].add(bucketHat);
+      this.customBucketHat = bucketHat;
+    }
+    if (this.bones[2]) {
+      const pack = createCustomBackpackGroup(outfitGrad);
+      pack.group.visible = false;
+      this.bones[2].add(pack.group);
+      this.customBackpack = pack;
     }
 
     // 6. Load Tops (1..9) — for top1, replace the chest & red-bag emblems with the crisp VDT logo!
@@ -454,29 +471,67 @@ export class MessengerSkinnedPlayer {
     }
 
     this.isReady = true;
+    if (this.pendingWardrobe) {
+      this.setWardrobe(this.pendingWardrobe);
+    }
   }
 
   public setWardrobe(selection: WardrobeSelection): void {
+    this.pendingWardrobe = { ...selection };
     if (!this.isReady) return;
 
-    const totalHairs = this.hairMeshes.length + (this.customBackwardCapHair ? 1 : 0);
-    const hairIdx = ((selection.hairIndex % totalHairs) + totalHairs) % totalHairs;
-    const isCustomCap = this.customBackwardCapHair !== null && hairIdx === this.hairMeshes.length;
-    // When wearing our custom Backward Red Cap, show the sideburn-trimmed short boy hair underneath!
-    this.hairMeshes.forEach((m, i) => {
-      m.visible = !isCustomCap && i === hairIdx;
-    });
-    if (this.customCapBaseHairMesh) {
-      this.customCapBaseHairMesh.visible = isCustomCap;
-    }
+    const hatIdx = selection.hatIndex ?? 0; // 0=Red Cap, 1=None, 2=Black Cap, 3=Navy Cap, 4=Bucket Hat
+    const bagIdx = selection.bagIndex ?? 0; // 0=Classic Red VDT Bag, 1=None, 2..4=3D Backpacks
+    const eyeIdx = selection.eyeIndex ?? 0;
+
+    // 1. Eyes (Mắt)
+    this.eyeController.setEyeStyle(eyeIdx);
+
+    // 2. Hats (Mũ) — independent from Hair!
+    const wearingBackwardCap = hatIdx === 0 || hatIdx === 2 || hatIdx === 3;
+    const wearingBucketHat = hatIdx === 4;
+    const wearingAnyHat = wearingBackwardCap || wearingBucketHat;
     if (this.customBackwardCapHair) {
-      this.customBackwardCapHair.visible = isCustomCap;
+      this.customBackwardCapHair.visible = wearingBackwardCap;
+      if (wearingBackwardCap) {
+        tintBackwardCapGroup(this.customBackwardCapHair, hatIdx);
+      }
+    }
+    if (this.customBucketHat) {
+      this.customBucketHat.visible = wearingBucketHat;
     }
 
+    // 3. Hair (Tóc) — independent from Hat!
+    const totalHairs = this.hairMeshes.length + (this.customCapBaseHairMesh ? 1 : 0);
+    const hairIdx = ((selection.hairIndex % totalHairs) + totalHairs) % totalHairs;
+    const isTrimmedBoyHair = hairIdx === this.hairMeshes.length;
+    this.hairMeshes.forEach((m, i) => {
+      if (isTrimmedBoyHair) {
+        m.visible = !wearingAnyHat && i === 0;
+      } else {
+        m.visible = i === hairIdx;
+      }
+    });
+    if (this.customCapBaseHairMesh && !Array.isArray(this.customCapBaseHairMesh)) {
+      this.customCapBaseHairMesh.visible = isTrimmedBoyHair && wearingAnyHat;
+    }
+
+    // 4. Tops (Áo) & Bags (Túi xách)
     const topIdx = ((selection.topIndex % this.topMeshes.length) + this.topMeshes.length) % this.topMeshes.length;
     this.topMeshes.forEach((m, i) => { m.visible = i === topIdx; });
-    this.top1DecalMeshes.forEach((m) => { m.visible = topIdx === 0; });
+    this.top1DecalMeshes.forEach((m, i) => {
+      if (i === 0) m.visible = topIdx === 0;
+      else m.visible = topIdx === 0 && bagIdx === 0;
+    });
+    if (this.customBackpack) {
+      const show3DPack = bagIdx >= 2;
+      this.customBackpack.group.visible = show3DPack;
+      if (show3DPack) {
+        this.customBackpack.setStyle(bagIdx);
+      }
+    }
 
+    // 5. Bottoms (Quần) & Shoes (Giày)
     const bottomIdx = ((selection.bottomIndex % this.bottomMeshes.length) + this.bottomMeshes.length) % this.bottomMeshes.length;
     this.bottomMeshes.forEach((m, i) => { m.visible = i === bottomIdx; });
 

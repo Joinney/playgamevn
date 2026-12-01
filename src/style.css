@@ -1524,7 +1524,25 @@ body,
 .wd-top-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  gap: 6px;
+}
+
+.wd-top-tabs.wd-tabs-7 {
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.wd-tabs-7 .wd-top-tab {
+  padding: 6px 2px;
+}
+
+.wd-tabs-7 .wd-tab-icon {
+  font-size: 17px;
+}
+
+.wd-tabs-7 .wd-tab-label {
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .wd-top-tab {

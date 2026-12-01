@@ -359,7 +359,10 @@ export class FishingController {
         hairIndex: Number(profile.wardrobe.hairIndex ?? 6),
         topIndex: Number(profile.wardrobe.topIndex ?? 0),
         bottomIndex: Number(profile.wardrobe.bottomIndex ?? 0),
-        shoesIndex: Number(profile.wardrobe.shoesIndex ?? 0)
+        shoesIndex: Number(profile.wardrobe.shoesIndex ?? 0),
+        hatIndex: Number(profile.wardrobe.hatIndex ?? 0),
+        bagIndex: Number(profile.wardrobe.bagIndex ?? 0),
+        eyeIndex: Number(profile.wardrobe.eyeIndex ?? 0)
       };
       this.skiff.setWardrobe(this.saveState.wardrobe);
     }

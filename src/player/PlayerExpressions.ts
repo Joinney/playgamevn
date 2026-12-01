@@ -6,6 +6,15 @@ export type PlayerExpression = 'idle' | 'happy' | 'focused' | 'surprised';
  * Dedicated controller for the character's native UV-mapped anime eye canvas texture
  * (natural periodic blinking, warm dark-brown Vietnamese eyes & 4 reactive expressions).
  */
+const EYE_COLOR_STYLES: [string, string, string][] = [
+  ['#1c100b', '#331c12', '#613824'], // 0: Espresso Brown (default)
+  ['#0f2d4a', '#1d6fa5', '#58b4e6'], // 1: Ocean Blue
+  ['#0e3826', '#1f8a5b', '#56d196'], // 2: Emerald Green
+  ['#4a2806', '#b86b14', '#f2b84b'], // 3: Golden Amber
+  ['#2a164a', '#6d3ea8', '#b584f0'], // 4: Sunset Violet
+  ['#4a0a16', '#b81d33', '#f25c73']  // 5: Anime Ruby
+];
+
 export class PlayerEyeController {
   public readonly texture: THREE.CanvasTexture;
   private readonly canvas: HTMLCanvasElement;
@@ -13,6 +22,8 @@ export class PlayerEyeController {
   private blinkTimer = 2.4;
   private blinkProgress = 0;
   private lastKey = '';
+  private eyeIndex = 0;
+  private lastExpression: PlayerExpression = 'idle';
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -32,7 +43,16 @@ export class PlayerEyeController {
     this.redraw('idle', 0);
   }
 
+  public setEyeStyle(index: number): void {
+    const safe = ((Math.floor(index) % EYE_COLOR_STYLES.length) + EYE_COLOR_STYLES.length) % EYE_COLOR_STYLES.length;
+    if (safe === this.eyeIndex) return;
+    this.eyeIndex = safe;
+    this.lastKey = '';
+    this.redraw(this.lastExpression, 0);
+  }
+
   public update(dt: number, expression: PlayerExpression): void {
+    this.lastExpression = expression;
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
       this.blinkProgress += dt * 16.0;
@@ -47,7 +67,7 @@ export class PlayerEyeController {
         ? 0
         : Math.round(Math.sin(this.blinkProgress) * 4);
 
-    const key = `${expression}_${blinkStep}`;
+    const key = `${expression}_${blinkStep}_${this.eyeIndex}`;
     if (key !== this.lastKey) {
       this.lastKey = key;
       this.redraw(expression, blinkStep);
@@ -86,10 +106,11 @@ export class PlayerEyeController {
       const rx = expression === 'surprised' ? 23 : 27;
       const ry = expression === 'surprised' ? 27 : 31;
 
+      const [cTop, cMid, cBot] = EYE_COLOR_STYLES[this.eyeIndex] ?? EYE_COLOR_STYLES[0];
       const irisGrad = ctx.createLinearGradient(ix, iy - ry, ix, iy + ry);
-      irisGrad.addColorStop(0, '#1c100b');
-      irisGrad.addColorStop(0.55, '#331c12');
-      irisGrad.addColorStop(1, '#613824');
+      irisGrad.addColorStop(0, cTop);
+      irisGrad.addColorStop(0.55, cMid);
+      irisGrad.addColorStop(1, cBot);
       ctx.fillStyle = irisGrad;
       ctx.beginPath();
       ctx.ellipse(ix, iy, rx, ry, 0, 0, Math.PI * 2);

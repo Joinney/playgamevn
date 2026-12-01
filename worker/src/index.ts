@@ -31,6 +31,9 @@ export interface PlayerNetState {
     topIndex: number;
     bottomIndex: number;
     shoesIndex: number;
+    hatIndex?: number;
+    bagIndex?: number;
+    eyeIndex?: number;
   };
   updatedAt: number;
 }
@@ -178,7 +181,10 @@ export class LakeRoomDO extends DurableObject<Env> {
           hairIndex: Number(incoming.wardrobe?.hairIndex ?? 6),
           topIndex: Number(incoming.wardrobe?.topIndex ?? 0),
           bottomIndex: Number(incoming.wardrobe?.bottomIndex ?? 0),
-          shoesIndex: Number(incoming.wardrobe?.shoesIndex ?? 0)
+          shoesIndex: Number(incoming.wardrobe?.shoesIndex ?? 0),
+          hatIndex: Number(incoming.wardrobe?.hatIndex ?? 0),
+          bagIndex: Number(incoming.wardrobe?.bagIndex ?? 0),
+          eyeIndex: Number(incoming.wardrobe?.eyeIndex ?? 0)
         },
         updatedAt: Date.now()
       };
