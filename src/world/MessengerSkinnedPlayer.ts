@@ -229,11 +229,14 @@ export class MessengerSkinnedPlayer {
       }
     }
 
+    roots.forEach((r) => this.bones[r].updateMatrixWorld(true));
     this.skeleton = new THREE.Skeleton(this.bones);
     this.restPositions = this.bones.map((b) => b.position.clone());
     this.restQuaternions = this.bones.map((b) => b.quaternion.clone());
 
-    // 3. Helper to create and bind a SkinnedMesh sharing this exact skeleton
+    // 3. Helper to create and bind a SkinnedMesh sharing this exact skeleton.
+    //    CRITICAL: Always pass identity `new THREE.Matrix4()` as bindMatrix so Three.js NEVER
+    //    recomputes `skeleton.calculateInverses()` using a moving boat's world transform mid-load!
     const bindAccessory = (
       geo: THREE.BufferGeometry,
       visible = true,
@@ -249,7 +252,7 @@ export class MessengerSkinnedPlayer {
       if (attachSkeleton) {
         roots.forEach((r) => sm.add(this.skeleton.bones[r]));
       }
-      sm.bind(this.skeleton);
+      sm.bind(this.skeleton, new THREE.Matrix4());
       sm.normalizeSkinWeights();
       this.root.add(sm);
       return sm;
