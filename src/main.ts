@@ -36,8 +36,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(
   28.5,
   window.innerWidth / window.innerHeight,
-  0.22,
-  260
+  0.28,
+  2400
 );
 camera.position.set(-1.4, 22.8, 21.4);
 
@@ -143,7 +143,9 @@ mapManager.registerMap({
     const fog = scene.fog as THREE.FogExp2 | null;
     if (fog) {
       fog.color.copy(topoSkyColor);
-      fog.density = 0.0022;
+      // Ease fog density down when zooming far out so the full 1.3km town stays crisp!
+      const overviewT = THREE.MathUtils.clamp((currentUserZoom - 1.2) / 8.0, 0, 1);
+      fog.density = THREE.MathUtils.lerp(0.0012, 0.00018, overviewT);
     }
     sound.updateAmbience(dt, controller.tod, 'clear', 0);
   }
@@ -154,6 +156,7 @@ mapManager.switchMap('outdoor-cove', false);
 
 controller.onMapTransition = (mapId: GameMapId, message: string) => {
   mapManager.switchMap(mapId, true);
+  targetUserZoom = THREE.MathUtils.clamp(targetUserZoom, MIN_ZOOM, getMaxZoom());
   // Snap camera focus cleanly to the persistent character's new spawn position
   const focus = skiff.getActiveFocusWorldPos();
   camLookTarget.set(focus.x, focus.y, focus.z);
@@ -227,11 +230,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'Equal' || e.code === 'NumpadAdd') {
-    targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * 0.88, MIN_ZOOM, MAX_ZOOM);
+    targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * 0.84, MIN_ZOOM, getMaxZoom());
     return;
   }
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
-    targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * 1.14, MIN_ZOOM, MAX_ZOOM);
+    targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * 1.18, MIN_ZOOM, getMaxZoom());
     return;
   }
   if (e.code === 'Digit0' || e.code === 'KeyR') {
@@ -251,7 +254,11 @@ window.addEventListener('keyup', (e) => {
 let targetUserZoom = 1.0;
 let currentUserZoom = 1.0;
 const MIN_ZOOM = 0.085; // Extreme face portrait & macro wildlife inspection view
-const MAX_ZOOM = 2.55; // Grand panoramic view across the expanded multi-bay lake
+function getMaxZoom(): number {
+  if (controller.activeMap === 'topo-town') return 28.0; // Full 1.3km bird's-eye overview of a1 + a2 town
+  if (controller.activeMap === 'villa-interior') return 2.2;
+  return 4.8; // Grand panoramic view across the entire lake, waterfall & village
+}
 
 let targetOrbitYaw = 0.0;
 let currentOrbitYaw = 0.0;
@@ -267,8 +274,8 @@ window.addEventListener(
   (e) => {
     if (ui.isJournalOpen()) return;
     e.preventDefault();
-    const zoomDelta = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY) * 0.0012, 0.14);
-    targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * (1 + zoomDelta), MIN_ZOOM, MAX_ZOOM);
+    const zoomDelta = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY) * 0.0014, 0.18);
+    targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * (1 + zoomDelta), MIN_ZOOM, getMaxZoom());
   },
   { passive: false }
 );
@@ -303,7 +310,7 @@ window.addEventListener('pointermove', (e) => {
     lastOrbitX = e.clientX;
     lastOrbitY = e.clientY;
     targetOrbitYaw -= dx * 0.0065;
-    targetOrbitPitch = THREE.MathUtils.clamp(targetOrbitPitch + dy * 0.005, 0.15, 1.22);
+    targetOrbitPitch = THREE.MathUtils.clamp(targetOrbitPitch + dy * 0.005, 0.15, 1.48);
   }
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -341,7 +348,7 @@ canvas.addEventListener(
         e.touches[0].clientY - e.touches[1].clientY
       );
       const scale = activePinchDist / Math.max(10, dist);
-      targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * scale, MIN_ZOOM, MAX_ZOOM);
+      targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * scale, MIN_ZOOM, getMaxZoom());
       activePinchDist = dist;
     }
   },
