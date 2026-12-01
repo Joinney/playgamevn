@@ -1,24 +1,17 @@
 import * as THREE from 'three';
 import { GameMapId } from '../core/MapSceneManager';
-import { SKIFF_COLORWAYS } from '../data/catalog';
 import { SkiffColorwayId, WardrobeSelection } from '../types';
-import { MessengerSkinnedPlayer } from '../world/MessengerSkinnedPlayer';
+import { SkiffAndAngler } from '../world/SkiffAndAngler';
 import { RemotePlayerState } from './MultiplayerClient';
 
 interface RemoteAvatarEntity {
   id: string;
   root: THREE.Group;
-  boatGroup: THREE.Group;
-  hullMat: THREE.MeshStandardMaterial;
-  trimMat: THREE.MeshStandardMaterial;
-  leftOar: THREE.Object3D;
-  rightOar: THREE.Object3D;
-  playerGroup: THREE.Group;
-  messenger: MessengerSkinnedPlayer;
+  skiff: SkiffAndAngler;
   nameSprite: THREE.Sprite;
   chatSprite: THREE.Sprite;
   chatExpireAt: number;
-  bobberMesh: THREE.Mesh;
+  bobberVec: THREE.Vector3;
   lastName: string;
   lastColorway: SkiffColorwayId;
   lastWardrobeKey: string;
@@ -30,6 +23,10 @@ interface RemoteAvatarEntity {
   curY: number;
   curZ: number;
   curYaw: number;
+  curOarPhase: number;
+  curOarActivity: number;
+  curLocoPhase: number;
+  curLocoSpeed: number;
 }
 
 function wrapAngle(a: number): number {
@@ -91,74 +88,10 @@ function makeTextPillTexture(
   return { texture, aspect: w / h };
 }
 
-function createLightweightSkiff(): {
-  boatGroup: THREE.Group;
-  hullMat: THREE.MeshStandardMaterial;
-  trimMat: THREE.MeshStandardMaterial;
-  leftOar: THREE.Object3D;
-  rightOar: THREE.Object3D;
-} {
-  const boatGroup = new THREE.Group();
-
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0xb67b4d, roughness: 0.72 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x3b6e8c, roughness: 0.58 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5334, roughness: 0.8 });
-
-  // Streamlined wooden skiff hull
-  const hullGeo = new THREE.BoxGeometry(1.18, 0.34, 2.75);
-  const hull = new THREE.Mesh(hullGeo, hullMat);
-  hull.position.y = 0.14;
-  hull.castShadow = true;
-  hull.receiveShadow = true;
-  boatGroup.add(hull);
-
-  // Tapered bow nose
-  const bowGeo = new THREE.ConeGeometry(0.62, 0.92, 4);
-  bowGeo.rotateY(Math.PI / 4);
-  bowGeo.rotateX(Math.PI / 2);
-  const bow = new THREE.Mesh(bowGeo, hullMat);
-  bow.scale.set(1.0, 0.42, 1.0);
-  bow.position.set(0, 0.16, 1.78);
-  bow.castShadow = true;
-  boatGroup.add(bow);
-
-  // Gunwale trim rails
-  const railGeo = new THREE.BoxGeometry(0.08, 0.08, 2.82);
-  const leftRail = new THREE.Mesh(railGeo, trimMat);
-  leftRail.position.set(-0.58, 0.33, 0);
-  const rightRail = new THREE.Mesh(railGeo, trimMat);
-  rightRail.position.set(0.58, 0.33, 0);
-  boatGroup.add(leftRail, rightRail);
-
-  // Bench plank
-  const bench = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.06, 0.38), woodMat);
-  bench.position.set(0, 0.30, -0.05);
-  boatGroup.add(bench);
-
-  // Animated left & right oars
-  const makeOar = (side: -1 | 1) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 0.62, 0.34, 0.1);
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.85, 6), woodMat);
-    shaft.rotation.z = side * (Math.PI * 0.42);
-    shaft.position.set(side * 0.72, -0.14, 0);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.42), trimMat);
-    blade.position.set(side * 1.56, -0.34, 0);
-    blade.rotation.y = Math.PI / 2;
-    pivot.add(shaft, blade);
-    boatGroup.add(pivot);
-    return pivot;
-  };
-
-  const leftOar = makeOar(-1);
-  const rightOar = makeOar(1);
-
-  return { boatGroup, hullMat, trimMat, leftOar, rightOar };
-}
-
 /**
- * Renders all remote online players smoothly at 60 FPS with wooden skiffs,
- * authentic Draco skinned characters, floating Vietnamese name tags, and chat bubbles.
+ * Renders all remote online players smoothly at 60 FPS using the REAL full-detail
+ * `SkiffAndAngler` (curved wooden skiff, white gunwales, lantern, oars, rod & Draco skinned character
+ * with backward red cap & VDT shirt) plus floating Vietnamese name tags and chat bubbles!
  */
 export class RemotePlayerManager {
   public readonly group = new THREE.Group();
@@ -203,14 +136,13 @@ export class RemotePlayerManager {
     if (existing) return existing;
 
     const root = new THREE.Group();
-    const { boatGroup, hullMat, trimMat, leftOar, rightOar } = createLightweightSkiff();
-    root.add(boatGroup);
-
-    const playerGroup = new THREE.Group();
-    const messenger = new MessengerSkinnedPlayer();
-    messenger.setWardrobe(state.wardrobe);
-    playerGroup.add(messenger.root);
-    root.add(playerGroup);
+    // Full-detail SkiffAndAngler (`isRemote = true` disables duplicate PointLights for 60 FPS!)
+    const skiff = new SkiffAndAngler(root, true);
+    skiff.setColorway(state.colorway);
+    skiff.setWardrobe(state.wardrobe);
+    skiff.boatGroup.position.set(state.boatX, 0.04, state.boatZ);
+    skiff.boatGroup.rotation.y = state.boatYaw;
+    skiff.setLocomotionMode(state.locomotionMode, state.x, state.y, state.z, state.yaw);
 
     const { texture, aspect } = makeTextPillTexture(
       state.name,
@@ -240,30 +172,16 @@ export class RemotePlayerManager {
     chatSprite.renderOrder = 32;
     root.add(chatSprite);
 
-    // Remote fishing bobber
-    const bobberMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 10, 8),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, roughness: 0.35 })
-    );
-    bobberMesh.visible = false;
-    root.add(bobberMesh);
-
     this.group.add(root);
 
     const ent: RemoteAvatarEntity = {
       id: state.id,
       root,
-      boatGroup,
-      hullMat,
-      trimMat,
-      leftOar,
-      rightOar,
-      playerGroup,
-      messenger,
+      skiff,
       nameSprite,
       chatSprite,
       chatExpireAt: 0,
-      bobberMesh,
+      bobberVec: new THREE.Vector3(state.bobberX, 0.02, state.bobberZ),
       lastName: state.name,
       lastColorway: state.colorway,
       lastWardrobeKey: this.wardrobeKey(state.wardrobe),
@@ -273,23 +191,19 @@ export class RemotePlayerManager {
       curX: state.x,
       curY: state.y,
       curZ: state.z,
-      curYaw: state.yaw
+      curYaw: state.yaw,
+      curOarPhase: state.oarPhase,
+      curOarActivity: state.oarActivity,
+      curLocoPhase: state.locoPhase,
+      curLocoSpeed: state.locoSpeed
     };
 
-    this.applyColorway(ent, state.colorway);
     this.entities.set(state.id, ent);
     return ent;
   }
 
   private wardrobeKey(w: WardrobeSelection): string {
     return `${w.hairIndex}_${w.topIndex}_${w.bottomIndex}_${w.shoesIndex}`;
-  }
-
-  private applyColorway(ent: RemoteAvatarEntity, colorway: SkiffColorwayId): void {
-    const def = SKIFF_COLORWAYS.find((c) => c.id === colorway) ?? SKIFF_COLORWAYS[0];
-    ent.hullMat.color.setHex(def.hullColor);
-    ent.trimMat.color.setHex(def.trimColor);
-    ent.lastColorway = colorway;
   }
 
   public update(
@@ -300,14 +214,13 @@ export class RemotePlayerManager {
   ): void {
     const now = performance.now();
 
-    // Remove entities no longer present
     for (const id of this.entities.keys()) {
       if (!remoteStates.has(id)) {
         this.removePlayer(id);
       }
     }
 
-    const lerpRate = Math.min(1, dt * 11.5);
+    const lerpRate = Math.min(1, dt * 12.0);
 
     for (const state of remoteStates.values()) {
       const ent = this.getOrCreateEntity(state);
@@ -317,7 +230,6 @@ export class RemotePlayerManager {
       ent.root.visible = sameMap;
       if (!sameMap) continue;
 
-      // Sync name tag / colorway / wardrobe if changed
       if (ent.lastName !== state.name) {
         const { texture, aspect } = makeTextPillTexture(
           state.name,
@@ -333,16 +245,17 @@ export class RemotePlayerManager {
       }
 
       if (ent.lastColorway !== state.colorway) {
-        this.applyColorway(ent, state.colorway);
+        ent.skiff.setColorway(state.colorway);
+        ent.lastColorway = state.colorway;
       }
 
       const wKey = this.wardrobeKey(state.wardrobe);
       if (ent.lastWardrobeKey !== wKey) {
-        ent.messenger.setWardrobe(state.wardrobe);
+        ent.skiff.setWardrobe(state.wardrobe);
         ent.lastWardrobeKey = wKey;
       }
 
-      // Smoothly interpolate boat & character transforms
+      // Smoothly interpolate boat, character & animation phases at 60 FPS
       ent.curBoatX += (state.boatX - ent.curBoatX) * lerpRate;
       ent.curBoatZ += (state.boatZ - ent.curBoatZ) * lerpRate;
       ent.curBoatYaw += wrapAngle(state.boatYaw - ent.curBoatYaw) * lerpRate;
@@ -352,63 +265,51 @@ export class RemotePlayerManager {
       ent.curZ += (state.z - ent.curZ) * lerpRate;
       ent.curYaw += wrapAngle(state.yaw - ent.curYaw) * lerpRate;
 
-      // Outdoor boat visibility & gentle water bobbing
-      ent.boatGroup.visible = localMapId === 'outdoor-cove';
-      const bobY = Math.sin(elapsed * 2.1 + ent.curBoatX * 0.4) * 0.03;
-      ent.boatGroup.position.set(ent.curBoatX, bobY, ent.curBoatZ);
-      ent.boatGroup.rotation.set(0, ent.curBoatYaw, 0);
+      ent.curOarPhase += (state.oarPhase - ent.curOarPhase) * lerpRate;
+      ent.curOarActivity += (state.oarActivity - ent.curOarActivity) * lerpRate;
+      ent.curLocoPhase += (state.locoPhase - ent.curLocoPhase) * lerpRate;
+      ent.curLocoSpeed += (state.locoSpeed - ent.curLocoSpeed) * lerpRate;
 
-      // Animate remote oars
-      const oarSwing = Math.sin(state.oarPhase) * 0.42 * state.oarActivity;
-      const oarDip = Math.cos(state.oarPhase) * 0.14 * state.oarActivity;
-      ent.leftOar.rotation.set(oarDip, oarSwing, 0);
-      ent.rightOar.rotation.set(oarDip, -oarSwing, 0);
+      const sk = ent.skiff;
+      sk.boatGroup.visible = localMapId === 'outdoor-cove';
+      sk.boatGroup.position.x = ent.curBoatX;
+      sk.boatGroup.position.z = ent.curBoatZ;
+      sk.boatGroup.rotation.y = ent.curBoatYaw;
 
-      // Position remote character either aboard their skiff or on foot/swimming
-      if (state.locomotionMode === 'boating' && localMapId === 'outdoor-cove') {
-        ent.playerGroup.position.set(ent.curBoatX, bobY + 0.12, ent.curBoatZ);
-        ent.playerGroup.rotation.set(0, ent.curBoatYaw, 0);
+      if (sk.locomotionMode !== state.locomotionMode) {
+        sk.setLocomotionMode(state.locomotionMode, ent.curX, ent.curY, ent.curZ, ent.curYaw);
       } else {
-        ent.playerGroup.position.set(ent.curX, ent.curY, ent.curZ);
-        ent.playerGroup.rotation.set(0, ent.curYaw, 0);
+        sk.playerWorldPos.set(ent.curX, ent.curY, ent.curZ);
+        sk.playerYaw = ent.curYaw;
       }
 
-      // Drive Draco skeleton animations cleanly
-      const isFishing = state.fishingState !== 'idle';
-      const expr =
-        state.fishingState === 'caught'
-          ? 'happy'
-          : state.fishingState === 'bite'
-            ? 'surprised'
-            : state.fishingState === 'reeling'
-              ? 'focused'
-              : 'idle';
-      ent.messenger.update(
+      sk.oarPhase = ent.curOarPhase;
+      sk.oarActivity = ent.curOarActivity;
+      sk.locoPhase = ent.curLocoPhase;
+      sk.locoSpeed = ent.curLocoSpeed;
+      sk.waterDepth = state.locomotionMode === 'swimming' ? 0.9 : 0;
+      sk.isJumping = state.isJumping;
+      const targetSit = state.isSitting ? 1 : 0;
+      sk.sitBlend += (targetSit - sk.sitBlend) * Math.min(1, dt * 6);
+
+      ent.bobberVec.set(state.bobberX, 0.02, state.bobberZ);
+      const remoteRodBend = state.fishingState === 'reeling' ? 0.65 : state.fishingState === 'bite' ? 0.35 : 0.05;
+
+      // Drive the full SkiffAndAngler + MessengerSkinnedPlayer visual & animation pipeline!
+      sk.updateVisuals(
         dt,
-        state.locomotionMode,
-        state.locoSpeed,
-        state.isJumping,
-        state.oarPhase,
-        state.oarActivity,
-        undefined,
-        undefined,
-        isFishing,
+        elapsed,
         0,
-        0,
-        0,
-        expr,
-        false,
-        0,
-        0,
-        0,
-        0,
-        state.isSitting ? 1 : 0
+        state.fishingState,
+        ent.bobberVec,
+        state.fishingState === 'reeling' ? 0.5 : 0,
+        remoteRodBend
       );
 
       // Position floating name tag & chat bubble cleanly above the remote player's head
       const labelX = state.locomotionMode === 'boating' ? ent.curBoatX : ent.curX;
       const labelY =
-        (state.locomotionMode === 'boating' ? bobY + 1.95 : ent.curY + 1.88) +
+        (state.locomotionMode === 'boating' ? 2.15 : ent.curY + 2.02) +
         (state.isSitting ? -0.35 : 0);
       const labelZ = state.locomotionMode === 'boating' ? ent.curBoatZ : ent.curZ;
       ent.nameSprite.position.set(labelX, labelY, labelZ);
@@ -419,18 +320,6 @@ export class RemotePlayerManager {
         } else {
           ent.chatSprite.position.set(labelX, labelY + 0.45, labelZ);
         }
-      }
-
-      // Remote bobber on water
-      const hasBobber =
-        localMapId === 'outdoor-cove' &&
-        (state.fishingState === 'waiting' ||
-          state.fishingState === 'bite' ||
-          state.fishingState === 'reeling');
-      ent.bobberMesh.visible = hasBobber;
-      if (hasBobber) {
-        const dip = state.fishingState === 'bite' ? Math.sin(elapsed * 18) * 0.08 : Math.sin(elapsed * 3) * 0.025;
-        ent.bobberMesh.position.set(state.bobberX, 0.03 + dip, state.bobberZ);
       }
     }
   }

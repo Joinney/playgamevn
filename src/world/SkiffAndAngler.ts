@@ -124,8 +124,8 @@ export class SkiffAndAngler {
   private prevRodBend = 0;
   private bowLanternWorldPos = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene) {
-    scene.add(this.worldGroup);
+  constructor(parent: THREE.Object3D, isRemote = false) {
+    parent.add(this.worldGroup);
     this.worldGroup.add(this.boatGroup);
     this.worldGroup.add(this.onFootGroup);
     this.onFootGroup.visible = false;
@@ -135,8 +135,11 @@ export class SkiffAndAngler {
     const defaultCw = SKIFF_COLORWAYS[0];
     this.ribbonMat = new THREE.MeshStandardMaterial({ color: defaultCw.ribbonColor, roughness: 0.7 });
     this.oarTipMat = new THREE.MeshStandardMaterial({ color: defaultCw.oarTipColor, roughness: 0.58 });
-    // Realistic warm oil-lantern point light with physical inverse-square falloff (zero glare blowout!)
+    // Realistic warm oil-lantern point light with physical inverse-square falloff (disabled on remote players to save GPU!)
     this.bowLanternLight = new THREE.PointLight(0xffa84c, 0, 8.2, 2.0);
+    if (isRemote) {
+      this.bowLanternLight.visible = false;
+    }
 
     this.heldFishBodyMat = new THREE.MeshStandardMaterial({ color: 0x4f7d4c, roughness: 0.38 });
     this.heldFishFinMat = new THREE.MeshStandardMaterial({
@@ -167,6 +170,9 @@ export class SkiffAndAngler {
     this.worldGroup.add(this.fishingLineMesh);
 
     this.flyLight = new THREE.PointLight(0xffda75, 0, 7.5, 1.5);
+    if (isRemote) {
+      this.flyLight.visible = false;
+    }
     this.buildLures();
     this.bobberGroup.visible = false;
     this.worldGroup.add(this.bobberGroup);

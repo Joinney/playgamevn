@@ -1,20 +1,18 @@
 import * as THREE from 'three';
 
-/**
- * WebWorker-backed Draco geometry decoder client for the character avatar & animation assets.
- */
-export class CustomDracoClient {
-  private worker: Worker;
-  private id = 0;
-  private pending = new Map<number, (res: any) => void>();
+let sharedWorker: Worker | null = null;
+let nextReqId = 0;
+const sharedPending = new Map<number, (res: any) => void>();
+const sharedGeoCache = new Map<string, Promise<THREE.BufferGeometry | null>>();
 
-  constructor() {
-    this.worker = new Worker('/draco/draco_worker.js');
-    this.worker.onmessage = (e) => {
+function getSharedWorker(): Worker {
+  if (!sharedWorker) {
+    sharedWorker = new Worker('/draco/draco_worker.js');
+    sharedWorker.onmessage = (e) => {
       const { id, geometry, error, message } = e.data;
-      const resolver = this.pending.get(id);
+      const resolver = sharedPending.get(id);
       if (resolver) {
-        this.pending.delete(id);
+        sharedPending.delete(id);
         if (error) {
           console.error('Draco decode error:', message);
           resolver(null);
@@ -24,27 +22,47 @@ export class CustomDracoClient {
       }
     };
   }
+  return sharedWorker;
+}
 
+/**
+ * Shared, cached WebWorker-backed Draco geometry decoder client for character avatars & animations.
+ * Decodes each `.drc` asset once globally and returns a fast `.clone()` for every player/remote avatar
+ * so spawning remote multiplayer characters uses 0 extra WebWorkers and 0 extra network requests!
+ */
+export class CustomDracoClient {
   async load(url: string): Promise<THREE.BufferGeometry | null> {
-    const res = await fetch(url);
-    const buf = await res.arrayBuffer();
-    const id = ++this.id;
-    const rawGeom: any = await new Promise((resolve) => {
-      this.pending.set(id, resolve);
-      this.worker.postMessage({ id, buffer: buf, url }, [buf]);
-    });
+    let promise = sharedGeoCache.get(url);
+    if (!promise) {
+      promise = (async () => {
+        const res = await fetch(url);
+        const buf = await res.arrayBuffer();
+        const id = ++nextReqId;
+        const worker = getSharedWorker();
+        const rawGeom: any = await new Promise((resolve) => {
+          sharedPending.set(id, resolve);
+          worker.postMessage({ id, buffer: buf, url }, [buf]);
+        });
+        if (!rawGeom) return null;
 
-    if (!rawGeom) return null;
+        const geo = new THREE.BufferGeometry();
+        if (rawGeom.userData) geo.userData = rawGeom.userData;
+        if (rawGeom.index) {
+          geo.setIndex(new THREE.BufferAttribute(rawGeom.index.array, 1));
+        }
+        for (const attr of rawGeom.attributes) {
+          geo.setAttribute(attr.name, new THREE.BufferAttribute(attr.array, attr.itemSize));
+        }
+        return geo;
+      })();
+      sharedGeoCache.set(url, promise);
+    }
 
-    const geo = new THREE.BufferGeometry();
-    if (rawGeom.userData) geo.userData = rawGeom.userData;
-    if (rawGeom.index) {
-      geo.setIndex(new THREE.BufferAttribute(rawGeom.index.array, 1));
-    }
-    for (const attr of rawGeom.attributes) {
-      geo.setAttribute(attr.name, new THREE.BufferAttribute(attr.array, attr.itemSize));
-    }
-    return geo;
+    const baseGeo = await promise;
+    if (!baseGeo) return null;
+    const cloned = baseGeo.clone();
+    cloned.userData = baseGeo.userData;
+    return cloned;
   }
 }
 
