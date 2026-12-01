@@ -75,7 +75,10 @@ export class SupabaseService {
     this.localAvatarUrl = window.localStorage.getItem(LOCAL_AVATAR_KEY);
 
     const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
-    const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
+    const anonKey = (
+      (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
+      (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)
+    )?.trim();
     if (url && anonKey) {
       this.client = createClient(url, anonKey, {
         auth: {
