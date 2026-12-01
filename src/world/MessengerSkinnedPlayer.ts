@@ -229,8 +229,14 @@ export class MessengerSkinnedPlayer {
       }
     }
 
-    roots.forEach((r) => this.bones[r].updateMatrixWorld(true));
+    // Compute rest boneInverses in pure root-scaled local space (1.05 scale, origin 0,0,0)
+    // so both local & moving remote avatars have identical cap/hair fit and ZERO boat-motion stretching!
+    const restScaleRoot = new THREE.Group();
+    restScaleRoot.scale.copy(this.root.scale);
+    roots.forEach((r) => restScaleRoot.add(this.bones[r]));
+    restScaleRoot.updateMatrixWorld(true);
     this.skeleton = new THREE.Skeleton(this.bones);
+    roots.forEach((r) => restScaleRoot.remove(this.bones[r]));
     this.restPositions = this.bones.map((b) => b.position.clone());
     this.restQuaternions = this.bones.map((b) => b.quaternion.clone());
 
