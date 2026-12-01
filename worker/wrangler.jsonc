@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fishingpro3d-multiplayer",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-02-01",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LAKE_ROOM",
+        "class_name": "LakeRoomDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["LakeRoomDO"]
+    }
+  ]
+}

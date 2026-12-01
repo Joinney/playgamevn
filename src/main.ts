@@ -3,6 +3,9 @@ import './style.css';
 import { Soundscape } from './audio/Soundscape';
 import { MapSceneManager, GameMapId } from './core/MapSceneManager';
 import { FishingController } from './game/FishingController';
+import { MultiplayerClient } from './net/MultiplayerClient';
+import { MultiplayerHUD } from './net/MultiplayerHUD';
+import { RemotePlayerManager } from './net/RemotePlayerManager';
 import { UIManager } from './ui/UIManager';
 import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
@@ -60,6 +63,26 @@ const controller = new FishingController(
 );
 const ui = new UIManager(uiRoot, controller);
 
+// Realtime Multiplayer (Cloudflare Worker Durable Object WS + instant 2-tab local fallback)
+const mpClient = new MultiplayerClient();
+const remotePlayers = new RemotePlayerManager(scene);
+const mpHud = new MultiplayerHUD(mpClient);
+
+mpClient.onStatusChanged = () => mpHud.syncStatus();
+mpClient.onPlayerLeave = (id) => remotePlayers.removePlayer(id);
+mpClient.onChatMessage = (msg) => {
+  mpHud.pushChatMessage(msg);
+  if (msg.playerId !== mpClient.selfId) {
+    remotePlayers.showChatBubble(msg.playerId, msg.text);
+  }
+};
+
+const origOnCatch = controller.onCatchCallback;
+controller.onCatchCallback = (result) => {
+  origOnCatch?.(result);
+  mpClient.publishCatch(result.species.name, result.lengthCm);
+};
+
 const indoorBgColor = new THREE.Color(0x252830);
 const mapManager = new MapSceneManager();
 
@@ -92,11 +115,14 @@ mapManager.registerMap({
   },
   onPreRender: (r, s, c, dt) => {
     waveSim.step(r, dt);
-    // Hide above-water boat & skinned character during underwater refraction pass to avoid rendering them twice!
+    // Hide above-water boat, skinned character & remote players during underwater refraction pass!
     const skiffWasVisible = skiff.worldGroup.visible;
+    const remoteWasVisible = remotePlayers.group.visible;
     skiff.worldGroup.visible = false;
+    remotePlayers.group.visible = false;
     env.renderRefractionPass(r, s, c);
     skiff.worldGroup.visible = skiffWasVisible;
+    remotePlayers.group.visible = remoteWasVisible;
   }
 });
 
@@ -133,6 +159,12 @@ controller.onMapTransition = (mapId: GameMapId, message: string) => {
 };
 
 window.addEventListener('keydown', (e) => {
+  if (mpHud.isTyping()) {
+    if (e.code === 'Escape') {
+      mpHud.toggleChat(false);
+    }
+    return;
+  }
   if (e.repeat) return;
   if (e.code === 'KeyJ') {
     ui.toggleJournal();
@@ -263,7 +295,8 @@ window.addEventListener('pointerdown', (e) => {
   const isUIClick = Boolean(
     target &&
       target !== canvas &&
-      target.closest('#ui-root button, .journal-book, .replay-banner')
+      (target.closest('#ui-root button, .journal-book, .replay-banner') ||
+        mpHud.root.contains(target))
   );
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -401,6 +434,34 @@ function animate(): void {
 
   const activeFocusPos = skiff.getActiveFocusWorldPos();
   mapManager.updateActive(dt, elapsed);
+
+  // Realtime multiplayer state sync (15Hz outbound, 60FPS smooth remote interpolation!)
+  mpClient.publishLocalState({
+    mapId: controller.activeMap,
+    locomotionMode: skiff.locomotionMode,
+    boatX: skiff.boatGroup.position.x,
+    boatZ: skiff.boatGroup.position.z,
+    boatYaw: skiff.boatGroup.rotation.y,
+    oarPhase: skiff.oarPhase,
+    oarActivity: skiff.oarActivity,
+    x: skiff.playerWorldPos.x,
+    y: skiff.playerWorldPos.y,
+    z: skiff.playerWorldPos.z,
+    yaw: skiff.playerYaw,
+    locoSpeed: skiff.locoSpeed,
+    locoPhase: skiff.locoPhase,
+    isSitting: skiff.sitBlend > 0.35,
+    isJumping: skiff.isJumping,
+    fishingState: controller.fishingState,
+    bobberX: controller.bobberPos.x,
+    bobberZ: controller.bobberPos.z,
+    colorway: controller.saveState.equippedColorway,
+    wardrobe: controller.saveState.wardrobe
+  });
+  if (frameCounter % 30 === 0) {
+    mpClient.pruneStalePlayers();
+  }
+  remotePlayers.update(dt, elapsed, controller.activeMap, mpClient.remotePlayers);
 
   let focusX = activeFocusPos.x;
   let focusY = skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y;
