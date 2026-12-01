@@ -965,7 +965,7 @@ body,
 .player-profile-avatar {
   width: 58px;
   height: 58px;
-  border-radius: 14px;
+  border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.78);
   overflow: hidden;
   flex-shrink: 0;
