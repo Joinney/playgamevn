@@ -88,7 +88,6 @@ export class SkiffAndAngler {
 
   // On-foot walking, shallow wading & open-water swimming states
   public locomotionMode: LocomotionMode = 'boating';
-  public characterVisible = true;
   public readonly playerWorldPos = new THREE.Vector3(-1.4, 0, 0.8);
   public playerYaw = 0;
   public locoPhase = 0;
@@ -313,17 +312,11 @@ export class SkiffAndAngler {
       if (this.messengerPlayer.root.parent !== this.onFootGroup) {
         this.onFootGroup.add(this.messengerPlayer.root);
       }
-      this.onFootGroup.visible = this.characterVisible;
+      this.onFootGroup.visible = true;
       this.onFootGroup.position.copy(this.playerWorldPos);
       this.onFootGroup.rotation.set(0, this.playerYaw, 0);
       this.oarActivity = 0;
     }
-  }
-
-  public setCharacterVisible(visible: boolean): void {
-    this.characterVisible = visible;
-    this.messengerPlayer.root.visible = visible;
-    this.onFootGroup.visible = visible && this.locomotionMode !== 'boating';
   }
 
   public getActiveFocusWorldPos(): THREE.Vector3 {
@@ -1647,7 +1640,7 @@ export class SkiffAndAngler {
     leapProgress = 0
   ): void {
     const rig = this.anglerRig;
-    this.onFootGroup.visible = this.characterVisible;
+    this.onFootGroup.visible = true;
 
     this.swimFoamUniforms.uTime.value = elapsed;
 

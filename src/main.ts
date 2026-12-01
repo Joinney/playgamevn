@@ -3,7 +3,6 @@ import './style.css';
 import { Soundscape } from './audio/Soundscape';
 import { MapSceneManager, GameMapId } from './core/MapSceneManager';
 import { FishingController } from './game/FishingController';
-import { TopoTownMapScene } from './maps/TopoTownMapScene';
 import { UIManager } from './ui/UIManager';
 import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
@@ -36,8 +35,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(
   28.5,
   window.innerWidth / window.innerHeight,
-  0.28,
-  3800
+  0.22,
+  480
 );
 camera.position.set(-1.4, 22.8, 21.4);
 
@@ -45,8 +44,6 @@ const waveSim = new WaveSimulation();
 const vfx = new WaterVFX(scene);
 const env = new CoveEnvironment(scene, vfx, waveSim);
 const villaInterior = new VillaInteriorScene(scene);
-// Liên Sơn map is parked on standby (lazy-loaded only if ever opened via KeyG — 0 startup cost!)
-const topoTown = new TopoTownMapScene(scene);
 const skiff = new SkiffAndAngler(scene);
 const wildlife = new WildlifeAndFish(scene, env);
 const postProcessor = new CovePostProcessor(renderer, scene, camera);
@@ -59,13 +56,11 @@ const controller = new FishingController(
   vfx,
   waveSim,
   sound,
-  villaInterior,
-  topoTown
+  villaInterior
 );
 const ui = new UIManager(uiRoot, controller);
 
 const indoorBgColor = new THREE.Color(0x252830);
-const topoSkyColor = new THREE.Color(0x8ecae6);
 const mapManager = new MapSceneManager();
 
 mapManager.registerMap({
@@ -121,90 +116,15 @@ mapManager.registerMap({
   }
 });
 
-mapManager.registerMap({
-  id: 'topo-town',
-  onEnter: () => {
-    topoTown.setActive(true);
-    (scene.background as THREE.Color).copy(topoSkyColor);
-    const fog = scene.fog as THREE.FogExp2 | null;
-    if (fog) {
-      fog.color.copy(topoSkyColor);
-      fog.density = 0.0022;
-    }
-  },
-  onExit: () => {
-    topoTown.setActive(false);
-  },
-  onUpdate: (dt, elapsed) => {
-    const activeFocusPos = controller.getCameraFocusWorldPos();
-    topoTown.update(elapsed, activeFocusPos, camera.position);
-    (scene.background as THREE.Color).copy(topoSkyColor);
-    const fog = scene.fog as THREE.FogExp2 | null;
-    if (fog) {
-      fog.color.copy(topoSkyColor);
-      // Ease fog density down when zooming far out so the full 1.3km town stays crisp!
-      const overviewT = THREE.MathUtils.clamp((currentUserZoom - 1.2) / 8.0, 0, 1);
-      fog.density = THREE.MathUtils.lerp(0.0012, 0.00018, overviewT);
-    }
-    sound.updateAmbience(dt, controller.tod, 'clear', 0);
-  }
-});
-
-// Floating Map-Builder & Character Toggle Bar (quick mouse access alongside G & P hotkeys)
-const mapToolbar = document.createElement('div');
-mapToolbar.style.cssText =
-  'position:fixed;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:850;pointer-events:auto;font-family:system-ui,-apple-system,Segoe UI,sans-serif;';
-
-const btnStyle =
-  'padding:7px 14px;border-radius:999px;border:1px solid rgba(255,255,255,0.35);background:rgba(18,28,42,0.78);color:#fff;font-size:13px;font-weight:600;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.28);transition:transform 120ms ease,background 160ms ease;';
-
-const mapSwitchBtn = document.createElement('button');
-mapSwitchBtn.type = 'button';
-mapSwitchBtn.style.cssText = btnStyle;
-
-const charToggleBtn = document.createElement('button');
-charToggleBtn.type = 'button';
-charToggleBtn.style.cssText = btnStyle;
-
-function syncMapToolbar(): void {
-  const inTown = controller.activeMap === 'topo-town';
-  // Hide the map-builder toolbar during normal Fishing Cove & Villa gameplay so the UI stays clean!
-  mapToolbar.style.display = inTown ? 'flex' : 'none';
-  const charOn = controller.isCharacterVisible();
-  mapSwitchBtn.textContent = inTown ? '🎣 Về Hồ Câu (G)' : '🗺️ Map Liên Sơn (G)';
-  charToggleBtn.textContent = charOn ? '👁️ Ẩn Nhân Vật · Xem Map (P)' : '👤 Hiện Nhân Vật (P)';
-  charToggleBtn.style.background = charOn
-    ? 'rgba(22, 101, 52, 0.86)'
-    : 'rgba(18, 28, 42, 0.80)';
-}
-
-mapSwitchBtn.addEventListener('click', () => {
-  mapSwitchBtn.blur();
-  void controller.toggleTopoTownMap();
-});
-
-charToggleBtn.addEventListener('click', () => {
-  charToggleBtn.blur();
-  const msg = controller.toggleCharacterVisibility();
-  syncMapToolbar();
-  ui.showEnvironmentToast(msg);
-});
-
-mapToolbar.appendChild(mapSwitchBtn);
-mapToolbar.appendChild(charToggleBtn);
-document.body.appendChild(mapToolbar);
-
 // Start in the Outdoor Cove map (persistent character is created ONCE and never recreated across map switches!)
 mapManager.switchMap('outdoor-cove', false);
-syncMapToolbar();
 
 controller.onMapTransition = (mapId: GameMapId, message: string) => {
   mapManager.switchMap(mapId, true);
   targetUserZoom = THREE.MathUtils.clamp(targetUserZoom, MIN_ZOOM, getMaxZoom());
-  // Snap camera focus cleanly to the active focus (persistent character or free map camera)
-  const focus = controller.getCameraFocusWorldPos();
+  // Snap camera focus cleanly to the persistent character's new spawn position
+  const focus = skiff.getActiveFocusWorldPos();
   camLookTarget.set(focus.x, focus.y, focus.z);
-  syncMapToolbar();
   ui.showEnvironmentToast(message);
 };
 
@@ -268,20 +188,6 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (e.code === 'KeyG') {
-    if (!ui.isJournalOpen()) {
-      void controller.toggleTopoTownMap();
-    }
-    return;
-  }
-  if (e.code === 'KeyP') {
-    if (!ui.isJournalOpen()) {
-      const msg = controller.toggleCharacterVisibility();
-      syncMapToolbar();
-      ui.showEnvironmentToast(msg);
-    }
-    return;
-  }
   if (e.code === 'Equal' || e.code === 'NumpadAdd') {
     targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * 0.84, MIN_ZOOM, getMaxZoom());
     return;
@@ -306,7 +212,6 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   controller.clearKeys();
   orbitDragging = false;
-  panDragging = false;
 });
 
 // Smooth User Scroll/Pinch Zoom + Optional Right-Drag Camera Orbit + Dynamic Action Zoom!
@@ -314,7 +219,6 @@ let targetUserZoom = 1.0;
 let currentUserZoom = 1.0;
 const MIN_ZOOM = 0.085; // Extreme face portrait & macro wildlife inspection view
 function getMaxZoom(): number {
-  if (controller.activeMap === 'topo-town') return 44.0; // Full 2.4km bird's-eye overview of a1 + a2 + a3 + a4
   if (controller.activeMap === 'villa-interior') return 2.2;
   return 4.8; // Grand panoramic view across the entire lake, waterfall & village
 }
@@ -324,11 +228,8 @@ let currentOrbitYaw = 0.0;
 let targetOrbitPitch = 0.81; // ~46.5 deg isometric elevation
 let currentOrbitPitch = 0.81;
 let orbitDragging = false;
-let panDragging = false;
 let lastOrbitX = 0;
 let lastOrbitY = 0;
-let lastPanX = 0;
-let lastPanY = 0;
 let activePinchDist = 0;
 
 window.addEventListener(
@@ -358,15 +259,8 @@ window.addEventListener('pointerdown', (e) => {
   const isUIClick = Boolean(
     target &&
       target !== canvas &&
-      (target.closest('#ui-root button, .journal-book, .replay-banner') ||
-        mapToolbar.contains(target))
+      target.closest('#ui-root button, .journal-book, .replay-banner')
   );
-  if (!isUIClick && !ui.isJournalOpen() && !controller.isCharacterVisible()) {
-    panDragging = true;
-    lastPanX = e.clientX;
-    lastPanY = e.clientY;
-    return;
-  }
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
   controller.onPointerDown(ndcX, ndcY, isUIClick || ui.isJournalOpen());
@@ -380,12 +274,6 @@ window.addEventListener('pointermove', (e) => {
     lastOrbitY = e.clientY;
     targetOrbitYaw -= dx * 0.0065;
     targetOrbitPitch = THREE.MathUtils.clamp(targetOrbitPitch + dy * 0.005, 0.15, 1.48);
-  } else if (panDragging) {
-    const dx = e.clientX - lastPanX;
-    const dy = e.clientY - lastPanY;
-    lastPanX = e.clientX;
-    lastPanY = e.clientY;
-    controller.panFreeMapCamera(dx, dy);
   }
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -397,7 +285,6 @@ window.addEventListener('pointerup', (e) => {
     orbitDragging = false;
     return;
   }
-  panDragging = false;
   controller.onPointerUp();
 });
 
@@ -508,15 +395,13 @@ function animate(): void {
     controller.leapProgress
   );
 
-  const activeFocusPos = controller.getCameraFocusWorldPos();
+  const activeFocusPos = skiff.getActiveFocusWorldPos();
   mapManager.updateActive(dt, elapsed);
 
   let focusX = activeFocusPos.x;
-  let focusY =
-    !controller.isCharacterVisible() || skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y;
+  let focusY = skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y;
   let focusZ = activeFocusPos.z;
   if (
-    controller.isCharacterVisible() &&
     controller.fishingState !== 'idle' &&
     controller.fishingState !== 'caught' &&
     controller.fishingState !== 'leaping'
@@ -525,10 +410,7 @@ function animate(): void {
     focusZ = THREE.MathUtils.lerp(activeFocusPos.z, controller.bobberPos.z, 0.24);
   }
 
-  const camFollowRate = Math.min(
-    1,
-    dt * (!controller.isCharacterVisible() ? 10.5 : skiff.locomotionMode === 'boating' ? 3.8 : 5.6)
-  );
+  const camFollowRate = Math.min(1, dt * (skiff.locomotionMode === 'boating' ? 3.8 : 5.6));
   camLookTarget.x += (focusX - camLookTarget.x) * camFollowRate;
   camLookTarget.y += (focusY - camLookTarget.y) * camFollowRate;
   camLookTarget.z += (focusZ - camLookTarget.z) * camFollowRate;

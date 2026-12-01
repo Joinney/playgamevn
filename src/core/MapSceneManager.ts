@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type GameMapId = 'outdoor-cove' | 'villa-interior' | 'topo-town';
+export type GameMapId = 'outdoor-cove' | 'villa-interior';
 
 export interface ManagedGameMap {
   id: GameMapId;
