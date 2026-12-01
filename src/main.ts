@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import './style.css';
 import { Soundscape } from './audio/Soundscape';
-import { MapSceneManager } from './core/MapSceneManager';
+import { MapSceneManager, GameMapId } from './core/MapSceneManager';
 import { FishingController } from './game/FishingController';
+import { TopoTownMapScene } from './maps/TopoTownMapScene';
 import { UIManager } from './ui/UIManager';
 import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
@@ -44,6 +45,9 @@ const waveSim = new WaveSimulation();
 const vfx = new WaterVFX(scene);
 const env = new CoveEnvironment(scene, vfx, waveSim);
 const villaInterior = new VillaInteriorScene(scene);
+const topoTown = new TopoTownMapScene(scene);
+// Preload a1 + a2 GeoJSON town map silently in background so pressing G switches instantly!
+void topoTown.ensureLoaded();
 const skiff = new SkiffAndAngler(scene);
 const wildlife = new WildlifeAndFish(scene, env);
 const postProcessor = new CovePostProcessor(renderer, scene, camera);
@@ -56,11 +60,13 @@ const controller = new FishingController(
   vfx,
   waveSim,
   sound,
-  villaInterior
+  villaInterior,
+  topoTown
 );
 const ui = new UIManager(uiRoot, controller);
 
 const indoorBgColor = new THREE.Color(0x252830);
+const topoSkyColor = new THREE.Color(0x8ecae6);
 const mapManager = new MapSceneManager();
 
 mapManager.registerMap({
@@ -116,11 +122,38 @@ mapManager.registerMap({
   }
 });
 
+mapManager.registerMap({
+  id: 'topo-town',
+  onEnter: () => {
+    topoTown.setActive(true);
+    (scene.background as THREE.Color).copy(topoSkyColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) {
+      fog.color.copy(topoSkyColor);
+      fog.density = 0.0022;
+    }
+  },
+  onExit: () => {
+    topoTown.setActive(false);
+  },
+  onUpdate: (dt, elapsed) => {
+    const activeFocusPos = skiff.getActiveFocusWorldPos();
+    topoTown.update(elapsed, activeFocusPos);
+    (scene.background as THREE.Color).copy(topoSkyColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) {
+      fog.color.copy(topoSkyColor);
+      fog.density = 0.0022;
+    }
+    sound.updateAmbience(dt, controller.tod, 'clear', 0);
+  }
+});
+
 // Start in the Outdoor Cove map (persistent character is created ONCE and never recreated across map switches!)
 mapManager.switchMap('outdoor-cove', false);
 
-controller.onMapTransition = (indoors: boolean, message: string) => {
-  mapManager.switchMap(indoors ? 'villa-interior' : 'outdoor-cove', true);
+controller.onMapTransition = (mapId: GameMapId, message: string) => {
+  mapManager.switchMap(mapId, true);
   // Snap camera focus cleanly to the persistent character's new spawn position
   const focus = skiff.getActiveFocusWorldPos();
   camLookTarget.set(focus.x, focus.y, focus.z);
@@ -184,6 +217,12 @@ window.addEventListener('keydown', (e) => {
     if (!ui.isJournalOpen()) {
       const msg = controller.toggleSit();
       if (msg) ui.showEnvironmentToast(msg);
+    }
+    return;
+  }
+  if (e.code === 'KeyG') {
+    if (!ui.isJournalOpen()) {
+      void controller.toggleTopoTownMap();
     }
     return;
   }
