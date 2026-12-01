@@ -9,6 +9,7 @@ import {
   createCustomBackpackGroup,
   createVdtLogoTexture,
   replaceTop1EmblemsWithVdt,
+  splitTopAndBagGeometry,
   tintBackwardCapGroup
 } from '../player/PlayerAccessories';
 
@@ -159,7 +160,9 @@ export class MessengerSkinnedPlayer {
   private customCapBaseHairMesh: THREE.SkinnedMesh[] | THREE.SkinnedMesh | null = null;
   private pendingWardrobe: WardrobeSelection | null = null;
   public topMeshes: THREE.SkinnedMesh[] = [];
-  private top1DecalMeshes: THREE.SkinnedMesh[] = [];
+  private dracoBagMeshes: (THREE.SkinnedMesh | null)[] = [];
+  private top1ChestDecal: THREE.SkinnedMesh | null = null;
+  private top1BagDecal: THREE.SkinnedMesh | null = null;
   public bottomMeshes: THREE.SkinnedMesh[] = [];
   public shoesMeshes: THREE.SkinnedMesh[] = [];
 
@@ -357,14 +360,17 @@ export class MessengerSkinnedPlayer {
       this.customBackpack = pack;
     }
 
-    // 6. Load Tops (1..9) — for top1, replace the chest & red-bag emblems with the crisp VDT logo!
+    // 6. Load Tops (1..9) & cleanly split every shirt (`shirtGeo`) from its sculpted Draco bag (`bagGeo`)!
     for (let i = 1; i <= 9; i++) {
       try {
         const geo = await this.client.load(`/assets/avatar/accessories/top${i}.drc`);
         if (geo) {
           if (i === 1) {
             const { cleanedGeo, chestDecalGeo, bagDecalGeo } = replaceTop1EmblemsWithVdt(geo);
-            this.topMeshes.push(bindAccessory(cleanedGeo, true));
+            const { shirtGeo, bagGeo } = splitTopAndBagGeometry(cleanedGeo);
+            this.topMeshes.push(bindAccessory(shirtGeo, true));
+            this.dracoBagMeshes.push(bagGeo ? bindAccessory(bagGeo, true) : null);
+
             if (chestDecalGeo) {
               const chestMat = new THREE.MeshToonMaterial({
                 map: createVdtLogoTexture('#a81624'),
@@ -379,7 +385,7 @@ export class MessengerSkinnedPlayer {
               });
               const cm = bindAccessory(chestDecalGeo, true, chestMat);
               cm.castShadow = false;
-              this.top1DecalMeshes.push(cm);
+              this.top1ChestDecal = cm;
             }
             if (bagDecalGeo) {
               const bagMat = new THREE.MeshToonMaterial({
@@ -395,10 +401,12 @@ export class MessengerSkinnedPlayer {
               });
               const bm = bindAccessory(bagDecalGeo, true, bagMat);
               bm.castShadow = false;
-              this.top1DecalMeshes.push(bm);
+              this.top1BagDecal = bm;
             }
           } else {
-            this.topMeshes.push(bindAccessory(geo, false));
+            const { shirtGeo, bagGeo } = splitTopAndBagGeometry(geo);
+            this.topMeshes.push(bindAccessory(shirtGeo, false));
+            this.dracoBagMeshes.push(bagGeo ? bindAccessory(bagGeo, false) : null);
           }
         }
       } catch (e) {
@@ -516,18 +524,27 @@ export class MessengerSkinnedPlayer {
       this.customCapBaseHairMesh.visible = isTrimmedBoyHair && wearingAnyHat;
     }
 
-    // 4. Tops (Áo) & Bags (Túi xách)
+    // 4. Tops (Áo) — 100% pure shirts, decoupled from Bags!
     const topIdx = ((selection.topIndex % this.topMeshes.length) + this.topMeshes.length) % this.topMeshes.length;
     this.topMeshes.forEach((m, i) => { m.visible = i === topIdx; });
-    this.top1DecalMeshes.forEach((m, i) => {
-      if (i === 0) m.visible = topIdx === 0;
-      else m.visible = topIdx === 0 && bagIdx === 0;
+    if (this.top1ChestDecal) {
+      this.top1ChestDecal.visible = topIdx === 0;
+    }
+
+    // 5. Bags (Túi xách) — 100% independent!
+    //    bagIdx 0 = top1 Red VDT Bag, 1 = None, 2..6 = extracted Draco bags from top2..top6, 7..9 = 3D backpacks!
+    const activeDracoBagSlot = bagIdx === 0 ? 0 : bagIdx >= 2 && bagIdx <= 6 ? bagIdx - 1 : -1;
+    this.dracoBagMeshes.forEach((bm, i) => {
+      if (bm) bm.visible = i === activeDracoBagSlot;
     });
+    if (this.top1BagDecal) {
+      this.top1BagDecal.visible = activeDracoBagSlot === 0;
+    }
     if (this.customBackpack) {
-      const show3DPack = bagIdx >= 2;
+      const show3DPack = bagIdx >= 7;
       this.customBackpack.group.visible = show3DPack;
       if (show3DPack) {
-        this.customBackpack.setStyle(bagIdx);
+        this.customBackpack.setStyle(bagIdx - 5); // maps 7,8,9 -> 2,3,4
       }
     }
 

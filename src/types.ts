@@ -93,6 +93,11 @@ export const HAT_CATALOG: WardrobeItemDef[] = [
 export const BAG_CATALOG: WardrobeItemDef[] = [
   { id: 'classic-vdt-bag', name: 'Túi Đeo Chéo VDT Đỏ' },
   { id: 'no-bag', name: 'Không Đeo Túi' },
+  { id: 'draco-bag-2', name: 'Túi Đeo Chéo Đen' },
+  { id: 'draco-bag-3', name: 'Balo Thể Thao Đỏ' },
+  { id: 'draco-bag-4', name: 'Túi Đeo Chéo Xám' },
+  { id: 'draco-bag-5', name: 'Balo Trắng Dây Rút' },
+  { id: 'draco-bag-6', name: 'Túi Vải Xanh Than' },
   { id: 'forest-backpack', name: 'Balo Dã Ngoại Xanh Rêu' },
   { id: 'black-gold-pack', name: 'Balo Câu Cá Đen Vàng' },
   { id: 'ocean-backpack', name: 'Balo Thám Hiểm Xanh Biển' }

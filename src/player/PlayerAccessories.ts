@@ -718,3 +718,155 @@ export function createCustomBackpackGroup(outfitGrad: THREE.DataTexture): {
 
   return { group, setStyle };
 }
+
+
+/**
+ * Splits a Draco top mesh (`top1..top9.drc`) into two clean, skinned geometries:
+ *  - `shirtGeo`: pure shirt/jacket/hoodie with ZERO bag, backpack, or shoulder strap attached
+ *  - `bagGeo`: the real sculpted Draco bag/backpack + shoulder straps (preserving exact 22-bone skinning!)
+ *
+ * Uses spatial-welded connected components (Union-Find) so UV seam splits stay welded cleanly.
+ */
+export function splitTopAndBagGeometry(geo: THREE.BufferGeometry): {
+  shirtGeo: THREE.BufferGeometry;
+  bagGeo: THREE.BufferGeometry | null;
+} {
+  const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+  const idxAttr = geo.index;
+  if (!posAttr || !idxAttr) {
+    return { shirtGeo: geo, bagGeo: null };
+  }
+
+  const vCount = posAttr.count;
+  const parent = new Int32Array(vCount);
+  for (let i = 0; i < vCount; i++) parent[i] = i;
+
+  const find = (x: number): number => {
+    let r = x;
+    while (parent[r] !== r) r = parent[r];
+    let cur = x;
+    while (cur !== r) {
+      const next = parent[cur];
+      parent[cur] = r;
+      cur = next;
+    }
+    return r;
+  };
+
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+  };
+
+  // 1. Weld coincident vertices (within ~1.4mm) so UV seam splits stay in the same island
+  const weldMap = new Map<string, number>();
+  for (let i = 0; i < vCount; i++) {
+    const key = `${Math.round(posAttr.getX(i) * 700)}_${Math.round(posAttr.getY(i) * 700)}_${Math.round(posAttr.getZ(i) * 700)}`;
+    const prev = weldMap.get(key);
+    if (prev !== undefined) {
+      union(i, prev);
+    } else {
+      weldMap.set(key, i);
+    }
+  }
+
+  // 2. Union triangle vertices
+  const idxArr = idxAttr.array;
+  for (let t = 0; t < idxArr.length; t += 3) {
+    union(idxArr[t], idxArr[t + 1]);
+    union(idxArr[t + 1], idxArr[t + 2]);
+  }
+
+  // 3. Collect connected triangle islands + bounding boxes
+  interface CompStats {
+    root: number;
+    tris: number[];
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    minZ: number;
+    maxZ: number;
+  }
+  const compMap = new Map<number, CompStats>();
+  for (let t = 0; t < idxArr.length; t += 3) {
+    const i0 = idxArr[t];
+    const i1 = idxArr[t + 1];
+    const i2 = idxArr[t + 2];
+    const r = find(i0);
+    let c = compMap.get(r);
+    if (!c) {
+      c = {
+        root: r,
+        tris: [],
+        minX: Infinity,
+        maxX: -Infinity,
+        minY: Infinity,
+        maxY: -Infinity,
+        minZ: Infinity,
+        maxZ: -Infinity
+      };
+      compMap.set(r, c);
+    }
+    c.tris.push(i0, i1, i2);
+    for (const vi of [i0, i1, i2]) {
+      const vx = posAttr.getX(vi);
+      const vy = posAttr.getY(vi);
+      const vz = posAttr.getZ(vi);
+      if (vx < c.minX) c.minX = vx;
+      if (vx > c.maxX) c.maxX = vx;
+      if (vy < c.minY) c.minY = vy;
+      if (vy > c.maxY) c.maxY = vy;
+      if (vz < c.minZ) c.minZ = vz;
+      if (vz > c.maxZ) c.maxZ = vz;
+    }
+  }
+
+  const comps = Array.from(compMap.values()).sort((a, b) => b.tris.length - a.tris.length);
+  if (comps.length <= 1) {
+    return { shirtGeo: geo, bagGeo: null };
+  }
+
+  // 4. Classify islands: comp[0] (largest torso+sleeves island) is always the shirt body.
+  //    Secondary islands protruding behind the back, wrapping front-to-back as straps,
+  //    or hanging off the hip are classified as the Bag/Backpack!
+  const shirtIndices: number[] = [];
+  const bagIndices: number[] = [];
+
+  for (let ci = 0; ci < comps.length; ci++) {
+    const c = comps[ci];
+    if (ci === 0) {
+      for (let k = 0; k < c.tris.length; k++) shirtIndices.push(c.tris[k]);
+      continue;
+    }
+
+    const triCount = c.tris.length / 3;
+    const spanY = c.maxY - c.minY;
+    const spanZ = c.maxZ - c.minZ;
+    const protrudesBack = c.minZ < -0.145;
+    const isShoulderStrap = spanZ > 0.16 && spanY > 0.18;
+    const isSideCrossbodyBag =
+      (c.maxX > 0.21 || c.minX < -0.21) && c.minY < 1.06 && spanY > 0.10 && triCount >= 16;
+
+    if (protrudesBack || isShoulderStrap || isSideCrossbodyBag) {
+      for (let k = 0; k < c.tris.length; k++) bagIndices.push(c.tris[k]);
+    } else {
+      for (let k = 0; k < c.tris.length; k++) shirtIndices.push(c.tris[k]);
+    }
+  }
+
+  if (bagIndices.length === 0) {
+    return { shirtGeo: geo, bagGeo: null };
+  }
+
+  const shirtGeo = geo.clone();
+  shirtGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(shirtIndices), 1));
+  shirtGeo.computeVertexNormals();
+
+  const bagGeo = geo.clone();
+  bagGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(bagIndices), 1));
+  bagGeo.computeVertexNormals();
+
+  return { shirtGeo, bagGeo };
+}

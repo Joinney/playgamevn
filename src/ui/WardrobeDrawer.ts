@@ -35,11 +35,16 @@ function makeItemSvg(cat: WardrobeCategory, idx: number): string {
       </svg>`;
     }
     const colors = [
-      ['#dc2626', '#991b1b', '#f8fafc'],
-      ['#94a3b8', '#64748b', '#fff'],
-      ['#3d6e4c', '#8a5a36', '#e8c266'],
-      ['#232830', '#3a414d', '#f5c542'],
-      ['#266da8', '#1b4e7a', '#f8fafc']
+      ['#dc2626', '#b8a286', '#f8fafc'], // 0: VDT Red sling
+      ['#94a3b8', '#64748b', '#fff'],    // 1: None
+      ['#1f252b', '#11161a', '#e2e8f0'], // 2: Black crossbody
+      ['#d63636', '#9e1c1c', '#f8fafc'], // 3: Red sport backpack
+      ['#78716c', '#57534e', '#e7e5e4'], // 4: Grey sling
+      ['#f1f5f9', '#cbd5e1', '#64748b'], // 5: White drawstring backpack
+      ['#4b616b', '#33464f', '#cbd5e1'], // 6: Slate hobo sling
+      ['#3d6e4c', '#8a5a36', '#e8c266'], // 7: Forest hiking pack
+      ['#232830', '#3a414d', '#f5c542'], // 8: Black-gold pack
+      ['#266da8', '#1b4e7a', '#f8fafc']  // 9: Ocean backpack
     ];
     const [body, flap, buckle] = colors[idx % colors.length];
     return `<svg viewBox="0 0 64 64" width="50" height="50">
