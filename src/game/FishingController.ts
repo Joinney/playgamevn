@@ -146,6 +146,7 @@ export class FishingController {
   private savedOutdoorPos = new THREE.Vector3(-1.4, 0.25, 0.8);
   private savedOutdoorYaw = 0;
   private savedOutdoorLocomotion: LocomotionMode = 'boating';
+  public readonly freeCamPos = new THREE.Vector3(0, 0, 0);
 
   public onCatchCallback?: (result: CatchResult) => void;
   public onStateChanged?: () => void;
@@ -367,9 +368,93 @@ export class FishingController {
 
   public onKeyDown(code: string): void {
     this.keys.add(code);
+    if (
+      this.activeMap === 'topo-town' &&
+      this.mode !== 'play' &&
+      (code === 'KeyW' ||
+        code === 'KeyA' ||
+        code === 'KeyS' ||
+        code === 'KeyD' ||
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight')
+    ) {
+      this.setMode('play');
+    }
     if (code === 'Space') {
       this.tryJump();
     }
+  }
+
+  public clearKeys(): void {
+    this.keys.clear();
+  }
+
+  public isCharacterVisible(): boolean {
+    return this.skiff.characterVisible;
+  }
+
+  public getCameraFocusWorldPos(): THREE.Vector3 {
+    if (!this.skiff.characterVisible) {
+      return this.freeCamPos;
+    }
+    return this.skiff.getActiveFocusWorldPos();
+  }
+
+  /**
+   * Toggle character visibility on/off (`KeyP` or Map Toolbar button).
+   * - Hidden: Free Map-Builder Camera (WASD / left-drag pan / scroll zoom to inspect & build the map).
+   * - Visible: Spawns the persistent character cleanly right where the camera is looking so you can walk!
+   */
+  public toggleCharacterVisibility(): string {
+    const nextVisible = !this.skiff.characterVisible;
+    if (nextVisible) {
+      if (this.mode !== 'play') {
+        this.setMode('play');
+      }
+      if (this.activeMap === 'topo-town') {
+        const resolved = this.topoTown.resolveMovement(this.freeCamPos.x, this.freeCamPos.z);
+        this.skiff.setLocomotionMode('onFoot', resolved.x, 0.09, resolved.z, this.skiff.playerYaw);
+        this.skiff.waterDepth = 0;
+        this.charVelX = 0;
+        this.charVelZ = 0;
+      }
+      this.skiff.setCharacterVisible(true);
+      this.onStateChanged?.();
+      return 'Đã hiện nhân vật · WASD đi bộ · Shift chạy nhanh · Bấm P để ẩn';
+    } else {
+      const focus = this.skiff.getActiveFocusWorldPos();
+      this.freeCamPos.set(focus.x, 0, focus.z);
+      this.charVelX = 0;
+      this.charVelZ = 0;
+      this.skiff.setCharacterVisible(false);
+      this.onStateChanged?.();
+      return 'Đã ẩn nhân vật · Chế độ Xây Map (WASD / kéo chuột trái lướt map · Bấm P để hiện nhân vật)';
+    }
+  }
+
+  /**
+   * Google-Maps-style left-drag panning while character is hidden (Free Map Camera mode).
+   */
+  public panFreeMapCamera(dxPx: number, dyPx: number): void {
+    if (this.skiff.characterVisible) return;
+    const camFwd = new THREE.Vector3();
+    this.camera.getWorldDirection(camFwd);
+    camFwd.y = 0;
+    if (camFwd.lengthSq() < 1e-4) {
+      camFwd.set(0, 0, -1);
+    } else {
+      camFwd.normalize();
+    }
+    const camRight = new THREE.Vector3(-camFwd.z, 0, camFwd.x);
+    const scale = Math.max(0.06, this.camera.position.y * 0.0018);
+
+    this.freeCamPos.x += (-camRight.x * dxPx + camFwd.x * dyPx) * scale;
+    this.freeCamPos.z += (-camRight.z * dxPx + camFwd.z * dyPx) * scale;
+    const bound = this.activeMap === 'topo-town' ? 1380 : 65;
+    this.freeCamPos.x = THREE.MathUtils.clamp(this.freeCamPos.x, -bound, bound);
+    this.freeCamPos.z = THREE.MathUtils.clamp(this.freeCamPos.z, -bound, bound);
   }
 
   /**
@@ -535,17 +620,21 @@ export class FishingController {
     const spawn = this.topoTown.getSpawnPoint();
     this.skiff.setLocomotionMode('onFoot', spawn.x, 0.09, spawn.z, spawn.yaw);
     this.skiff.waterDepth = 0;
+    this.freeCamPos.set(spawn.x, 0, spawn.z);
+    // Start in Map-Builder Free Camera mode by default; press P anytime to spawn/hide character!
+    this.skiff.setCharacterVisible(false);
     this.env.setReticle(0, 0, false);
     this.sound.playFootstep('sand', false);
     this.onMapTransition?.(
       'topo-town',
-      'Thị trấn Liên Sơn · Hồ Lắk, Đắk Lắk (WASD đi bộ · Shift chạy nhanh · Bấm G để về hồ câu)'
+      'Thị trấn Liên Sơn · Hồ Lắk (Chế độ Xây Map: WASD / kéo chuột trái lướt map · Bấm P để hiện nhân vật · G về hồ)'
     );
     this.onStateChanged?.();
   }
 
   private exitTopoTown(): string {
     this.activeMap = 'outdoor-cove';
+    this.skiff.setCharacterVisible(true);
     this.doorCooldown = 1.2;
     this.isSitting = false;
     this.skiff.sitBlend = 0;
@@ -782,6 +871,13 @@ export class FishingController {
       return;
     }
 
+    if (!this.skiff.characterVisible) {
+      if (!modalOpen) {
+        this.updateFreeMapCamera(dt);
+      }
+      return;
+    }
+
     if (this.mode === 'showcase') {
       this.updateShowcaseAI(dt);
     } else if (!modalOpen) {
@@ -797,6 +893,42 @@ export class FishingController {
     if (this.mode === 'play') {
       this.recordFrame(dt);
     }
+  }
+
+  private updateFreeMapCamera(dt: number): void {
+    let inFwd = 0;
+    let inRight = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) inFwd += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) inFwd -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) inRight += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) inRight -= 1;
+    if (Math.abs(inFwd) < 0.01 && Math.abs(inRight) < 0.01) return;
+
+    const camFwd = new THREE.Vector3();
+    this.camera.getWorldDirection(camFwd);
+    camFwd.y = 0;
+    if (camFwd.lengthSq() < 1e-4) {
+      camFwd.set(0, 0, -1);
+    } else {
+      camFwd.normalize();
+    }
+    const camRight = new THREE.Vector3(-camFwd.z, 0, camFwd.x);
+
+    const isBoost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const altitudeFactor = THREE.MathUtils.clamp(this.camera.position.y * 0.55, 18, 360);
+    const speed = altitudeFactor * (isBoost ? 2.4 : 1.0);
+
+    let dx = camFwd.x * inFwd + camRight.x * inRight;
+    let dz = camFwd.z * inFwd + camRight.z * inRight;
+    const len = Math.hypot(dx, dz);
+    if (len > 1e-4) {
+      dx /= len;
+      dz /= len;
+    }
+
+    const bound = this.activeMap === 'topo-town' ? 1380 : 65;
+    this.freeCamPos.x = THREE.MathUtils.clamp(this.freeCamPos.x + dx * speed * dt, -bound, bound);
+    this.freeCamPos.z = THREE.MathUtils.clamp(this.freeCamPos.z + dz * speed * dt, -bound, bound);
   }
 
   private updatePlayerControls(dt: number): void {
@@ -907,7 +1039,7 @@ export class FishingController {
       const depthDrag = 1.0 - THREE.MathUtils.clamp(this.skiff.waterDepth / 0.95, 0, 0.35);
       maxSpeed = (isSprint ? 3.35 : 2.25) * depthDrag;
     } else {
-      maxSpeed = this.activeMap === 'topo-town' ? (isSprint ? 8.2 : 3.85) : isSprint ? 4.65 : 3.05;
+      maxSpeed = this.activeMap === 'topo-town' ? (isSprint ? 11.5 : 4.8) : isSprint ? 4.65 : 3.05;
     }
 
     const accel = curMode === 'swimming' ? 6.8 : 13.5;
