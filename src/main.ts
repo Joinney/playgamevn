@@ -8,6 +8,7 @@ import { MultiplayerClient } from './net/MultiplayerClient';
 import { MultiplayerHUD } from './net/MultiplayerHUD';
 import { RemotePlayerManager } from './net/RemotePlayerManager';
 import { SupabaseService } from './net/SupabaseService';
+import { PlayerProfileHUD } from './ui/PlayerProfileHUD';
 import { UIManager } from './ui/UIManager';
 import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
@@ -74,14 +75,27 @@ const accountModal = new AccountModal(
   supabase,
   mpClient,
   () => controller.saveState,
-  () => mpHud.syncStatus()
+  () => {
+    mpHud.syncStatus();
+    profileHud.sync();
+  }
+);
+const profileHud = new PlayerProfileHUD(
+  mpClient,
+  supabase,
+  () => controller.saveState,
+  () => accountModal.toggle(),
+  () => ui.toggleWardrobe()
 );
 
 mpHud.onOpenAccount = () => accountModal.toggle();
 mpHud.getAvatarUrl = () => supabase.getAvatarUrl();
 mpHud.isSignedIn = () => Boolean(supabase.user);
 
-mpClient.onStatusChanged = () => mpHud.syncStatus();
+mpClient.onStatusChanged = () => {
+  mpHud.syncStatus();
+  profileHud.sync();
+};
 mpClient.onPlayerLeave = (id) => remotePlayers.removePlayer(id);
 mpClient.onChatMessage = (msg) => {
   mpHud.pushChatMessage(msg);
@@ -90,13 +104,17 @@ mpClient.onChatMessage = (msg) => {
   }
 };
 
-supabase.onAuthOrProfileChanged = () => mpHud.syncStatus();
+supabase.onAuthOrProfileChanged = () => {
+  mpHud.syncStatus();
+  profileHud.sync();
+};
 supabase.onCloudProfileLoaded = (profile) => {
   if (profile.display_name) {
     mpClient.setPlayerName(profile.display_name);
   }
   controller.applyCloudProfile(profile);
   mpHud.syncStatus();
+  profileHud.sync();
   ui.showEnvironmentToast(`☁️ Đã đồng bộ hồ sơ ${profile.display_name} từ Supabase!`);
 };
 void supabase.init(mpClient.playerName, controller.saveState);
@@ -104,6 +122,7 @@ void supabase.init(mpClient.playerName, controller.saveState);
 const origOnStateChanged = controller.onStateChanged;
 controller.onStateChanged = () => {
   origOnStateChanged?.();
+  profileHud.sync();
   supabase.scheduleSaveGameState(mpClient.playerName, controller.saveState);
 };
 
@@ -334,6 +353,7 @@ window.addEventListener('pointerdown', (e) => {
       target !== canvas &&
       (target.closest('#ui-root button, .journal-book, .replay-banner') ||
         mpHud.root.contains(target) ||
+        profileHud.root.contains(target) ||
         accountModal.overlay.contains(target))
   );
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;

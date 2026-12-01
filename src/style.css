@@ -918,3 +918,222 @@ body,
   color: #64748b;
   font-weight: 600;
 }
+
+
+/* ============================================================================
+ * Modern Glassmorphic Player Profile Card, Quick Wardrobe & Ping/Settings HUD
+ * ============================================================================ */
+.player-hud-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.player-profile-card {
+  position: fixed;
+  top: 18px;
+  left: 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 18px 9px 10px;
+  min-width: 242px;
+  border-radius: 22px;
+  background: rgba(24, 38, 46, 0.42);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(255, 255, 255, 0.48);
+  box-shadow: 0 10px 26px rgba(10, 20, 26, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.14s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+.player-profile-card:hover {
+  background: rgba(28, 44, 54, 0.56);
+  border-color: rgba(255, 255, 255, 0.72);
+  transform: translateY(-1px);
+}
+
+.player-profile-card:active {
+  transform: scale(0.98);
+}
+
+.player-profile-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.78);
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #5d8fa3;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.player-profile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.player-profile-name {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player-profile-level {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e6f4f1;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.player-exp-track {
+  position: relative;
+  height: 11px;
+  width: 100%;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(15, 23, 30, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+}
+
+.player-exp-fill {
+  height: 100%;
+  width: 45%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e 0%, #84cc16 65%, #facc15 100%);
+  box-shadow: 0 0 8px rgba(132, 204, 22, 0.55);
+  transition: width 0.35s ease;
+}
+
+.player-exp-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
+.wardrobe-quick-btn {
+  position: fixed;
+  top: 156px;
+  left: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.14s ease;
+}
+
+.wardrobe-quick-btn:hover {
+  transform: translateY(-2px);
+}
+
+.wardrobe-quick-btn:active {
+  transform: scale(0.95);
+}
+
+.wardrobe-quick-tile {
+  width: 86px;
+  height: 86px;
+  border-radius: 22px;
+  background: rgba(24, 38, 46, 0.38);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(255, 255, 255, 0.54);
+  box-shadow: 0 10px 24px rgba(10, 20, 26, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.wardrobe-quick-inner {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.wardrobe-quick-caption {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.right-status-row {
+  position: fixed;
+  top: 74px;
+  right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.ping-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(18, 28, 36, 0.36);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.settings-gear-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(255, 255, 255, 0.56);
+  box-shadow: 0 8px 20px rgba(10, 20, 26, 0.25);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.settings-gear-btn:hover {
+  background: rgba(255, 255, 255, 0.34);
+  transform: rotate(28deg);
+}
+
+.settings-gear-btn:active {
+  transform: scale(0.94);
+}
