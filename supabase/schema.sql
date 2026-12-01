@@ -17,6 +17,11 @@ create table if not exists public.player_profiles (
 
 alter table public.player_profiles enable row level security;
 
+-- Table-level grants required for Supabase anon/authenticated roles (RLS still enforces ownership!)
+grant usage on schema public to anon, authenticated;
+grant select on table public.player_profiles to anon;
+grant select, insert, update on table public.player_profiles to authenticated;
+
 -- Public read so leaderboard & other players can view display names, avatars & catch counts
 drop policy if exists "Public profiles are viewable by everyone" on public.player_profiles;
 create policy "Public profiles are viewable by everyone"
