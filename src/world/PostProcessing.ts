@@ -83,9 +83,9 @@ export class CovePostProcessor {
     const renderPass = new RenderPass(scene, camera);
     this.composer.addPass(renderPass);
 
-    // Quarter/third-res bloom: 9x faster GPU fill-rate with identical soft glow!
+    // Quarter-res bloom: 16x faster GPU fill-rate with identical silky soft glow!
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(2, Math.floor(width / 3)), Math.max(2, Math.floor(height / 3))),
+      new THREE.Vector2(Math.max(2, Math.floor(width / 4)), Math.max(2, Math.floor(height / 4))),
       0.22,
       0.5,
       0.86
@@ -104,8 +104,8 @@ export class CovePostProcessor {
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(width, height);
     this.bloomPass.resolution.set(
-      Math.max(2, Math.floor(width / 3)),
-      Math.max(2, Math.floor(height / 3))
+      Math.max(2, Math.floor(width / 4)),
+      Math.max(2, Math.floor(height / 4))
     );
     (this.lensPass.uniforms.uResolution.value as THREE.Vector2).set(
       Math.max(2, Math.floor(width * dpr)),

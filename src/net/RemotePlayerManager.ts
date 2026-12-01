@@ -27,6 +27,17 @@ interface RemoteAvatarEntity {
   curOarActivity: number;
   curLocoPhase: number;
   curLocoSpeed: number;
+  // Velocity dead-reckoning for silky-smooth 60FPS glide across network jitter
+  lastNetBoatX: number;
+  lastNetBoatZ: number;
+  lastNetX: number;
+  lastNetZ: number;
+  lastNetTs: number;
+  velBoatX: number;
+  velBoatZ: number;
+  velX: number;
+  velZ: number;
+  shadowEnabled: boolean;
 }
 
 function wrapAngle(a: number): number {
@@ -195,7 +206,17 @@ export class RemotePlayerManager {
       curOarPhase: state.oarPhase,
       curOarActivity: state.oarActivity,
       curLocoPhase: state.locoPhase,
-      curLocoSpeed: state.locoSpeed
+      curLocoSpeed: state.locoSpeed,
+      lastNetBoatX: state.boatX,
+      lastNetBoatZ: state.boatZ,
+      lastNetX: state.x,
+      lastNetZ: state.z,
+      lastNetTs: state.updatedAt,
+      velBoatX: 0,
+      velBoatZ: 0,
+      velX: 0,
+      velZ: 0,
+      shadowEnabled: true
     };
 
     this.entities.set(state.id, ent);
@@ -210,7 +231,8 @@ export class RemotePlayerManager {
     dt: number,
     elapsed: number,
     localMapId: GameMapId,
-    remoteStates: Map<string, RemotePlayerState>
+    remoteStates: Map<string, RemotePlayerState>,
+    localFocusPos?: THREE.Vector3
   ): void {
     const now = performance.now();
 
@@ -220,7 +242,10 @@ export class RemotePlayerManager {
       }
     }
 
-    const lerpRate = Math.min(1, dt * 12.0);
+    // Frame-rate-independent exponential smoothing (butter-smooth at 60Hz / 120Hz / 144Hz!)
+    const posLerp = 1 - Math.exp(-15.0 * dt);
+    const rotLerp = 1 - Math.exp(-13.5 * dt);
+    const nowMs = Date.now();
 
     for (const state of remoteStates.values()) {
       const ent = this.getOrCreateEntity(state);
@@ -229,6 +254,31 @@ export class RemotePlayerManager {
       const sameMap = state.mapId === localMapId;
       ent.root.visible = sameMap;
       if (!sameMap) continue;
+
+      // Update smoothed velocity estimate whenever a fresh network packet arrives
+      if (state.updatedAt > ent.lastNetTs) {
+        const netDt = THREE.MathUtils.clamp((state.updatedAt - ent.lastNetTs) / 1000, 0.03, 0.4);
+        const rawBoatVx = THREE.MathUtils.clamp((state.boatX - ent.lastNetBoatX) / netDt, -9, 9);
+        const rawBoatVz = THREE.MathUtils.clamp((state.boatZ - ent.lastNetBoatZ) / netDt, -9, 9);
+        const rawVx = THREE.MathUtils.clamp((state.x - ent.lastNetX) / netDt, -8, 8);
+        const rawVz = THREE.MathUtils.clamp((state.z - ent.lastNetZ) / netDt, -8, 8);
+        ent.velBoatX = ent.velBoatX * 0.4 + rawBoatVx * 0.6;
+        ent.velBoatZ = ent.velBoatZ * 0.4 + rawBoatVz * 0.6;
+        ent.velX = ent.velX * 0.4 + rawVx * 0.6;
+        ent.velZ = ent.velZ * 0.4 + rawVz * 0.6;
+        ent.lastNetBoatX = state.boatX;
+        ent.lastNetBoatZ = state.boatZ;
+        ent.lastNetX = state.x;
+        ent.lastNetZ = state.z;
+        ent.lastNetTs = state.updatedAt;
+      }
+
+      // Gentle dead-reckoning lead (max 110ms) bridges gaps between 20Hz packets seamlessly
+      const leadSec = THREE.MathUtils.clamp((nowMs - ent.lastNetTs) / 1000, 0, 0.11);
+      const targetBoatX = state.boatX + ent.velBoatX * leadSec;
+      const targetBoatZ = state.boatZ + ent.velBoatZ * leadSec;
+      const targetX = state.x + ent.velX * leadSec;
+      const targetZ = state.z + ent.velZ * leadSec;
 
       if (ent.lastName !== state.name) {
         const { texture, aspect } = makeTextPillTexture(
@@ -255,20 +305,35 @@ export class RemotePlayerManager {
         ent.lastWardrobeKey = wKey;
       }
 
-      // Smoothly interpolate boat, character & animation phases at 60 FPS
-      ent.curBoatX += (state.boatX - ent.curBoatX) * lerpRate;
-      ent.curBoatZ += (state.boatZ - ent.curBoatZ) * lerpRate;
-      ent.curBoatYaw += wrapAngle(state.boatYaw - ent.curBoatYaw) * lerpRate;
+      // Exponentially smooth boat, character & animation phases at full frame rate
+      ent.curBoatX += (targetBoatX - ent.curBoatX) * posLerp;
+      ent.curBoatZ += (targetBoatZ - ent.curBoatZ) * posLerp;
+      ent.curBoatYaw += wrapAngle(state.boatYaw - ent.curBoatYaw) * rotLerp;
 
-      ent.curX += (state.x - ent.curX) * lerpRate;
-      ent.curY += (state.y - ent.curY) * lerpRate;
-      ent.curZ += (state.z - ent.curZ) * lerpRate;
-      ent.curYaw += wrapAngle(state.yaw - ent.curYaw) * lerpRate;
+      ent.curX += (targetX - ent.curX) * posLerp;
+      ent.curY += (state.y - ent.curY) * posLerp;
+      ent.curZ += (targetZ - ent.curZ) * posLerp;
+      ent.curYaw += wrapAngle(state.yaw - ent.curYaw) * rotLerp;
 
-      ent.curOarPhase += (state.oarPhase - ent.curOarPhase) * lerpRate;
-      ent.curOarActivity += (state.oarActivity - ent.curOarActivity) * lerpRate;
-      ent.curLocoPhase += (state.locoPhase - ent.curLocoPhase) * lerpRate;
-      ent.curLocoSpeed += (state.locoSpeed - ent.curLocoSpeed) * lerpRate;
+      ent.curOarPhase += (state.oarPhase - ent.curOarPhase) * posLerp;
+      ent.curOarActivity += (state.oarActivity - ent.curOarActivity) * posLerp;
+      ent.curLocoPhase += (state.locoPhase - ent.curLocoPhase) * posLerp;
+      ent.curLocoSpeed += (state.locoSpeed - ent.curLocoSpeed) * posLerp;
+
+      // Distance-based shadow culling: full crisp shadows nearby, skip shadow pass for far players (> 28m)
+      if (localFocusPos) {
+        const rx = state.locomotionMode === 'boating' ? ent.curBoatX : ent.curX;
+        const rz = state.locomotionMode === 'boating' ? ent.curBoatZ : ent.curZ;
+        const wantShadow = Math.hypot(rx - localFocusPos.x, rz - localFocusPos.z) < 28;
+        if (wantShadow !== ent.shadowEnabled) {
+          ent.shadowEnabled = wantShadow;
+          ent.skiff.worldGroup.traverse((o) => {
+            if ((o as THREE.Mesh).isMesh) {
+              (o as THREE.Mesh).castShadow = wantShadow;
+            }
+          });
+        }
+      }
 
       const sk = ent.skiff;
       sk.boatGroup.visible = localMapId === 'outdoor-cove';

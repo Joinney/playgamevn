@@ -11,6 +11,128 @@ import {
 
 export { CustomDracoClient, createSkinAnimation };
 
+interface SharedAvatarPalettes {
+  atlasTex: THREE.Texture;
+  skinAtlasTex: THREE.Texture;
+  outfitGrad: THREE.DataTexture;
+  skinGrad: THREE.DataTexture;
+}
+
+let sharedPalettePromise: Promise<SharedAvatarPalettes> | null = null;
+
+function getSharedAvatarPalettes(): Promise<SharedAvatarPalettes> {
+  if (sharedPalettePromise) return sharedPalettePromise;
+  sharedPalettePromise = (async () => {
+    const texLoader = new THREE.TextureLoader();
+    const rawAtlas = await texLoader.loadAsync('/assets/avatar/atlas.png');
+    let atlasTex: THREE.Texture = rawAtlas;
+    let skinAtlasTex: THREE.Texture = rawAtlas;
+    try {
+      const img = rawAtlas.image as HTMLImageElement;
+      if (img && img.width > 0 && img.height > 0) {
+        const cOutfit = document.createElement('canvas');
+        cOutfit.width = img.width;
+        cOutfit.height = img.height;
+        const ctxO = cOutfit.getContext('2d');
+        if (ctxO) {
+          ctxO.drawImage(img, 0, 0);
+          const imgData = ctxO.getImageData(0, 0, cOutfit.width, cOutfit.height);
+          const d = imgData.data;
+          const satBoost = 1.42;
+          const gamma = 1.16;
+          for (let i = 0; i < d.length; i += 4) {
+            let r = Math.pow(d[i] / 255, gamma);
+            let g = Math.pow(d[i + 1] / 255, gamma);
+            let b = Math.pow(d[i + 2] / 255, gamma);
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = THREE.MathUtils.clamp(lum + (r - lum) * satBoost, 0, 1);
+            g = THREE.MathUtils.clamp(lum + (g - lum) * satBoost, 0, 1);
+            b = THREE.MathUtils.clamp(lum + (b - lum) * satBoost, 0, 1);
+            d[i] = Math.round(r * 255);
+            d[i + 1] = Math.round(g * 255);
+            d[i + 2] = Math.round(b * 255);
+          }
+          ctxO.putImageData(imgData, 0, 0);
+          atlasTex = new THREE.CanvasTexture(cOutfit);
+        }
+
+        const cSkin = document.createElement('canvas');
+        cSkin.width = img.width;
+        cSkin.height = img.height;
+        const ctxS = cSkin.getContext('2d');
+        if (ctxS) {
+          ctxS.drawImage(img, 0, 0);
+          const imgData = ctxS.getImageData(0, 0, cSkin.width, cSkin.height);
+          const d = imgData.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const r = d[i] / 255;
+            const g = d[i + 1] / 255;
+            const b = d[i + 2] / 255;
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const maxC = Math.max(r, g, b);
+            const minC = Math.min(r, g, b);
+            const chroma = maxC - minC;
+
+            if (lum < 0.22) {
+              d[i] = 36;
+              d[i + 1] = 22;
+              d[i + 2] = 18;
+            } else if (lum > 0.88 && chroma < 0.10) {
+              d[i] = 252;
+              d[i + 1] = 250;
+              d[i + 2] = 248;
+            } else if (g > r * 1.04 || b > r * 1.05) {
+              d[i] = 44;
+              d[i + 1] = 26;
+              d[i + 2] = 18;
+            } else {
+              const baseLum = THREE.MathUtils.clamp(lum, 0.58, 0.96);
+              const sr = THREE.MathUtils.clamp(baseLum * 1.05, 0, 1);
+              const sg = THREE.MathUtils.clamp(baseLum * 0.87, 0, 1);
+              const sb = THREE.MathUtils.clamp(baseLum * 0.70, 0, 1);
+              d[i] = Math.round(sr * 255);
+              d[i + 1] = Math.round(sg * 255);
+              d[i + 2] = Math.round(sb * 255);
+            }
+          }
+          ctxS.putImageData(imgData, 0, 0);
+          skinAtlasTex = new THREE.CanvasTexture(cSkin);
+        }
+      }
+    } catch (_) {}
+
+    [atlasTex, skinAtlasTex].forEach((t) => {
+      t.magFilter = THREE.NearestFilter;
+      t.minFilter = THREE.NearestFilter;
+      t.generateMipmaps = false;
+      t.colorSpace = THREE.SRGBColorSpace;
+    });
+
+    const makeToonGradient = (steps: number[]): THREE.DataTexture => {
+      const data = new Uint8Array(steps.length * 4);
+      steps.forEach((v, idx) => {
+        data[idx * 4 + 0] = v;
+        data[idx * 4 + 1] = v;
+        data[idx * 4 + 2] = v;
+        data[idx * 4 + 3] = 255;
+      });
+      const tex = new THREE.DataTexture(data, steps.length, 1, THREE.RGBAFormat);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.needsUpdate = true;
+      return tex;
+    };
+
+    return {
+      atlasTex,
+      skinAtlasTex,
+      outfitGrad: makeToonGradient([138, 200, 255]),
+      skinGrad: makeToonGradient([196, 228, 255])
+    };
+  })();
+  return sharedPalettePromise;
+}
+
 export class MessengerSkinnedPlayer {
   public readonly root = new THREE.Group();
   public skeleton!: THREE.Skeleton;
@@ -60,119 +182,8 @@ export class MessengerSkinnedPlayer {
   }
 
   async load(): Promise<void> {
-    const texLoader = new THREE.TextureLoader();
-
-    // 1. Palette textures from messenger.abeto.co:
-    //    - `atlasTex` (outfits, hair, shoes): boosted saturation & contrast for rich, vibrant colors
-    //    - `skinAtlasTex` (baseMesh only): warm Vietnamese golden-honey skin + natural dark brown/black eyes!
-    const rawAtlas = await texLoader.loadAsync('/assets/avatar/atlas.png');
-    let atlasTex: THREE.Texture = rawAtlas;
-    let skinAtlasTex: THREE.Texture = rawAtlas;
-    try {
-      const img = rawAtlas.image as HTMLImageElement;
-      if (img && img.width > 0 && img.height > 0) {
-        // A. Rich saturated palette for outfits, hair & shoes
-        const cOutfit = document.createElement('canvas');
-        cOutfit.width = img.width;
-        cOutfit.height = img.height;
-        const ctxO = cOutfit.getContext('2d');
-        if (ctxO) {
-          ctxO.drawImage(img, 0, 0);
-          const imgData = ctxO.getImageData(0, 0, cOutfit.width, cOutfit.height);
-          const d = imgData.data;
-          const satBoost = 1.42;
-          const gamma = 1.16;
-          for (let i = 0; i < d.length; i += 4) {
-            let r = Math.pow(d[i] / 255, gamma);
-            let g = Math.pow(d[i + 1] / 255, gamma);
-            let b = Math.pow(d[i + 2] / 255, gamma);
-            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-            r = THREE.MathUtils.clamp(lum + (r - lum) * satBoost, 0, 1);
-            g = THREE.MathUtils.clamp(lum + (g - lum) * satBoost, 0, 1);
-            b = THREE.MathUtils.clamp(lum + (b - lum) * satBoost, 0, 1);
-            d[i] = Math.round(r * 255);
-            d[i + 1] = Math.round(g * 255);
-            d[i + 2] = Math.round(b * 255);
-          }
-          ctxO.putImageData(imgData, 0, 0);
-          atlasTex = new THREE.CanvasTexture(cOutfit);
-        }
-
-        // B. Dedicated Vietnamese skin & dark-brown eye palette for baseMesh
-        const cSkin = document.createElement('canvas');
-        cSkin.width = img.width;
-        cSkin.height = img.height;
-        const ctxS = cSkin.getContext('2d');
-        if (ctxS) {
-          ctxS.drawImage(img, 0, 0);
-          const imgData = ctxS.getImageData(0, 0, cSkin.width, cSkin.height);
-          const d = imgData.data;
-          for (let i = 0; i < d.length; i += 4) {
-            const r = d[i] / 255;
-            const g = d[i + 1] / 255;
-            const b = d[i + 2] / 255;
-            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-            const maxC = Math.max(r, g, b);
-            const minC = Math.min(r, g, b);
-            const chroma = maxC - minC;
-
-            if (lum < 0.22) {
-              // Eyebrows / mouth / lashes -> rich dark espresso
-              d[i] = 36;
-              d[i + 1] = 22;
-              d[i + 2] = 18;
-            } else if (lum > 0.88 && chroma < 0.10) {
-              // Eye sclera -> crisp clean white
-              d[i] = 252;
-              d[i + 1] = 250;
-              d[i + 2] = 248;
-            } else if (g > r * 1.04 || b > r * 1.05) {
-              // Original teal/green iris pixels -> natural Vietnamese deep dark brown-black eyes!
-              d[i] = 44;
-              d[i + 1] = 26;
-              d[i + 2] = 18;
-            } else {
-              // Skin pixels -> bright, warm, natural Vietnamese golden-peach skin tone!
-              const baseLum = THREE.MathUtils.clamp(lum, 0.58, 0.96);
-              const sr = THREE.MathUtils.clamp(baseLum * 1.05, 0, 1);
-              const sg = THREE.MathUtils.clamp(baseLum * 0.87, 0, 1);
-              const sb = THREE.MathUtils.clamp(baseLum * 0.70, 0, 1);
-              d[i] = Math.round(sr * 255);
-              d[i + 1] = Math.round(sg * 255);
-              d[i + 2] = Math.round(sb * 255);
-            }
-          }
-          ctxS.putImageData(imgData, 0, 0);
-          skinAtlasTex = new THREE.CanvasTexture(cSkin);
-        }
-      }
-    } catch (_) {}
-
-    [atlasTex, skinAtlasTex].forEach((t) => {
-      t.magFilter = THREE.NearestFilter;
-      t.minFilter = THREE.NearestFilter;
-      t.generateMipmaps = false;
-      t.colorSpace = THREE.SRGBColorSpace;
-    });
-
-    // Rich 3-step anime toon gradient with bright warm shadow floor for skin (never dark olive!)
-    const makeToonGradient = (steps: number[]): THREE.DataTexture => {
-      const data = new Uint8Array(steps.length * 4);
-      steps.forEach((v, idx) => {
-        data[idx * 4 + 0] = v;
-        data[idx * 4 + 1] = v;
-        data[idx * 4 + 2] = v;
-        data[idx * 4 + 3] = 255;
-      });
-      const tex = new THREE.DataTexture(data, steps.length, 1, THREE.RGBAFormat);
-      tex.magFilter = THREE.NearestFilter;
-      tex.minFilter = THREE.NearestFilter;
-      tex.needsUpdate = true;
-      return tex;
-    };
-
-    const outfitGrad = makeToonGradient([138, 200, 255]);
-    const skinGrad = makeToonGradient([196, 228, 255]);
+    // 1. Reuse globally cached palette & toon-gradient textures (0ms join stutter for remote players!)
+    const { atlasTex, skinAtlasTex, outfitGrad, skinGrad } = await getSharedAvatarPalettes();
 
     this.material = new THREE.MeshToonMaterial({
       map: atlasTex,

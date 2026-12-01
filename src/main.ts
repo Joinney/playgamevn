@@ -461,7 +461,7 @@ function animate(): void {
   if (frameCounter % 30 === 0) {
     mpClient.pruneStalePlayers();
   }
-  remotePlayers.update(dt, elapsed, controller.activeMap, mpClient.remotePlayers);
+  remotePlayers.update(dt, elapsed, controller.activeMap, mpClient.remotePlayers, activeFocusPos);
 
   let focusX = activeFocusPos.x;
   let focusY = skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y;

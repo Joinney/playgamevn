@@ -64,13 +64,16 @@ export class MultiplayerClient {
   public playerName: string;
   public roomId = 'sanctuary-1';
   public connectionMode: ConnectionMode = 'local-tabs';
+  public pingMs: number | null = null;
   public readonly remotePlayers = new Map<string, RemotePlayerState>();
 
   private ws: WebSocket | null = null;
   private bc: BroadcastChannel | null = null;
   private reconnectTimer: number | null = null;
+  private pingTimer: number | null = null;
   private reconnectAttempt = 0;
   private lastSendMs = 0;
+  private lastSig = '';
   private wsEndpoint: string | null = null;
 
   public onStatusChanged?: () => void;
@@ -134,6 +137,7 @@ export class MultiplayerClient {
       ws.addEventListener('open', () => {
         this.reconnectAttempt = 0;
         this.connectionMode = 'cloudflare-ws';
+        this.startPingLoop();
         this.onStatusChanged?.();
       });
 
@@ -160,6 +164,8 @@ export class MultiplayerClient {
   }
 
   private scheduleReconnect(): void {
+    this.stopPingLoop();
+    this.pingMs = null;
     this.connectionMode = 'connecting';
     this.onStatusChanged?.();
     if (this.reconnectTimer !== null) return;
@@ -169,6 +175,24 @@ export class MultiplayerClient {
       this.reconnectTimer = null;
       this.connectWebSocket();
     }, delay);
+  }
+
+  private startPingLoop(): void {
+    this.stopPingLoop();
+    const sendPing = () => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+      }
+    };
+    sendPing();
+    this.pingTimer = window.setInterval(sendPing, 5000);
+  }
+
+  private stopPingLoop(): void {
+    if (this.pingTimer !== null) {
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
   }
 
   private connectLocalBroadcastChannel(): void {
@@ -203,9 +227,14 @@ export class MultiplayerClient {
 
   public publishLocalState(state: Omit<RemotePlayerState, 'id' | 'name' | 'updatedAt'>): void {
     const now = performance.now();
-    // 15 Hz sync (~66ms) keeps bandwidth tiny while interpolation renders at 60 FPS!
-    if (now - this.lastSendMs < 66) return;
+    // Adaptive sync rate: 20Hz (50ms) when moving/acting for ultra-smooth realtime motion,
+    // dropping to 2Hz (500ms) heartbeat when idle to save bandwidth & CPU!
+    const sig = `${state.mapId}_${state.locomotionMode}_${Math.round(state.boatX * 25)}_${Math.round(state.boatZ * 25)}_${Math.round(state.boatYaw * 25)}_${Math.round(state.x * 25)}_${Math.round(state.y * 25)}_${Math.round(state.z * 25)}_${Math.round(state.yaw * 25)}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${this.playerName}`;
+    const changed = sig !== this.lastSig;
+    const minInterval = changed ? 50 : 500;
+    if (now - this.lastSendMs < minInterval) return;
     this.lastSendMs = now;
+    this.lastSig = sig;
 
     const fullState: RemotePlayerState = {
       ...state,
@@ -311,6 +340,12 @@ export class MultiplayerClient {
         text: data.text,
         ts: Number(data.ts) || Date.now()
       });
+    } else if (type === 'pong' && typeof data.ts === 'number') {
+      const rtt = Math.max(1, Math.round(performance.now() - data.ts));
+      if (rtt < 5000) {
+        this.pingMs = this.pingMs === null ? rtt : Math.round(this.pingMs * 0.65 + rtt * 0.35);
+        this.onStatusChanged?.();
+      }
     } else if (type === 'catch' && typeof data.fishName === 'string') {
       const lengthCm = Math.round(Number(data.lengthCm) || 20);
       this.onChatMessage?.({

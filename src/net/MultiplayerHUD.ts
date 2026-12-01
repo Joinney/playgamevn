@@ -142,7 +142,9 @@ export class MultiplayerHUD {
           : '🔵';
     const modeLabel =
       this.client.connectionMode === 'cloudflare-ws'
-        ? 'Live'
+        ? this.client.pingMs !== null
+          ? `${this.client.pingMs}ms`
+          : 'Live'
         : this.client.connectionMode === 'connecting'
           ? 'Đang kết nối...'
           : 'Local';
