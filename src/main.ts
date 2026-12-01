@@ -3,9 +3,11 @@ import './style.css';
 import { Soundscape } from './audio/Soundscape';
 import { MapSceneManager, GameMapId } from './core/MapSceneManager';
 import { FishingController } from './game/FishingController';
+import { AccountModal } from './net/AccountModal';
 import { MultiplayerClient } from './net/MultiplayerClient';
 import { MultiplayerHUD } from './net/MultiplayerHUD';
 import { RemotePlayerManager } from './net/RemotePlayerManager';
+import { SupabaseService } from './net/SupabaseService';
 import { UIManager } from './ui/UIManager';
 import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
@@ -63,10 +65,21 @@ const controller = new FishingController(
 );
 const ui = new UIManager(uiRoot, controller);
 
-// Realtime Multiplayer (Cloudflare Worker Durable Object WS + instant 2-tab local fallback)
+// Realtime Multiplayer (Cloudflare Worker Durable Object WS) + Supabase Cloud Accounts
 const mpClient = new MultiplayerClient();
 const remotePlayers = new RemotePlayerManager(scene);
 const mpHud = new MultiplayerHUD(mpClient);
+const supabase = new SupabaseService();
+const accountModal = new AccountModal(
+  supabase,
+  mpClient,
+  () => controller.saveState,
+  () => mpHud.syncStatus()
+);
+
+mpHud.onOpenAccount = () => accountModal.toggle();
+mpHud.getAvatarUrl = () => supabase.getAvatarUrl();
+mpHud.isSignedIn = () => Boolean(supabase.user);
 
 mpClient.onStatusChanged = () => mpHud.syncStatus();
 mpClient.onPlayerLeave = (id) => remotePlayers.removePlayer(id);
@@ -77,10 +90,28 @@ mpClient.onChatMessage = (msg) => {
   }
 };
 
+supabase.onAuthOrProfileChanged = () => mpHud.syncStatus();
+supabase.onCloudProfileLoaded = (profile) => {
+  if (profile.display_name) {
+    mpClient.setPlayerName(profile.display_name);
+  }
+  controller.applyCloudProfile(profile);
+  mpHud.syncStatus();
+  ui.showEnvironmentToast(`☁️ Đã đồng bộ hồ sơ ${profile.display_name} từ Supabase!`);
+};
+void supabase.init(mpClient.playerName, controller.saveState);
+
+const origOnStateChanged = controller.onStateChanged;
+controller.onStateChanged = () => {
+  origOnStateChanged?.();
+  supabase.scheduleSaveGameState(mpClient.playerName, controller.saveState);
+};
+
 const origOnCatch = controller.onCatchCallback;
 controller.onCatchCallback = (result) => {
   origOnCatch?.(result);
   mpClient.publishCatch(result.species.name, result.lengthCm);
+  supabase.scheduleSaveGameState(mpClient.playerName, controller.saveState);
 };
 
 const indoorBgColor = new THREE.Color(0x252830);
@@ -159,6 +190,12 @@ controller.onMapTransition = (mapId: GameMapId, message: string) => {
 };
 
 window.addEventListener('keydown', (e) => {
+  if (accountModal.isOpen()) {
+    if (e.code === 'Escape') {
+      accountModal.close();
+    }
+    return;
+  }
   if (mpHud.isTyping()) {
     if (e.code === 'Escape') {
       mpHud.toggleChat(false);
@@ -296,11 +333,12 @@ window.addEventListener('pointerdown', (e) => {
     target &&
       target !== canvas &&
       (target.closest('#ui-root button, .journal-book, .replay-banner') ||
-        mpHud.root.contains(target))
+        mpHud.root.contains(target) ||
+        accountModal.overlay.contains(target))
   );
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
-  controller.onPointerDown(ndcX, ndcY, isUIClick || ui.isJournalOpen());
+  controller.onPointerDown(ndcX, ndcY, isUIClick || ui.isJournalOpen() || accountModal.isOpen());
 });
 
 window.addEventListener('pointermove', (e) => {

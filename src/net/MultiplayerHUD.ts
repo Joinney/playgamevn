@@ -10,11 +10,17 @@ export class MultiplayerHUD {
   public readonly root: HTMLDivElement;
   private statusEl: HTMLSpanElement;
   private nameBtn: HTMLButtonElement;
+  private avatarThumb: HTMLSpanElement;
+  private nameText: HTMLSpanElement;
   private chatBox: HTMLDivElement;
   private chatFeed: HTMLDivElement;
   private chatInput: HTMLInputElement;
   private chatOpen = false;
   private messages: MultiplayerChatMessage[] = [];
+
+  public onOpenAccount?: () => void;
+  public getAvatarUrl?: () => string | null;
+  public isSignedIn?: () => boolean;
 
   constructor(private client: MultiplayerClient) {
     this.root = document.createElement('div');
@@ -86,14 +92,26 @@ export class MultiplayerHUD {
 
     this.nameBtn = document.createElement('button');
     this.nameBtn.type = 'button';
-    this.nameBtn.title = 'Bấm để đổi tên hiển thị';
+    this.nameBtn.title = 'Mở Hồ Sơ, Ảnh Đại Diện & Tài Khoản Supabase';
     this.nameBtn.style.cssText =
-      'padding:2px 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.1);color:#bae6fd;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;';
+      'display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 3px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.1);color:#bae6fd;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;';
+
+    this.avatarThumb = document.createElement('span');
+    this.avatarThumb.style.cssText =
+      'width:18px;height:18px;border-radius:999px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#1e293b;font-size:11px;flex-shrink:0;';
+
+    this.nameText = document.createElement('span');
+    this.nameBtn.append(this.avatarThumb, this.nameText);
+
     this.nameBtn.addEventListener('click', () => {
       this.nameBtn.blur();
-      const next = window.prompt('Nhập tên hiển thị của bạn (tối đa 20 ký tự):', this.client.playerName);
-      if (next && next.trim()) {
-        this.client.setPlayerName(next);
+      if (this.onOpenAccount) {
+        this.onOpenAccount();
+      } else {
+        const next = window.prompt('Nhập tên hiển thị của bạn (tối đa 20 ký tự):', this.client.playerName);
+        if (next && next.trim()) {
+          this.client.setPlayerName(next);
+        }
       }
     });
 
@@ -149,7 +167,17 @@ export class MultiplayerHUD {
           ? 'Đang kết nối...'
           : 'Local';
     this.statusEl.textContent = `${dot} ${count} online · ${modeLabel}`;
-    this.nameBtn.textContent = `✏️ ${this.client.playerName}`;
+    const av = this.getAvatarUrl?.() ?? null;
+    this.avatarThumb.innerHTML = '';
+    if (av) {
+      const img = document.createElement('img');
+      img.src = av;
+      img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+      this.avatarThumb.appendChild(img);
+    } else {
+      this.avatarThumb.textContent = this.isSignedIn?.() ? '☁️' : '👤';
+    }
+    this.nameText.textContent = this.client.playerName;
   }
 
   public pushChatMessage(msg: MultiplayerChatMessage): void {

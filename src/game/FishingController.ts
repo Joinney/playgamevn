@@ -343,6 +343,52 @@ export class FishingController {
     this.onStateChanged?.();
   }
 
+  /**
+   * Hydrates the persistent 3D character's wardrobe, boat colorway, lure & fish journal
+   * from a signed-in Supabase cloud profile without recreating the character!
+   */
+  public applyCloudProfile(profile: {
+    wardrobe?: WardrobeSelection;
+    equipped_colorway?: SkiffColorwayId;
+    equipped_lure?: LureId;
+    total_caught?: number;
+    records?: SaveState['records'];
+  }): void {
+    if (profile.wardrobe) {
+      this.saveState.wardrobe = {
+        hairIndex: Number(profile.wardrobe.hairIndex ?? 6),
+        topIndex: Number(profile.wardrobe.topIndex ?? 0),
+        bottomIndex: Number(profile.wardrobe.bottomIndex ?? 0),
+        shoesIndex: Number(profile.wardrobe.shoesIndex ?? 0)
+      };
+      this.skiff.setWardrobe(this.saveState.wardrobe);
+    }
+    if (profile.equipped_colorway) {
+      this.saveState.equippedColorway = profile.equipped_colorway;
+      this.skiff.setColorway(this.saveState.equippedColorway);
+    }
+    if (profile.equipped_lure) {
+      this.saveState.equippedLure = profile.equipped_lure;
+      this.skiff.setLure(this.saveState.equippedLure);
+    }
+    if (typeof profile.total_caught === 'number' && profile.total_caught > this.saveState.totalCaught) {
+      this.saveState.totalCaught = profile.total_caught;
+    }
+    if (profile.records && typeof profile.records === 'object') {
+      for (const [spId, rec] of Object.entries(profile.records)) {
+        const local = this.saveState.records[spId];
+        if (!local || rec.count > local.count || rec.bestCm > local.bestCm) {
+          this.saveState.records[spId] = {
+            count: Math.max(local?.count ?? 0, rec.count ?? 0),
+            bestCm: Math.max(local?.bestCm ?? 0, rec.bestCm ?? 0)
+          };
+        }
+      }
+    }
+    persistSaveState(this.saveState);
+    this.onStateChanged?.();
+  }
+
   public cycleWardrobe(category: 'hair' | 'top' | 'bottom' | 'shoes', delta: 1 | -1): void {
     const w: WardrobeSelection = { ...this.saveState.wardrobe };
     if (category === 'hair') {
