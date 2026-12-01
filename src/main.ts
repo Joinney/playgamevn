@@ -15,17 +15,17 @@ import { WildlifeAndFish } from './world/WildlifeAndFish';
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
-const MAX_DPR = 1.0;
+const MAX_DPR = 1.15;
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: true,
+  antialias: false, // Handled by HalfFloat 2x MSAA EffectComposer renderTarget!
   powerPreference: 'high-performance'
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_DPR));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.shadowMap.autoUpdate = false; // Update shadow map ONCE per frame on main pass only!
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false; // Update shadow map ONCE per frame instead of twice!
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
@@ -92,7 +92,11 @@ mapManager.registerMap({
   },
   onPreRender: (r, s, c, dt) => {
     waveSim.step(r, dt);
+    // Hide above-water boat & skinned character during underwater refraction pass to avoid rendering them twice!
+    const skiffWasVisible = skiff.worldGroup.visible;
+    skiff.worldGroup.visible = false;
     env.renderRefractionPass(r, s, c);
+    skiff.worldGroup.visible = skiffWasVisible;
   }
 });
 
@@ -274,7 +278,6 @@ window.addEventListener('pointermove', (e) => {
     lastOrbitY = e.clientY;
     targetOrbitYaw -= dx * 0.0065;
     targetOrbitPitch = THREE.MathUtils.clamp(targetOrbitPitch + dy * 0.005, 0.15, 1.48);
-    return;
   }
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -435,10 +438,10 @@ function animate(): void {
     targetActionZoom = 1.07;
   }
 
-  currentUserZoom += (targetUserZoom - currentUserZoom) * Math.min(1, dt * 11.0);
-  currentActionZoom += (targetActionZoom - currentActionZoom) * Math.min(1, dt * 4.5);
-  currentOrbitYaw += (targetOrbitYaw - currentOrbitYaw) * Math.min(1, dt * 16.0);
-  currentOrbitPitch += (targetOrbitPitch - currentOrbitPitch) * Math.min(1, dt * 16.0);
+  currentUserZoom += (targetUserZoom - currentUserZoom) * Math.min(1, dt * 8.5);
+  currentActionZoom += (targetActionZoom - currentActionZoom) * Math.min(1, dt * 3.8);
+  currentOrbitYaw += (targetOrbitYaw - currentOrbitYaw) * Math.min(1, dt * 8.0);
+  currentOrbitPitch += (targetOrbitPitch - currentOrbitPitch) * Math.min(1, dt * 8.0);
 
   const effectiveDist = BASE_CAM_DIST * currentUserZoom * currentActionZoom;
   const showcaseAzimuth =
@@ -471,15 +474,14 @@ function animate(): void {
     lookAtY + vertDist,
     lookAtZ + Math.cos(totalYaw) * horizDist
   );
-  const camPosRate = orbitDragging ? 18.0 : 8.5;
-  camera.position.lerp(desiredCamPos, Math.min(1, dt * camPosRate));
+  camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.8));
   camera.lookAt(camLookTarget.x, lookAtY, lookAtZ);
 
-  // 1. Pre-render passes (wave sim & shadow-free underwater refraction)
+  // Update Shadow Map every frame + active map pre-render passes (wave sim & refraction for outdoor map)
+  renderer.shadowMap.needsUpdate = true;
   mapManager.preRenderActive(renderer, scene, camera, dt);
 
-  // 2. Update Shadow Map ONLY for the main full-scene pass, then render directly with hardware AA!
-  renderer.shadowMap.needsUpdate = true;
+  // 3. Render Main Scene + Post-Processing (1/3-res Bloom + Fast Early-Out Diorama Lens)
   postProcessor.render();
 }
 

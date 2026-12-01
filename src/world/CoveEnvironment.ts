@@ -215,8 +215,8 @@ export class CoveEnvironment {
     this.scene.add(this.group);
     this.group.add(this.aboveWaterGroup);
 
-    const rtW = Math.max(2, Math.floor(window.innerWidth * 0.38));
-    const rtH = Math.max(2, Math.floor(window.innerHeight * 0.38));
+    const rtW = Math.max(2, Math.floor(window.innerWidth * 0.5));
+    const rtH = Math.max(2, Math.floor(window.innerHeight * 0.5));
     const depthTex = new THREE.DepthTexture(rtW, rtH);
     depthTex.type = THREE.UnsignedIntType;
     depthTex.format = THREE.DepthFormat;
@@ -253,7 +253,7 @@ export class CoveEnvironment {
     this.sunLight = new THREE.DirectionalLight(initP.sunColor.getHex(), initP.sunIntensity);
     this.sunLight.position.copy(initP.sunPos);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(1536, 1536);
     this.sunLight.shadow.camera.near = 4;
     this.sunLight.shadow.camera.far = 110;
     const d = 24;
@@ -324,6 +324,8 @@ export class CoveEnvironment {
       (ang, extraOut) => this.getShoreWorldPoint(ang, extraOut)
     );
     this.aboveWaterGroup.add(village.group);
+    // Batch ~350+ static village, villa, bench & streetlamp meshes into ~20 draw calls (preserving all PointLights!)
+    this.batchStaticMeshes(village.group);
     this.villageBoxColliders = village.boxColliders;
     this.villageCircleColliders = village.circleColliders;
     this.villageWindowMaterials = village.windowMaterials;
@@ -351,8 +353,8 @@ export class CoveEnvironment {
   }
 
   public setSize(width: number, height: number, _dpr: number): void {
-    const rtW = Math.max(2, Math.floor(width * 0.38));
-    const rtH = Math.max(2, Math.floor(height * 0.38));
+    const rtW = Math.max(2, Math.floor(width * 0.5));
+    const rtH = Math.max(2, Math.floor(height * 0.5));
     this.refractionRT.setSize(rtW, rtH);
   }
 
@@ -373,8 +375,6 @@ export class CoveEnvironment {
     this.waterUniforms.uWaveSimMap.value = this.waveSim.texture;
 
     const prevTarget = renderer.getRenderTarget();
-    const prevShadows = renderer.shadowMap.enabled;
-    renderer.shadowMap.enabled = false;
     this.waterMesh.visible = false;
     this.vfx.group.visible = false;
     this.waterfallSurfaceFXGroup.visible = false;
@@ -391,13 +391,16 @@ export class CoveEnvironment {
     this.waterfallSurfaceFXGroup.visible = true;
     this.aboveWaterGroup.visible = true;
     this.castReticle.visible = reticleWasVisible;
-    renderer.shadowMap.enabled = prevShadows;
     renderer.setRenderTarget(prevTarget);
   }
 
-  private batchStaticMeshes(container: THREE.Group): void {
+  private batchStaticMeshes(
+    container: THREE.Group,
+    exclude?: Set<THREE.Object3D>
+  ): void {
     container.updateMatrixWorld(true);
     const invRoot = container.matrixWorld.clone().invert();
+    const preserved: { obj: THREE.Object3D; relMat: THREE.Matrix4 }[] = [];
     const buckets = new Map<
       string,
       {
@@ -408,11 +411,49 @@ export class CoveEnvironment {
       }
     >();
 
+    const isExcluded = (obj: THREE.Object3D): boolean => {
+      if (!exclude) return false;
+      let cur: THREE.Object3D | null = obj;
+      while (cur && cur !== container) {
+        if (exclude.has(cur)) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
     container.traverse((obj) => {
+      if (obj === container) return;
+
+      // Preserve excluded subtrees, lights, sprites, instanced/skinned meshes, lines & points intact
+      if (exclude?.has(obj)) {
+        preserved.push({ obj, relMat: invRoot.clone().multiply(obj.matrixWorld) });
+        return;
+      }
+      if (isExcluded(obj)) return;
+
+      if (
+        (obj as THREE.Light).isLight ||
+        (obj as THREE.Sprite).isSprite ||
+        (obj as THREE.InstancedMesh).isInstancedMesh ||
+        (obj as THREE.SkinnedMesh).isSkinnedMesh ||
+        (obj as THREE.Line).isLine ||
+        (obj as THREE.Points).isPoints
+      ) {
+        preserved.push({ obj, relMat: invRoot.clone().multiply(obj.matrixWorld) });
+        return;
+      }
+
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
+        if (Array.isArray(mesh.material)) {
+          preserved.push({ obj: mesh, relMat: invRoot.clone().multiply(mesh.matrixWorld) });
+          return;
+        }
         const mat = mesh.material as THREE.Material;
-        const key = `${mat.uuid}_${mesh.castShadow ? 1 : 0}_${mesh.receiveShadow ? 1 : 0}`;
+        const stdMat = mat as THREE.MeshStandardMaterial;
+        const hasUvMap = Boolean(stdMat.map || stdMat.normalMap || stdMat.roughnessMap || stdMat.bumpMap || stdMat.alphaMap);
+        const hasVertCol = Boolean(mesh.geometry.attributes.color);
+        const key = `${mat.uuid}_${mesh.castShadow ? 1 : 0}_${mesh.receiveShadow ? 1 : 0}_${hasUvMap ? 1 : 0}_${hasVertCol ? 1 : 0}`;
         let bucket = buckets.get(key);
         if (!bucket) {
           bucket = {
@@ -429,14 +470,18 @@ export class CoveEnvironment {
         if (g.index) g = g.toNonIndexed();
         g.applyMatrix4(relMat);
 
-        const hasMap = Boolean((mat as THREE.MeshStandardMaterial).map);
         for (const attrName of Object.keys(g.attributes)) {
-          if (attrName !== 'position' && attrName !== 'normal' && !(hasMap && attrName === 'uv')) {
+          if (
+            attrName !== 'position' &&
+            attrName !== 'normal' &&
+            !(hasUvMap && attrName === 'uv') &&
+            !(hasVertCol && attrName === 'color')
+          ) {
             g.deleteAttribute(attrName);
           }
         }
         if (!g.attributes.normal) g.computeVertexNormals();
-        if (hasMap && !g.attributes.uv) {
+        if (hasUvMap && !g.attributes.uv) {
           g.setAttribute(
             'uv',
             new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)
@@ -447,13 +492,25 @@ export class CoveEnvironment {
     });
 
     container.clear();
+
+    for (const item of preserved) {
+      item.obj.position.set(0, 0, 0);
+      item.obj.rotation.set(0, 0, 0);
+      item.obj.scale.set(1, 1, 1);
+      item.obj.applyMatrix4(item.relMat);
+      container.add(item.obj);
+    }
+
     for (const bucket of buckets.values()) {
       if (bucket.geos.length === 0) continue;
       const merged = mergeGeometries(bucket.geos, false);
       bucket.geos.forEach((g) => g.dispose());
+      if (!merged) continue;
       const batchedMesh = new THREE.Mesh(merged, bucket.mat);
       batchedMesh.castShadow = bucket.cast;
       batchedMesh.receiveShadow = bucket.receive;
+      batchedMesh.matrixAutoUpdate = false;
+      batchedMesh.updateMatrix();
       container.add(batchedMesh);
     }
   }
@@ -1388,6 +1445,12 @@ export class CoveEnvironment {
     bhSakura.rotation.y = -0.55;
     foliageMassRoot.add(bhSakura);
 
+    // Freeze static world matrices on foliage trees/shrubs (wind sway runs 100% on GPU vertex shaders!)
+    foliageMassRoot.updateMatrixWorld(true);
+    foliageMassRoot.traverse((o) => {
+      o.matrixAutoUpdate = false;
+    });
+
     // Companion Dwarf Sakura Bonsai perched right on the mossy Willow Island bank (`(-18.2, -9.4)`)!
     const willowIslandSakura = createFoliageMassAsset('sakura-bonsai', 1, 3.8, true);
     willowIslandSakura.position.set(-18.3, 0.28, -9.5);
@@ -1710,8 +1773,6 @@ export class CoveEnvironment {
           float alpha = smoothstep(1.0, 0.58, r) * 0.88;
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(col, alpha);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
         }
       `
     });
@@ -1839,8 +1900,6 @@ export class CoveEnvironment {
           if (veilAlpha < 0.015) discard;
           vec3 veilCol = mix(uWaterBright, uFoamColor, 0.78) * uLightScale;
           gl_FragColor = vec4(veilCol, clamp(veilAlpha, 0.0, 0.68));
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
           return;
         }
 
@@ -1854,8 +1913,6 @@ export class CoveEnvironment {
         if (alpha < 0.015) discard;
 
         gl_FragColor = vec4(finalCol, clamp(alpha, 0.0, 0.96));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
       }
     `;
 
@@ -2008,8 +2065,6 @@ export class CoveEnvironment {
           vec3 col = mix(uWaterBright, uFoamColor, clamp(impactCore * 0.85 + lacyFoam * 0.68 + 0.24, 0.0, 1.0))
             * uLightScale;
           gl_FragColor = vec4(col, alpha);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
         }
       `
     });
@@ -2381,6 +2436,9 @@ export class CoveEnvironment {
     pierCosmos.position.set(-1.65, 0.28, -0.35);
     pierGroup.add(pierCosmos);
 
+    // Batch all static wooden planks, pilings & benches on the SW pier while preserving foliage wind shaders & halo!
+    this.batchStaticMeshes(pierGroup, new Set<THREE.Object3D>([pierSakura, pierBamboo, pierCosmos]));
+
     const tipX = shoreX + Math.sin(inwardYaw) * 6.95;
     const tipZ = shoreZ + Math.cos(inwardYaw) * 6.95;
     const midX = shoreX + Math.sin(inwardYaw) * 3.8;
@@ -2400,7 +2458,7 @@ export class CoveEnvironment {
     const campGroup = new THREE.Group();
     campGroup.position.set(cx, cy, cz);
     campGroup.rotation.y = Math.atan2(-cx, -cz) + 0.25;
-    this.group.add(campGroup);
+    this.aboveWaterGroup.add(campGroup);
 
     // Canvas A-Frame Angler's Tent
     const tentMat = new THREE.MeshStandardMaterial({
@@ -2514,6 +2572,18 @@ export class CoveEnvironment {
     const campFlowers = createFoliageMassAsset('flowerbed-gold', 0, 0.55, false);
     campFlowers.position.set(2.15, -0.02, 0.75);
     campGroup.add(campFlowers);
+
+    // Batch static tent, logs & fire-ring stones while preserving animated flames, halo & foliage shaders!
+    this.batchStaticMeshes(
+      campGroup,
+      new Set<THREE.Object3D>([
+        ...this.campfireFlames,
+        campMaple,
+        campCloudOak,
+        campWildRose,
+        campFlowers
+      ])
+    );
   }
 
   /**
@@ -2566,6 +2636,7 @@ export class CoveEnvironment {
       mesh.receiveShadow = true;
       subStaticRoot.add(mesh);
     });
+    this.batchStaticMeshes(subStaticRoot);
 
     // Scenic Emergent Lake Boulders protruding naturally above the water surface with exact mesh-fitted colliders!
     buildEmergentLakeBoulders(this.group, this.underwaterUniforms, this.obstacles, this.climbableRocks);
@@ -2843,8 +2914,6 @@ export class CoveEnvironment {
 
           float edgeAlpha = smoothstep(-0.02, 0.05, vBedDepth);
           gl_FragColor = vec4(col, edgeAlpha);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
         }
       `
     });
