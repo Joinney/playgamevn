@@ -29,9 +29,19 @@ interface BuildingBox {
   maxZ: number;
 }
 
+interface RoadCorridorSeg {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  halfW: number;
+  curbHalfW: number;
+}
+
 const ORIGIN_X = 192641.5;
 const ORIGIN_Y = 1373512.4;
 const GRID_CELL_SIZE = 20;
+const ROAD_GRID_CELL = 32;
 const MAP_BOUND = 1340;
 
 const WALL_PALETTE = [
@@ -85,6 +95,7 @@ export class TopoTownMapScene {
   private portalPos = { x: 4.5, z: 0 };
 
   private buildingGrid = new Map<string, BuildingBox[]>();
+  private roadGrid = new Map<string, RoadCorridorSeg[]>();
   private allBuildings: BuildingBox[] = [];
 
   constructor(scene: THREE.Scene) {
@@ -252,8 +263,9 @@ export class TopoTownMapScene {
     }
 
     this.buildWaterways(waterways);
-    this.buildBuildings(buildings);
+    // Build & index roads FIRST so buildings & trees automatically respect road & sidewalk clearance!
     this.buildRoadsAndPickSpawn(roads);
+    this.buildBuildings(buildings);
     this.buildTrees(trees);
     if (labelData) {
       this.labels.populate(labelData.roads ?? [], labelData.pois ?? [], utmToWorldX, utmToWorldZ);
@@ -425,11 +437,33 @@ export class TopoTownMapScene {
         }
         if (pts.length < 3) continue;
 
-        const cx = sumX / pts.length;
-        const cz = sumZ / pts.length;
+        let cx = sumX / pts.length;
+        let cz = sumZ / pts.length;
         const key = `${Math.round(cx / 2.5)}_${Math.round(cz / 2.5)}`;
         if (seen.has(key)) continue;
         seen.add(key);
+
+        // Enforce strict road & sidewalk clearance:
+        // - If a stray building polygon sits right over a road centerline, skip it
+        // - If a house facade encroaches onto a widened road/sidewalk, neatly set it back along the sidewalk edge!
+        const setback = this.resolveBuildingRoadClearance(pts, cx, cz);
+        if (!setback.valid) continue;
+        if (setback.shiftX !== 0 || setback.shiftZ !== 0) {
+          minX = Infinity;
+          maxX = -Infinity;
+          minZ = Infinity;
+          maxZ = -Infinity;
+          for (const p of pts) {
+            p.x += setback.shiftX;
+            p.y += setback.shiftZ;
+            if (p.x < minX) minX = p.x;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y < minZ) minZ = p.y;
+            if (p.y > maxZ) maxZ = p.y;
+          }
+          cx += setback.shiftX;
+          cz += setback.shiftZ;
+        }
 
         // Register AABB in spatial hash grid for fast collision
         const box: BuildingBox = { minX, maxX, minZ, maxZ };
@@ -644,14 +678,14 @@ export class TopoTownMapScene {
         roadType === 'Major' || roadType === 'Primary' || roadType === 'Highway' || rawW >= 6.0;
       const isMedium = !isMajor && rawW >= 3.8;
 
-      // Wider, comfortable Vietnamese roads & alleys while preserving exact GeoJSON centerlines!
+      // Balanced wider Vietnamese roads & alleys preserving street proportions!
       const roadW = isMajor
-        ? THREE.MathUtils.clamp(rawW * 1.48, 10.6, 14.0)
+        ? THREE.MathUtils.clamp(rawW * 1.38, 9.6, 12.2)
         : isMedium
-          ? THREE.MathUtils.clamp(rawW * 1.45, 7.2, 9.0)
-          : THREE.MathUtils.clamp(rawW * 1.55, 5.2, 6.4);
+          ? THREE.MathUtils.clamp(rawW * 1.35, 6.4, 8.0)
+          : THREE.MathUtils.clamp(rawW * 1.35, 4.6, 5.6);
       const halfW = roadW * 0.5;
-      const sidewalkW = isMajor ? 2.15 : isMedium ? 1.35 : 0.85;
+      const sidewalkW = isMajor ? 1.75 : isMedium ? 1.15 : 0.72;
       const curbHalfW = halfW + sidewalkW;
 
       const lines: number[][][] =
@@ -681,6 +715,9 @@ export class TopoTownMapScene {
           // Extend slightly at segment ends to cover elbow & intersection gaps cleanly
           const ex = dirX * (halfW * 0.36);
           const ez = dirZ * (halfW * 0.36);
+
+          // Index road corridor segment for automatic building & tree road-clearance checks
+          this.insertRoadSegment({ ax, az, bx, bz, halfW, curbHalfW });
 
           this.pushRoadQuadWithUv(
             asphaltPos,
@@ -979,8 +1016,9 @@ export class TopoTownMapScene {
       if (seen.has(key)) continue;
       seen.add(key);
 
-      // Skip trees overlapping buildings or the spawn/portal area
+      // Skip trees overlapping buildings, roads, or the spawn/portal area
       if (this.isInsideAnyBuilding(wx, wz, 0.6)) continue;
+      if (this.isPointOnRoad(wx, wz, 0.8)) continue;
       if (Math.hypot(wx - this.spawnPoint.x, wz - this.spawnPoint.z) < 4.5) continue;
 
       const props = f.properties ?? {};
@@ -1062,6 +1100,138 @@ export class TopoTownMapScene {
     this.group.add(trunkMesh);
     this.group.add(crownMesh);
     this.group.add(upperCrownMesh);
+  }
+
+  private insertRoadSegment(seg: RoadCorridorSeg): void {
+    const pad = seg.curbHalfW + 4;
+    const minX = Math.min(seg.ax, seg.bx) - pad;
+    const maxX = Math.max(seg.ax, seg.bx) + pad;
+    const minZ = Math.min(seg.az, seg.bz) - pad;
+    const maxZ = Math.max(seg.az, seg.bz) + pad;
+
+    const cMinX = Math.floor(minX / ROAD_GRID_CELL);
+    const cMaxX = Math.floor(maxX / ROAD_GRID_CELL);
+    const cMinZ = Math.floor(minZ / ROAD_GRID_CELL);
+    const cMaxZ = Math.floor(maxZ / ROAD_GRID_CELL);
+
+    for (let cx = cMinX; cx <= cMaxX; cx++) {
+      for (let cz = cMinZ; cz <= cMaxZ; cz++) {
+        const key = `${cx}_${cz}`;
+        let list = this.roadGrid.get(key);
+        if (!list) {
+          list = [];
+          this.roadGrid.set(key, list);
+        }
+        list.push(seg);
+      }
+    }
+  }
+
+  private distPointToSeg(
+    px: number,
+    pz: number,
+    seg: RoadCorridorSeg
+  ): { dist: number; outX: number; outZ: number } {
+    const abx = seg.bx - seg.ax;
+    const abz = seg.bz - seg.az;
+    const abLenSq = abx * abx + abz * abz;
+    const t =
+      abLenSq > 1e-6
+        ? THREE.MathUtils.clamp(((px - seg.ax) * abx + (pz - seg.az) * abz) / abLenSq, 0, 1)
+        : 0;
+    const qx = seg.ax + abx * t;
+    const qz = seg.az + abz * t;
+    const dx = px - qx;
+    const dz = pz - qz;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 1e-4) {
+      return { dist, outX: dx / dist, outZ: dz / dist };
+    }
+    const len = Math.max(1e-4, Math.sqrt(abLenSq));
+    return { dist: 0, outX: -abz / len, outZ: abx / len };
+  }
+
+  private getNearbyRoadSegs(x: number, z: number): RoadCorridorSeg[] {
+    const cx = Math.floor(x / ROAD_GRID_CELL);
+    const cz = Math.floor(z / ROAD_GRID_CELL);
+    const result: RoadCorridorSeg[] = [];
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        const list = this.roadGrid.get(`${cx + ox}_${cz + oz}`);
+        if (list) {
+          for (let i = 0; i < list.length; i++) result.push(list[i]);
+        }
+      }
+    }
+    return result;
+  }
+
+  private isPointOnRoad(x: number, z: number, extraPad = 0): boolean {
+    const segs = this.getNearbyRoadSegs(x, z);
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      const info = this.distPointToSeg(x, z, seg);
+      if (info.dist < seg.curbHalfW + extraPad) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Ensures ZERO houses protrude into any asphalt road or sidewalk:
+   * - Skips stray polygons whose centroid sits directly on top of a road centerline.
+   * - Cleanly sets back any house whose front facade encroaches onto a widened road/sidewalk.
+   */
+  private resolveBuildingRoadClearance(
+    pts: THREE.Vector2[],
+    cx: number,
+    cz: number
+  ): { valid: boolean; shiftX: number; shiftZ: number } {
+    const segs = this.getNearbyRoadSegs(cx, cz);
+    if (segs.length === 0) return { valid: true, shiftX: 0, shiftZ: 0 };
+
+    let worstPen = 0;
+    let pushX = 0;
+    let pushZ = 0;
+
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      const cInfo = this.distPointToSeg(cx, cz, seg);
+      // Centroid sits directly inside the road asphalt -> drop stray road-blocking polygon
+      if (cInfo.dist < seg.halfW * 0.72) {
+        return { valid: false, shiftX: 0, shiftZ: 0 };
+      }
+
+      const clearance = seg.curbHalfW + 0.35;
+      for (let v = 0; v < pts.length; v++) {
+        const pInfo = this.distPointToSeg(pts[v].x, pts[v].y, seg);
+        const pen = clearance - pInfo.dist;
+        if (pen > worstPen) {
+          worstPen = pen;
+          // Push away along the centroid's side of the road so the whole house moves cleanly off the road
+          pushX = cInfo.outX;
+          pushZ = cInfo.outZ;
+        }
+      }
+    }
+
+    if (worstPen <= 0) return { valid: true, shiftX: 0, shiftZ: 0 };
+    if (worstPen > 7.5) return { valid: false, shiftX: 0, shiftZ: 0 };
+
+    const shiftX = pushX * (worstPen + 0.15);
+    const shiftZ = pushZ * (worstPen + 0.15);
+
+    // Verify shifted vertices are now completely clear of every nearby road's asphalt
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      for (let v = 0; v < pts.length; v++) {
+        const pInfo = this.distPointToSeg(pts[v].x + shiftX, pts[v].y + shiftZ, seg);
+        if (pInfo.dist < seg.halfW + 0.15) {
+          return { valid: false, shiftX: 0, shiftZ: 0 };
+        }
+      }
+    }
+
+    return { valid: true, shiftX, shiftZ };
   }
 
   private insertBuildingBox(box: BuildingBox): void {
