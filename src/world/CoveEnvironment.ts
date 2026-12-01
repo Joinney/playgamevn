@@ -1710,6 +1710,8 @@ export class CoveEnvironment {
           float alpha = smoothstep(1.0, 0.58, r) * 0.88;
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(col, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `
     });
@@ -1837,6 +1839,8 @@ export class CoveEnvironment {
           if (veilAlpha < 0.015) discard;
           vec3 veilCol = mix(uWaterBright, uFoamColor, 0.78) * uLightScale;
           gl_FragColor = vec4(veilCol, clamp(veilAlpha, 0.0, 0.68));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
           return;
         }
 
@@ -1850,6 +1854,8 @@ export class CoveEnvironment {
         if (alpha < 0.015) discard;
 
         gl_FragColor = vec4(finalCol, clamp(alpha, 0.0, 0.96));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `;
 
@@ -2002,6 +2008,8 @@ export class CoveEnvironment {
           vec3 col = mix(uWaterBright, uFoamColor, clamp(impactCore * 0.85 + lacyFoam * 0.68 + 0.24, 0.0, 1.0))
             * uLightScale;
           gl_FragColor = vec4(col, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `
     });
@@ -2835,6 +2843,8 @@ export class CoveEnvironment {
 
           float edgeAlpha = smoothstep(-0.02, 0.05, vBedDepth);
           gl_FragColor = vec4(col, edgeAlpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `
     });
