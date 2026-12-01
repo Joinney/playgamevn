@@ -45,9 +45,8 @@ const waveSim = new WaveSimulation();
 const vfx = new WaterVFX(scene);
 const env = new CoveEnvironment(scene, vfx, waveSim);
 const villaInterior = new VillaInteriorScene(scene);
+// Liên Sơn map is parked on standby (lazy-loaded only if ever opened via KeyG — 0 startup cost!)
 const topoTown = new TopoTownMapScene(scene);
-// Preload a1 + a2 GeoJSON town map silently in background so pressing G switches instantly!
-void topoTown.ensureLoaded();
 const skiff = new SkiffAndAngler(scene);
 const wildlife = new WildlifeAndFish(scene, env);
 const postProcessor = new CovePostProcessor(renderer, scene, camera);
@@ -169,6 +168,8 @@ charToggleBtn.style.cssText = btnStyle;
 
 function syncMapToolbar(): void {
   const inTown = controller.activeMap === 'topo-town';
+  // Hide the map-builder toolbar during normal Fishing Cove & Villa gameplay so the UI stays clean!
+  mapToolbar.style.display = inTown ? 'flex' : 'none';
   const charOn = controller.isCharacterVisible();
   mapSwitchBtn.textContent = inTown ? '🎣 Về Hồ Câu (G)' : '🗺️ Map Liên Sơn (G)';
   charToggleBtn.textContent = charOn ? '👁️ Ẩn Nhân Vật · Xem Map (P)' : '👤 Hiện Nhân Vật (P)';
