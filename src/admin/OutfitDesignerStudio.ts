@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import {
+  buildAiPromptForOutfit,
+  buildDetailedExportJson,
   CUSTOM_PATTERN_OPTIONS,
   CustomOutfitCategory,
   CustomOutfitPattern,
   CustomOutfitSpec,
   customOutfitRegistry,
   encodeCustomOutfitSpec,
-  parseCustomOutfitSpec
+  parseCustomOutfitSpec,
+  RICXIE_80_PRESET
 } from '../player/CustomOutfitSystem';
 import { MessengerSkinnedPlayer } from '../world/MessengerSkinnedPlayer';
 import {
@@ -155,11 +158,25 @@ export class OutfitDesignerStudio {
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-preset-ricxie">🏈 Thử mẫu RICXIE 80</button>
+            <button type="button" class="admin-btn admin-btn-primary admin-btn-sm" id="des-copy-ai-prompt">🤖 Copy Prompt + JSON cho AI</button>
+            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-paste-json">📋 Dán JSON từ AI</button>
             <label class="admin-btn admin-btn-ghost admin-btn-sm" style="cursor:pointer;">
               📂 Nhập file .JSON
               <input type="file" id="des-import-json" accept=".json,application/json" style="display:none;" />
             </label>
-            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-export-json">⬇️ Tải file .JSON</button>
+            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-export-json">⬇️ Tải file báo cáo .JSON</button>
+          </div>
+        </div>
+
+        <div id="des-paste-box" style="display:none;margin-bottom:14px;padding:12px;border-radius:12px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.4);">
+          <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;color:#7dd3fc;">
+            📋 Dán đoạn JSON do ChatGPT / Gemini tạo vào đây rồi bấm Áp dụng:
+          </div>
+          <textarea id="des-paste-textarea" class="admin-textarea" rows="5" placeholder='Dán JSON vào đây (hỗ trợ cả dấu ```json ... ```)...'></textarea>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-paste-cancel">Đóng</button>
+            <button type="button" class="admin-btn admin-btn-primary admin-btn-sm" id="des-paste-apply">✅ Áp dụng lên nhân vật 3D</button>
           </div>
         </div>
 
@@ -243,6 +260,50 @@ export class OutfitDesignerStudio {
                 <input type="color" class="admin-input" id="des-c3" value="${this.spec.accentColor}" style="height:42px;padding:4px;" />
               </div>
             </div>
+
+            ${
+              this.spec.category === 'top'
+                ? `
+            <div class="admin-field full" style="padding:12px;border-radius:12px;background:rgba(9,15,28,0.65);border:1px solid var(--border);display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <div style="grid-column:1/-1;font-size:12px;font-weight:700;color:#7dd3fc;">
+                🏈 Chi Tiết Nâng Cao Cho Áo (Cổ áo, Sọc vai, Sao tay, Chữ/Số mặt trước & mặt sau)
+              </div>
+              <div>
+                <label style="display:block;font-size:11.5px;margin-bottom:4px;">Màu cổ áo</label>
+                <input type="color" class="admin-input" id="des-collar" value="${this.spec.collarColor || this.spec.accentColor}" style="height:36px;padding:3px;" />
+              </div>
+              <div style="display:flex;flex-direction:column;justify-content:center;gap:6px;font-size:12px;">
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                  <input type="checkbox" id="des-stripes" ${this.spec.shoulderStripes ? 'checked' : ''} />
+                  <span>Kẻ sọc thể thao trên 2 vai</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                  <input type="checkbox" id="des-star" ${this.spec.sleeveStar ? 'checked' : ''} />
+                  <span>Ngôi sao trên 2 tay áo</span>
+                </label>
+              </div>
+              <div>
+                <label style="display:block;font-size:11.5px;margin-bottom:4px;">Số áo mặt trước (VD: 80)</label>
+                <input class="admin-input" id="des-front-num" value="${this.spec.front?.centerNumber || ''}" placeholder="80" />
+              </div>
+              <div>
+                <label style="display:block;font-size:11.5px;margin-bottom:4px;">Logo chữ ngực trái / Huy hiệu phải</label>
+                <div style="display:flex;gap:6px;">
+                  <input class="admin-input" id="des-front-left" value="${this.spec.front?.topLeftText || ''}" placeholder="RICXIE STUDIO" />
+                  <input class="admin-input" id="des-front-badge" value="${this.spec.front?.topRightBadge || ''}" placeholder="RX" style="width:70px;" />
+                </div>
+              </div>
+              <div>
+                <label style="display:block;font-size:11.5px;margin-bottom:4px;">Chữ lớn sau lưng (VD: RICXIE)</label>
+                <input class="admin-input" id="des-back-title" value="${this.spec.back?.title || ''}" placeholder="RICXIE" />
+              </div>
+              <div>
+                <label style="display:block;font-size:11.5px;margin-bottom:4px;">Chữ phụ sau lưng (VD: ATHLETICS)</label>
+                <input class="admin-input" id="des-back-sub" value="${this.spec.back?.subtitle || ''}" placeholder="ATHLETICS" />
+              </div>
+            </div>`
+                : ''
+            }
 
             <div class="admin-field">
               <label>Mã đồ mới (PK)</label>
@@ -498,17 +559,105 @@ export class OutfitDesignerStudio {
       this.targetRotY = Math.PI;
     });
 
-    // Export .json file
+    // Export detailed .json report file (with full AI schema guide)
     container.querySelector('#des-export-json')?.addEventListener('click', () => {
       const maDo = container.querySelector<HTMLInputElement>('#des-mado')?.value.trim() || 'custom_outfit';
-      const blob = new Blob([JSON.stringify(this.spec, null, 2)], { type: 'application/json' });
+      const ten = container.querySelector<HTMLInputElement>('#des-name')?.value.trim() || this.itemName;
+      const report = buildDetailedExportJson(this.spec, { ma_do: maDo, ten });
+      const blob = new Blob([report], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${maDo}.json`;
+      a.download = `${maDo}_report.json`;
       a.click();
       URL.revokeObjectURL(url);
     });
+
+    // Copy AI Prompt + JSON schema to clipboard
+    container.querySelector('#des-copy-ai-prompt')?.addEventListener('click', async () => {
+      const promptText = buildAiPromptForOutfit(this.spec);
+      try {
+        await navigator.clipboard.writeText(promptText);
+        this.statusMsg =
+          '✅ Đã copy Prompt + Schema JSON! Bạn chỉ cần dán vào ChatGPT/Gemini kèm ảnh mẫu áo, rồi copy JSON trả về bấm nút "📋 Dán JSON từ AI".';
+        this.statusErr = false;
+        this.mountInto(container);
+      } catch {
+        window.prompt('Copy đoạn Prompt + JSON bên dưới:', promptText);
+      }
+    });
+
+    // 1-click RICXIE 80 preset from user's jersey photo
+    container.querySelector('#des-preset-ricxie')?.addEventListener('click', () => {
+      this.spec = JSON.parse(JSON.stringify(RICXIE_80_PRESET)) as CustomOutfitSpec;
+      this.itemName = 'Áo Jersey RICXIE 80 Athletics';
+      this.itemDesc = 'Áo thể thao xanh navy cổ vàng, sọc vai, sao tay áo, số 80 trước ngực và RICXIE ATHLETICS sau lưng';
+      this.statusMsg = '🏈 Đã nạp mẫu áo RICXIE 80 lên nhân vật 3D! Hãy xoay mặt trước & mặt sau để xem nhé.';
+      this.statusErr = false;
+      this.mountInto(container);
+    });
+
+    // Quick Paste JSON from AI box
+    const pasteBox = container.querySelector<HTMLElement>('#des-paste-box');
+    const pasteArea = container.querySelector<HTMLTextAreaElement>('#des-paste-textarea');
+    container.querySelector('#des-paste-json')?.addEventListener('click', () => {
+      if (pasteBox) pasteBox.style.display = pasteBox.style.display === 'none' ? 'block' : 'none';
+      pasteArea?.focus();
+    });
+    container.querySelector('#des-paste-cancel')?.addEventListener('click', () => {
+      if (pasteBox) pasteBox.style.display = 'none';
+    });
+    container.querySelector('#des-paste-apply')?.addEventListener('click', () => {
+      const parsed = parseCustomOutfitSpec(pasteArea?.value || '');
+      if (!parsed) {
+        this.statusMsg = '⚠️ Đoạn JSON dán vào chưa đúng định dạng "custom-outfit-v1"!';
+        this.statusErr = true;
+        this.mountInto(container);
+        return;
+      }
+      this.spec = parsed;
+      this.statusMsg = '✅ Đã áp dụng thiết kế JSON từ AI lên nhân vật 3D!';
+      this.statusErr = false;
+      this.mountInto(container);
+    });
+
+    // Advanced Top zone inputs (collar, shoulder stripes, sleeve star, front & back lettering)
+    const syncTopDetails = () => {
+      if (this.spec.category !== 'top') return;
+      const collarInp = container.querySelector<HTMLInputElement>('#des-collar');
+      const stripesInp = container.querySelector<HTMLInputElement>('#des-stripes');
+      const starInp = container.querySelector<HTMLInputElement>('#des-star');
+      const fNum = container.querySelector<HTMLInputElement>('#des-front-num')?.value.trim() || '';
+      const fLeft = container.querySelector<HTMLInputElement>('#des-front-left')?.value.trim() || '';
+      const fBadge = container.querySelector<HTMLInputElement>('#des-front-badge')?.value.trim() || '';
+      const bTitle = container.querySelector<HTMLInputElement>('#des-back-title')?.value.trim() || '';
+      const bSub = container.querySelector<HTMLInputElement>('#des-back-sub')?.value.trim() || '';
+
+      this.spec.collarColor = collarInp?.value || this.spec.accentColor;
+      this.spec.stripeColor = this.spec.accentColor;
+      this.spec.shoulderStripes = Boolean(stripesInp?.checked);
+      this.spec.sleeveStar = Boolean(starInp?.checked);
+      this.spec.front = {
+        topLeftText: fLeft,
+        topRightBadge: fBadge,
+        centerNumber: fNum,
+        textColor: this.spec.accentColor,
+        outlineColor: this.spec.secondaryColor
+      };
+      this.spec.back = {
+        title: bTitle,
+        subtitle: bSub,
+        textColor: this.spec.accentColor,
+        outlineColor: this.spec.secondaryColor
+      };
+      this.syncLivePreview();
+    };
+    ['#des-collar', '#des-stripes', '#des-star', '#des-front-num', '#des-front-left', '#des-front-badge', '#des-back-title', '#des-back-sub'].forEach(
+      (sel) => {
+        container.querySelector(sel)?.addEventListener('input', syncTopDetails);
+        container.querySelector(sel)?.addEventListener('change', syncTopDetails);
+      }
+    );
 
     // Import .json file
     const importInp = container.querySelector<HTMLInputElement>('#des-import-json');
