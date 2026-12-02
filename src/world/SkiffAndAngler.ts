@@ -1941,7 +1941,6 @@ export class SkiffAndAngler {
           0,
           0,
           0,
-          0,
           this.sitBlend
         );
         return;
@@ -2006,7 +2005,6 @@ export class SkiffAndAngler {
           0,
           'surprised',
           false,
-          0,
           0,
           0,
           0,
@@ -2139,7 +2137,6 @@ export class SkiffAndAngler {
         0,
         fishExpr,
         false,
-        0,
         0,
         0,
         0,
