@@ -891,16 +891,15 @@ export class MessengerSkinnedPlayer {
       }
 
       // Two-Bone Analytic IK locking both palms onto oar handles / rod grips
-      // Note: In character-root local space (+Z forward, +Y up), Right Arm (bone_7) is -X and Left Arm (bone_11) is +X!
-      // Pointing elbows slightly outward (-X for Right, +X for Left), downward (-Y) & slightly back (-Z) gives a natural rowing stance!
+      // Character local space (+Z forward, +Y up): Right side is -X (bone_7), Left side is +X (bone_11)!
       this.root.updateMatrixWorld(true);
       if (rightHandTargetWorld && leftHandTargetWorld) {
         const rightPole = isFishing
-          ? new THREE.Vector3(-0.36, -0.82, -0.28)
-          : new THREE.Vector3(-0.42, -0.78, -0.42);
+          ? new THREE.Vector3(-0.36, -0.84, -0.28)
+          : new THREE.Vector3(-0.42, -0.78, -0.45);
         const leftPole = isFishing
-          ? new THREE.Vector3(0.36, -0.82, -0.28)
-          : new THREE.Vector3(0.42, -0.78, -0.42);
+          ? new THREE.Vector3(0.36, -0.84, -0.28)
+          : new THREE.Vector3(0.42, -0.78, -0.45);
 
         this.solveTwoBoneIK(this.bones[7], this.bones[8], this.bones[9], rightHandTargetWorld, rightPole);
         this.solveTwoBoneIK(this.bones[11], this.bones[12], this.bones[13], leftHandTargetWorld, leftPole);
