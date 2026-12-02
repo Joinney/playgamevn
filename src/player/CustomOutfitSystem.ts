@@ -714,9 +714,9 @@ if (gl_FrontFacing) {
     diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, rag);
   }
 
-  // 3. Twin athletic shoulder stripes along the upper shoulder slope (visible cleanly from front & side!)
-  if (uStripeCount > 0.5 && ax > 0.088 && ax < 0.225 && rp.y > 1.215) {
-    float az = abs(rp.z + 0.018);
+  // 3. Twin athletic shoulder stripes dead-center along the sleeve midline (rp.z = -0.045)
+  if (uStripeCount > 0.5 && ax > 0.088 && ax < 0.23 && rp.y > 1.215) {
+    float az = abs(rp.z + 0.045);
     float ridgeY = 1.302 - (ax - 0.088) * 0.68;
     if (az < 0.028 && rp.y > ridgeY - 0.032) {
       float sm = 0.0;
@@ -733,9 +733,9 @@ if (gl_FrontFacing) {
     }
   }
 
-  // 4. Generic sleeve graphic canvas projection (visible on outer sleeve from both front & side!)
+  // 4. Generic sleeve graphic canvas projection dead-center on outer sleeve (rp.z = -0.045, rp.y = 1.195)
   if (uHasSleeveArt > 0.5 && ax > 0.18 && ax < 0.295) {
-    vec2 suv = vec2((rp.z + 0.018 + 0.048) / 0.096, (rp.y - 1.158) / 0.096);
+    vec2 suv = vec2((rp.z + 0.045 + 0.045) / 0.090, (rp.y - 1.150) / 0.090);
     if (suv.x > 0.01 && suv.x < 0.99 && suv.y > 0.01 && suv.y < 0.99) {
       vec4 sg = texture2D(uSleeveMap, suv);
       diffuseColor.rgb = mix(diffuseColor.rgb, sg.rgb, sg.a);
