@@ -250,8 +250,8 @@ export class RemotePlayerManager {
     for (const state of remoteStates.values()) {
       const ent = this.getOrCreateEntity(state);
 
-      // Only show remote players in the same scene/map as the local player
-      const sameMap = state.mapId === localMapId;
+      // Private villa interior is instanced per-user: never show other players inside your private house!
+      const sameMap = localMapId !== 'villa-interior' && state.mapId === localMapId;
       ent.root.visible = sameMap;
       if (!sameMap) continue;
 

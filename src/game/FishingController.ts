@@ -43,7 +43,7 @@ const SHOWCASE_WAYPOINTS: [number, number][] = [
 ];
 
 export class FishingController {
-  public mode: GameMode = 'showcase';
+  public mode: GameMode = 'play';
   public tod: TimeOfDay = 'midday';
   public weather: WeatherMode = 'clear';
   public saveState: SaveState;
@@ -185,15 +185,6 @@ export class FishingController {
       }
     } else if (newMode === 'replay') {
       this.replayCursor = 0;
-      this.env.setReticle(0, 0, false);
-    } else if (newMode === 'showcase') {
-      if (this.skiff.locomotionMode !== 'boating') {
-        this.skiff.setLocomotionMode('boating');
-      }
-      this.showcasePhaseTimer = 1.2;
-      this.aiUnstuckTimer = 0;
-      this.aiStuckCheckTimer = 1.25;
-      this.aiLastProgressPos.set(this.skiff.boatGroup.position.x, this.skiff.boatGroup.position.z);
       this.env.setReticle(0, 0, false);
     }
     this.onStateChanged?.();
@@ -498,7 +489,14 @@ export class FishingController {
     return null;
   }
 
-  private enterVillaInterior(): void {
+  public enterPrivateHome(ownerName?: string): void {
+    const label = ownerName?.trim()
+      ? `🏠 Nhà riêng của ${ownerName.trim()} · Đi ra cửa hoặc bấm E để ra hồ`
+      : '🏠 Chào mừng về nhà riêng · Đi ra cửa hoặc bấm E để ra hồ';
+    this.enterVillaInterior(label);
+  }
+
+  private enterVillaInterior(customToast?: string): void {
     this.cancelActiveCast();
     this.activeMap = 'villa-interior';
     this.doorCooldown = 1.1;
@@ -524,7 +522,7 @@ export class FishingController {
     this.sound.playFootstep('wood', false);
     this.onMapTransition?.(
       'villa-interior',
-      'Chào mừng về nhà · Ottervplay Villa (Đi ra thảm cửa hoặc bấm E để ra ngoài)'
+      customToast ?? '🏠 Chào mừng về nhà riêng (Đi ra thảm cửa hoặc bấm E để ra ngoài)'
     );
     this.onStateChanged?.();
   }
@@ -761,9 +759,7 @@ export class FishingController {
       return;
     }
 
-    if (this.mode === 'showcase') {
-      this.updateShowcaseAI(dt);
-    } else if (!modalOpen) {
+    if (!modalOpen) {
       this.updatePlayerControls(dt);
     } else {
       this.env.setReticle(0, 0, false);
@@ -1861,7 +1857,7 @@ export class FishingController {
       }
 
       case 'reeling': {
-        const holdingReel = this.mode === 'showcase' ? true : this.pointerDown;
+        const holdingReel = this.pointerDown;
         const fight = this.activeFish ? this.activeFish.species.fightStrength : 1.0;
 
         this.skiff.fishSurgeIntensity *= Math.exp(-dt * 4.5);

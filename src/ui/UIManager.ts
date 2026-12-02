@@ -58,7 +58,6 @@ export class UIManager {
   private speciesPillEl!: HTMLElement;
   private btnTodEl!: HTMLButtonElement;
   private btnWeatherEl!: HTMLButtonElement;
-  private btnModeEl!: HTMLButtonElement;
   private btnEmbarkEl!: HTMLButtonElement;
   private btnReplayEl!: HTMLButtonElement;
   private btnAudioEl!: HTMLButtonElement;
@@ -139,8 +138,6 @@ export class UIManager {
         </button>
 
         <span class="dock-divider"></span>
-
-        <button class="dock-btn dock-mode-btn" id="btn-mode"></button>
 
         <button class="dock-btn dock-mode-btn" id="btn-embark" title="Xuống thuyền đi bộ / bơi hoặc Lên thuyền (Phím E)"></button>
 
@@ -247,7 +244,6 @@ export class UIManager {
     this.speciesPillEl = this.root.querySelector('#species-pill')!;
     this.btnTodEl = this.root.querySelector('#btn-tod')!;
     this.btnWeatherEl = this.root.querySelector('#btn-weather')!;
-    this.btnModeEl = this.root.querySelector('#btn-mode')!;
     this.btnEmbarkEl = this.root.querySelector('#btn-embark')!;
     this.btnReplayEl = this.root.querySelector('#btn-replay')!;
     this.btnAudioEl = this.root.querySelector('#btn-audio')!;
@@ -268,9 +264,6 @@ export class UIManager {
     this.btnWeatherEl.addEventListener('click', () => {
       const w = this.controller.toggleWeather();
       this.showEnvironmentToast(w === 'rain' ? 'Gentle Rain' : 'Clear Skies');
-    });
-    this.btnModeEl.addEventListener('click', () => {
-      this.controller.setMode(this.controller.mode === 'showcase' ? 'play' : 'showcase');
     });
     this.btnEmbarkEl.addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement)?.blur();
@@ -364,22 +357,17 @@ export class UIManager {
     this.btnWeatherEl.setAttribute('aria-pressed', String(isRain));
     this.btnWeatherEl.innerHTML = isRain ? ICONS.rain : ICONS.cloud;
 
-    if (mode === 'showcase') {
-      this.btnModeEl.setAttribute('aria-label', 'Start playing');
-      this.btnModeEl.innerHTML = `${ICONS.play}<span>Play</span>`;
-    } else {
-      this.btnModeEl.setAttribute('aria-label', 'Switch to 30 second showcase');
-      this.btnModeEl.innerHTML = `${ICONS.showcase}<span>Showcase</span>`;
-    }
-
     const locoMode = this.controller.getLocomotionMode();
+    const isIndoors = this.controller.isIndoors;
     const isOffBoat = locoMode !== 'boating';
     this.btnEmbarkEl.classList.toggle('active-gold', isOffBoat);
-    this.btnEmbarkEl.innerHTML = isOffBoat
-      ? `${ICONS.boat}<span>Lên thuyền (E)</span>`
-      : `${ICONS.walk}<span>Xuống thuyền (E)</span>`;
+    this.btnEmbarkEl.innerHTML = isIndoors
+      ? `${ICONS.walk}<span>Ra ngoài (E)</span>`
+      : isOffBoat
+        ? `${ICONS.boat}<span>Lên thuyền (E)</span>`
+        : `${ICONS.walk}<span>Xuống thuyền (E)</span>`;
 
-    const showReplay = mode !== 'showcase' && this.controller.hasReplayAvailable();
+    const showReplay = this.controller.hasReplayAvailable();
     this.btnReplayEl.style.display = showReplay ? 'inline-flex' : 'none';
     this.btnReplayEl.classList.toggle('active-gold', mode === 'replay');
 
@@ -390,8 +378,11 @@ export class UIManager {
     // Replay top banner
     this.replayBannerEl.classList.toggle('visible', mode === 'replay');
 
-    // Bottom-left control hint (updates dynamically for Boating vs Walking vs Swimming!)
-    if (locoMode === 'swimming') {
+    // Bottom-left control hint (updates dynamically for Private Home vs Boating vs Walking vs Swimming!)
+    if (isIndoors) {
+      this.hintPillEl.textContent =
+        '🏠 Nhà riêng · WASD đi bộ · F ngồi sofa · C Tủ đồ · Đi ra cửa hoặc bấm E để ra hồ câu cá';
+    } else if (locoMode === 'swimming') {
       this.hintPillEl.textContent =
         'WASD bơi · Shift bơi nhanh · Bơi vào cầu tàu / bờ để đi bộ · E lên thuyền';
     } else if (isOffBoat) {
@@ -408,7 +399,7 @@ export class UIManager {
 
     // Bottom-right catch counter pill
     const totalCaught = this.controller.saveState.totalCaught;
-    if (mode !== 'showcase' && totalCaught > 0) {
+    if (totalCaught > 0) {
       const iconsColors =
         this.controller.recentCatchColors.length > 0
           ? this.controller.recentCatchColors.slice(-3)

@@ -147,9 +147,10 @@ supabase.onCloudProfileLoaded = (profile) => {
     mpClient.setPlayerName(profile.display_name);
   }
   controller.applyCloudProfile(profile);
+  // Every signed-in user spawns inside their own private house!
+  controller.enterPrivateHome(profile.display_name || mpClient.playerName);
   mpHud.syncStatus();
   profileHud.sync();
-  ui.showEnvironmentToast(`☁️ Đã tải dữ liệu tài khoản ${profile.display_name}!`);
 };
 supabase.onSignedOut = () => {
   const guestName = `Cần Thủ #${Math.floor(100 + Math.random() * 900)}`;
@@ -222,12 +223,14 @@ mapManager.registerMap({
   id: 'villa-interior',
   onEnter: () => {
     villaInterior.setActive(true);
+    remotePlayers.group.visible = false;
     (scene.background as THREE.Color).copy(indoorBgColor);
     const fog = scene.fog as THREE.FogExp2 | null;
     if (fog) fog.density = 0;
   },
   onExit: () => {
     villaInterior.setActive(false);
+    remotePlayers.group.visible = true;
   },
   onUpdate: (dt, elapsed) => {
     villaInterior.update(elapsed);
@@ -634,9 +637,7 @@ function animate(): void {
   currentOrbitPitch += (targetOrbitPitch - currentOrbitPitch) * Math.min(1, dt * 8.0);
 
   const effectiveDist = BASE_CAM_DIST * currentUserZoom * currentActionZoom;
-  const showcaseAzimuth =
-    controller.mode === 'showcase' ? Math.sin(elapsed * 0.18) * 0.12 : 0;
-  const totalYaw = currentOrbitYaw + showcaseAzimuth;
+  const totalYaw = currentOrbitYaw;
 
   // Two-stage portrait framing:
   // - Medium close-up (`zoom < 0.72`) frames full body cleanly at ~21 deg street-level

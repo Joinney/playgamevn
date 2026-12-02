@@ -1,6 +1,6 @@
 export type TimeOfDay = 'midday' | 'golden' | 'starlight' | 'dawn';
 export type WeatherMode = 'clear' | 'rain';
-export type GameMode = 'showcase' | 'play' | 'replay';
+export type GameMode = 'play' | 'replay';
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'mythic';
 export type CoveZone =
   | 'Shallows & Reeds'
