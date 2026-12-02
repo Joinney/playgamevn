@@ -706,23 +706,24 @@ if (gl_FrontFacing) {
     diffuseColor.rgb = mix(diffuseColor.rgb, uSleeveColor, slBlend * 0.65);
   }
 
-  // 2. Optional raglan piping seam (cleanly bounded between collar and armpit)
-  if (uHasRaglan > 0.5 && ax > 0.072 && ax < 0.162 && rp.y > 1.165 && rp.y < 1.294) {
-    float raglanY = 1.305 - (ax - 0.068) * 1.18;
-    float rag = 1.0 - smoothstep(0.0032, 0.0055, abs(rp.y - raglanY));
+  // 2. Curved raglan gold piping arch from collar down to armpit (clearly visible front & back!)
+  if (uHasRaglan > 0.5 && ax > 0.066 && ax < 0.172 && abs(rp.z) > 0.012) {
+    float tRag = clamp((ax - 0.066) / 0.106, 0.0, 1.0);
+    float raglanY = 1.288 - pow(tRag, 1.28) * 0.155;
+    float rag = 1.0 - smoothstep(0.004, 0.007, abs(rp.y - raglanY));
     diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, rag);
   }
 
-  // 3. Optional shoulder stripes (stops cleanly above sleeve art at y = 1.225)
-  if (uStripeCount > 0.5 && ax > 0.092 && ax < 0.225 && rp.y > 1.225) {
-    float az = abs(rp.z + 0.066);
-    float ridgeY = 1.298 - (ax - 0.09) * 0.65;
-    if (az < 0.026 && rp.y > ridgeY - 0.030) {
+  // 3. Twin athletic shoulder stripes along the upper shoulder slope (visible cleanly from front & side!)
+  if (uStripeCount > 0.5 && ax > 0.088 && ax < 0.225 && rp.y > 1.215) {
+    float az = abs(rp.z + 0.018);
+    float ridgeY = 1.302 - (ax - 0.088) * 0.68;
+    if (az < 0.028 && rp.y > ridgeY - 0.032) {
       float sm = 0.0;
       if (uStripeCount < 1.5) {
         sm = 1.0 - smoothstep(0.006, 0.008, az);
       } else if (uStripeCount < 2.5) {
-        sm = smoothstep(0.004, 0.006, az) * (1.0 - smoothstep(0.013, 0.015, az));
+        sm = smoothstep(0.004, 0.006, az) * (1.0 - smoothstep(0.014, 0.016, az));
       } else {
         float mid = 1.0 - smoothstep(0.0035, 0.005, az);
         float side = smoothstep(0.010, 0.012, az) * (1.0 - smoothstep(0.018, 0.020, az));
@@ -732,9 +733,9 @@ if (gl_FrontFacing) {
     }
   }
 
-  // 4. Generic sleeve graphic canvas projection (raised cleanly above sleeve cuff hem!)
-  if (uHasSleeveArt > 0.5 && ax > 0.185 && ax < 0.295) {
-    vec2 suv = vec2((rp.z + 0.066 + 0.048) / 0.096, (rp.y - 1.158) / 0.096);
+  // 4. Generic sleeve graphic canvas projection (visible on outer sleeve from both front & side!)
+  if (uHasSleeveArt > 0.5 && ax > 0.18 && ax < 0.295) {
+    vec2 suv = vec2((rp.z + 0.018 + 0.048) / 0.096, (rp.y - 1.158) / 0.096);
     if (suv.x > 0.01 && suv.x < 0.99 && suv.y > 0.01 && suv.y < 0.99) {
       vec4 sg = texture2D(uSleeveMap, suv);
       diffuseColor.rgb = mix(diffuseColor.rgb, sg.rgb, sg.a);
