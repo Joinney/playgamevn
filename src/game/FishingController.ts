@@ -497,6 +497,19 @@ export class FishingController {
     this.enterVillaInterior(label);
   }
 
+  /**
+   * Ensures unauthenticated / signed-out guests start outside on the lake boat (`outdoor-cove`).
+   */
+  public spawnGuestOnWater(): void {
+    this.cancelActiveCast();
+    this.activeMap = 'outdoor-cove';
+    this.isSitting = false;
+    this.skiff.sitBlend = 0;
+    this.skiff.setLocomotionMode('boating');
+    this.onMapTransition?.('outdoor-cove', 'Đã đăng xuất · Chuyển về chế độ khách trên mặt hồ');
+    this.onStateChanged?.();
+  }
+
   private enterVillaInterior(customToast?: string): void {
     this.cancelActiveCast();
     this.activeMap = 'villa-interior';
@@ -515,10 +528,10 @@ export class FishingController {
     this.charVelX = 0;
     this.charVelZ = 0;
 
-    this.skiff.locomotionMode = 'onFoot';
+    // MUST call setLocomotionMode('onFoot', ...) so rig.root (anglerPivot/rod) & messengerPlayer.root
+    // are properly reparented from boatGroup into onFootGroup!
     this.skiff.waterDepth = 0;
-    this.skiff.playerWorldPos.set(0, 0, 2.95);
-    this.skiff.playerYaw = Math.PI; // Face inward into the cozy living room
+    this.skiff.setLocomotionMode('onFoot', 0, 0, 2.95, Math.PI);
     this.env.setReticle(0, 0, false);
     this.sound.playFootstep('wood', false);
     this.onMapTransition?.(
@@ -529,6 +542,7 @@ export class FishingController {
   }
 
   private exitVillaInterior(): string {
+    this.cancelActiveCast();
     this.activeMap = 'outdoor-cove';
     this.doorCooldown = 1.1;
     this.isSitting = false;
@@ -543,10 +557,9 @@ export class FishingController {
     this.charVelZ = 0;
 
     const exit = this.env.getVillaExitSpawn();
-    this.skiff.locomotionMode = 'onFoot';
     this.skiff.waterDepth = 0;
-    this.skiff.playerWorldPos.set(exit.x, exit.y, exit.z);
-    this.skiff.playerYaw = exit.yaw;
+    // Reparent cleanly into onFootGroup at porch spawn so shore fishing rod/line originates from the standing angler, NEVER the boat!
+    this.skiff.setLocomotionMode('onFoot', exit.x, exit.y, exit.z, exit.yaw);
     this.sound.playFootstep('wood', false);
     const msg = 'Đã ra ngoài hiên nhà';
     this.onMapTransition?.('outdoor-cove', msg);

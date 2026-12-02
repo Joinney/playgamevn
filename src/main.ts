@@ -157,9 +157,9 @@ supabase.onSignedOut = () => {
   const guestName = `Cần Thủ #${Math.floor(100 + Math.random() * 900)}`;
   mpClient.setPlayerName(guestName);
   controller.resetToGuestDefault();
+  controller.spawnGuestOnWater();
   mpHud.syncStatus();
   profileHud.sync();
-  ui.showEnvironmentToast('Đã đăng xuất · Chuyển về chế độ khách');
 };
 void supabase.init(mpClient.playerName, controller.saveState);
 // Load dynamic wardrobe categories & catalog from normalized Supabase tables
