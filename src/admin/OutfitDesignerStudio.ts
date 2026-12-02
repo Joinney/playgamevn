@@ -8,8 +8,7 @@ import {
   CustomOutfitSpec,
   customOutfitRegistry,
   encodeCustomOutfitSpec,
-  parseCustomOutfitSpec,
-  RICXIE_80_PRESET
+  parseCustomOutfitSpec
 } from '../player/CustomOutfitSystem';
 import { MessengerSkinnedPlayer } from '../world/MessengerSkinnedPlayer';
 import {
@@ -88,20 +87,26 @@ export class OutfitDesignerStudio {
   private dragging = false;
   private lastX = 0;
 
+  private editingMaDo: string | null = null;
+  private editingItemIndex: number | null = null;
+
   private spec: CustomOutfitSpec = {
     type: 'custom-outfit-v1',
     category: 'top',
-    baseIndex: 2,
+    baseIndex: 4,
     primaryColor: '#1d4ed8',
-    secondaryColor: '#38bdf8',
+    secondaryColor: '#0f172a',
     accentColor: '#facc15',
-    pattern: 'colorblock',
-    patternScale: 4
+    pattern: 'solid',
+    patternScale: 4,
+    collar: { style: 'none', color: '#facc15', thickness: 0.012 },
+    sleeves: { stripes: 0, stripeColor: '#facc15', raglanPiping: false },
+    elements: []
   };
 
-  private itemName = 'Áo Hoodie Tự Thiết Kế';
+  private itemName = 'Trang Phục Tự Thiết Kế';
   private itemPrice = 0;
-  private itemDesc = 'Thiết kế riêng từ Studio 3D (JSON)';
+  private itemDesc = 'Thiết kế tùy chỉnh theo JSON';
   private customThumbUrl = '';
   private statusMsg = '';
   private statusErr = false;
@@ -111,6 +116,36 @@ export class OutfitDesignerStudio {
     private getTableRows: (table: AdminWardrobeTable) => AdminWardrobeItemRow[],
     private onPublished: (msg: string) => Promise<void>
   ) {}
+
+  /**
+   * Loads ANY existing item from the database into the 3D Designer Studio
+   * so you can inspect, edit, or export its exact JSON!
+   */
+  public loadFromExistingItem(row: AdminWardrobeItemRow): void {
+    const parsed = parseCustomOutfitSpec(row.model_url);
+    const cat = row.ma_danh_muc === 'eye' ? 'top' : row.ma_danh_muc;
+    this.editingMaDo = row.ma_do;
+    this.editingItemIndex = row.item_index;
+    this.itemName = row.ten;
+    this.itemPrice = row.gia ?? 0;
+    this.itemDesc = row.mo_ta || '';
+    this.customThumbUrl = row.anh_url || '';
+    this.spec = parsed ?? {
+      type: 'custom-outfit-v1',
+      category: cat,
+      baseIndex: row.item_index % 6,
+      primaryColor: row.mau_chinh || '#38bdf8',
+      secondaryColor: row.mau_phu || '#1e293b',
+      accentColor: '#facc15',
+      pattern: 'solid',
+      patternScale: 4,
+      collar: { style: 'none', color: '#facc15', thickness: 0.012 },
+      sleeves: { stripes: 0, stripeColor: '#facc15', raglanPiping: false },
+      elements: []
+    };
+    this.statusMsg = `✅ Đã nạp "${row.ten}" (${row.ma_do}) vào Studio 3D để tùy chỉnh & xuất JSON.`;
+    this.statusErr = false;
+  }
 
   public dispose(): void {
     if (this.rafId !== null) {
@@ -133,6 +168,9 @@ export class OutfitDesignerStudio {
   }
 
   private computeNextCodes(): { maDo: string; itemIndex: number } {
+    if (this.editingMaDo !== null && this.editingItemIndex !== null) {
+      return { maDo: this.editingMaDo, itemIndex: this.editingItemIndex };
+    }
     const meta = this.getTargetMeta();
     const rows = this.getTableRows(meta.table);
     const nextIdx = rows.length > 0 ? Math.max(...rows.map((r) => r.item_index)) + 1 : 6;
@@ -158,14 +196,14 @@ export class OutfitDesignerStudio {
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-preset-ricxie">🏈 Thử mẫu RICXIE 80</button>
+            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-new-blank">✨ Tạo mẫu mới</button>
             <button type="button" class="admin-btn admin-btn-primary admin-btn-sm" id="des-copy-ai-prompt">🤖 Copy Prompt + JSON cho AI</button>
             <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-paste-json">📋 Dán JSON từ AI</button>
             <label class="admin-btn admin-btn-ghost admin-btn-sm" style="cursor:pointer;">
               📂 Nhập file .JSON
               <input type="file" id="des-import-json" accept=".json,application/json" style="display:none;" />
             </label>
-            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-export-json">⬇️ Tải file báo cáo .JSON</button>
+            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-export-json">⬇️ Tải file .JSON áo này</button>
           </div>
         </div>
 
@@ -573,13 +611,15 @@ export class OutfitDesignerStudio {
       URL.revokeObjectURL(url);
     });
 
-    // Copy AI Prompt + JSON schema to clipboard
+    // Copy AI Prompt + JSON schema for the CURRENT outfit to clipboard
     container.querySelector('#des-copy-ai-prompt')?.addEventListener('click', async () => {
-      const promptText = buildAiPromptForOutfit(this.spec);
+      const maDo = container.querySelector<HTMLInputElement>('#des-mado')?.value.trim() || 'AO_CUSTOM';
+      const ten = container.querySelector<HTMLInputElement>('#des-name')?.value.trim() || this.itemName;
+      const promptText = buildAiPromptForOutfit(this.spec, { ma_do: maDo, ten });
       try {
         await navigator.clipboard.writeText(promptText);
         this.statusMsg =
-          '✅ Đã copy Prompt + Schema JSON! Bạn chỉ cần dán vào ChatGPT/Gemini kèm ảnh mẫu áo, rồi copy JSON trả về bấm nút "📋 Dán JSON từ AI".';
+          '✅ Đã copy Prompt + Schema JSON tùy chỉnh! Dán vào ChatGPT/Gemini kèm ảnh bất kỳ mẫu đồ nào rồi bấm "📋 Dán JSON từ AI".';
         this.statusErr = false;
         this.mountInto(container);
       } catch {
@@ -587,12 +627,27 @@ export class OutfitDesignerStudio {
       }
     });
 
-    // 1-click RICXIE 80 preset from user's jersey photo
-    container.querySelector('#des-preset-ricxie')?.addEventListener('click', () => {
-      this.spec = JSON.parse(JSON.stringify(RICXIE_80_PRESET)) as CustomOutfitSpec;
-      this.itemName = 'Áo Jersey RICXIE 80 Athletics';
-      this.itemDesc = 'Áo thể thao xanh navy cổ vàng, sọc vai, sao tay áo, số 80 trước ngực và RICXIE ATHLETICS sau lưng';
-      this.statusMsg = '🏈 Đã nạp mẫu áo RICXIE 80 lên nhân vật 3D! Hãy xoay mặt trước & mặt sau để xem nhé.';
+    // Reset to a clean blank outfit
+    container.querySelector('#des-new-blank')?.addEventListener('click', () => {
+      this.editingMaDo = null;
+      this.editingItemIndex = null;
+      this.itemName = 'Trang Phục Tự Thiết Kế';
+      this.itemDesc = 'Thiết kế tùy chỉnh theo JSON';
+      this.customThumbUrl = '';
+      this.spec = {
+        type: 'custom-outfit-v1',
+        category: this.spec.category,
+        baseIndex: this.spec.baseIndex,
+        primaryColor: '#1d4ed8',
+        secondaryColor: '#0f172a',
+        accentColor: '#facc15',
+        pattern: 'solid',
+        patternScale: 4,
+        collar: { style: 'none', color: '#facc15', thickness: 0.012 },
+        sleeves: { stripes: 0, stripeColor: '#facc15', raglanPiping: false },
+        elements: []
+      };
+      this.statusMsg = '✨ Đã tạo bản thiết kế trống mới.';
       this.statusErr = false;
       this.mountInto(container);
     });

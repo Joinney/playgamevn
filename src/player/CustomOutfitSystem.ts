@@ -12,6 +12,41 @@ export type CustomOutfitPattern =
   | 'polka'
   | 'colorblock';
 
+export type OutfitElementSide = 'front' | 'back' | 'sleeve';
+export type OutfitElementKind = 'text' | 'star' | 'circle' | 'rect' | 'shield' | 'stripe';
+
+export interface OutfitGraphicElement {
+  side: OutfitElementSide;
+  kind: OutfitElementKind;
+  x: number; // 0..1 (0.5 = center)
+  y: number; // 0..1 (0 = top, 1 = bottom)
+  size?: number; // px in 512x512 canvas (default 48)
+  width?: number; // optional px width for rect/stripe
+  height?: number; // optional px height for rect/stripe
+  text?: string;
+  color?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  bold?: boolean;
+  italic?: boolean;
+  rotation?: number; // degrees
+  perforated?: boolean; // athletic mesh dots inside text
+}
+
+export interface OutfitCollarSpec {
+  style?: 'none' | 'crew' | 'vneck';
+  color?: string;
+  thickness?: number; // 0.008 .. 0.025
+}
+
+export interface OutfitSleevesSpec {
+  color?: string;
+  cuffColor?: string;
+  stripes?: number; // 0, 1, 2, 3
+  stripeColor?: string;
+  raglanPiping?: boolean;
+}
+
 export interface OutfitFrontDesign {
   topLeftText?: string;
   topRightBadge?: string;
@@ -38,7 +73,10 @@ export interface CustomOutfitSpec {
   pattern: CustomOutfitPattern;
   patternScale?: number;
   logoUrl?: string | null;
-  // Detailed jersey / garment zone fields (optional — 100% backward compatible!)
+  collar?: OutfitCollarSpec;
+  sleeves?: OutfitSleevesSpec;
+  elements?: OutfitGraphicElement[];
+  // Legacy optional shorthand fields (auto-supported for backward compatibility)
   collarColor?: string;
   sleeveColor?: string;
   stripeColor?: string;
@@ -50,7 +88,7 @@ export interface CustomOutfitSpec {
 
 export const CUSTOM_PATTERN_OPTIONS: { id: CustomOutfitPattern; label: string }[] = [
   { id: 'solid', label: 'Màu trơn' },
-  { id: 'mesh', label: 'Vải lưới thể thao (Jersey Mesh)' },
+  { id: 'mesh', label: 'Vải lưới thể thao (Mesh)' },
   { id: 'gradient', label: 'Chuyển sắc (Gradient)' },
   { id: 'stripes', label: 'Kẻ sọc ngang' },
   { id: 'plaid', label: 'Kẻ sọc Caro' },
@@ -59,56 +97,52 @@ export const CUSTOM_PATTERN_OPTIONS: { id: CustomOutfitPattern; label: string }[
   { id: 'colorblock', label: 'Phối mảng thể thao' }
 ];
 
-export const RICXIE_80_PRESET: CustomOutfitSpec = {
-  type: 'custom-outfit-v1',
-  category: 'top',
-  baseIndex: 4,
-  primaryColor: '#162756',
-  secondaryColor: '#0f1c42',
-  accentColor: '#e8a848',
-  pattern: 'mesh',
-  patternScale: 8,
-  collarColor: '#e8a848',
-  sleeveColor: '#13224a',
-  stripeColor: '#e8a848',
-  shoulderStripes: true,
-  sleeveStar: true,
-  front: {
-    topLeftText: 'RICXIE STUDIO',
-    topRightBadge: 'RX',
-    centerNumber: '80',
-    textColor: '#e8b45a',
-    outlineColor: '#0e1938'
-  },
-  back: {
-    title: 'RICXIE',
-    subtitle: 'ATHLETICS',
-    number: '',
-    textColor: '#e8b45a',
-    outlineColor: '#0e1938'
-  }
-};
-
 export function encodeCustomOutfitSpec(spec: CustomOutfitSpec): string {
   return `json:${JSON.stringify(spec)}`;
 }
 
-export function buildDetailedExportJson(spec: CustomOutfitSpec, meta?: { ma_do?: string; ten?: string }): string {
+/**
+ * Exports ONLY the active outfit's exact JSON spec + clean generic schema docs
+ * so any AI (ChatGPT/Gemini) can generate ANY custom garment design without being locked to a fixed shirt.
+ */
+export function buildDetailedExportJson(
+  spec: CustomOutfitSpec,
+  meta?: { ma_do?: string; ten?: string }
+): string {
   return JSON.stringify(
     {
-      _huong_dan_AI:
-        'Đây là file JSON thiết kế trang phục 3D cho game Sanctuary Cove Fishing 3D. Khi tạo mẫu mới từ ảnh, hãy giữ nguyên "type": "custom-outfit-v1" và trả về JSON hợp lệ theo đúng các trường bên dưới.',
-      _goi_y_baseIndex_top: {
-        0: 'Áo khoác dáng rộng',
-        1: 'Áo khoác cổ bẻ',
-        2: 'Áo Hoodie có mũ sau gáy',
-        3: 'Áo sơ mi dã ngoại',
-        4: 'Áo thun / Jersey thể thao',
-        5: 'Áo gió thể thao'
+      _schema_guide: {
+        mo_ta:
+          'Schema JSON chuẩn cho trang phục 3D tùy chỉnh (không cố định mẫu). Giữ nguyên "type": "custom-outfit-v1".',
+        categories: ['top', 'bottom', 'shoes', 'bag', 'hat', 'hair'],
+        baseIndex_top: {
+          0: 'Áo khoác dáng rộng',
+          1: 'Áo khoác cổ bẻ',
+          2: 'Áo Hoodie có mũ sau gáy',
+          3: 'Áo sơ mi dã ngoại',
+          4: 'Áo thun ngắn tay / Jersey',
+          5: 'Áo gió thể thao'
+        },
+        patterns: ['solid', 'mesh', 'gradient', 'stripes', 'plaid', 'camo', 'polka', 'colorblock'],
+        collar_styles: ['none', 'crew', 'vneck'],
+        element_sides: ['front', 'back', 'sleeve'],
+        element_kinds: ['text', 'star', 'circle', 'rect', 'shield', 'stripe'],
+        element_example: {
+          side: 'front',
+          kind: 'text',
+          x: 0.5,
+          y: 0.52,
+          size: 120,
+          text: '99',
+          color: '#ffffff',
+          stroke: '#000000',
+          bold: true,
+          italic: false,
+          perforated: false
+        }
       },
-      _goi_y_pattern: ['solid', 'mesh', 'gradient', 'stripes', 'plaid', 'camo', 'polka', 'colorblock'],
-      ma_do_goi_y: meta?.ma_do || 'AO_NEW',
-      ten_goi_y: meta?.ten || 'Áo Thiết Kế Mới',
+      ma_do: meta?.ma_do || 'AO_CUSTOM',
+      ten: meta?.ten || 'Trang Phục Tự Thiết Kế',
       ...spec
     },
     null,
@@ -116,19 +150,18 @@ export function buildDetailedExportJson(spec: CustomOutfitSpec, meta?: { ma_do?:
   );
 }
 
-export function buildAiPromptForOutfit(spec: CustomOutfitSpec): string {
-  return `Hãy phân tích ảnh mẫu áo/quần tôi gửi kèm và tạo cho tôi 1 đoạn JSON chuẩn theo đúng schema bên dưới để tôi nhập trực tiếp vào game 3D.
-Chỉ trả về duy nhất khối mã JSON hợp lệ (không giải thích dài dòng):
+export function buildAiPromptForOutfit(spec: CustomOutfitSpec, meta?: { ma_do?: string; ten?: string }): string {
+  return `Hãy phân tích ảnh mẫu trang phục tôi gửi kèm và thiết kế lại dưới dạng JSON theo đúng schema tùy chỉnh bên dưới để game 3D tự động nhận diện (có thể dùng bất kỳ màu sắc, pattern, cổ áo collar, tay áo sleeves và danh sách hình/chữ elements trên front/back/sleeve).
+Chỉ trả về duy nhất khối mã JSON hợp lệ:
 
 \`\`\`json
-${buildDetailedExportJson(spec)}
+${buildDetailedExportJson(spec, meta)}
 \`\`\``;
 }
 
 export function parseCustomOutfitSpec(raw: string | null | undefined): CustomOutfitSpec | null {
   if (!raw) return null;
   let s = raw.trim();
-  // Strip markdown ```json ... ``` fences if pasted directly from ChatGPT / Gemini!
   const fenceMatch = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch) {
     s = fenceMatch[1].trim();
@@ -144,7 +177,7 @@ export function parseCustomOutfitSpec(raw: string | null | undefined): CustomOut
   try {
     const parsed = JSON.parse(jsonStr) as Partial<CustomOutfitSpec>;
     if (parsed.type !== 'custom-outfit-v1' || !parsed.category) return null;
-    return {
+    const spec: CustomOutfitSpec = {
       type: 'custom-outfit-v1',
       category: parsed.category,
       baseIndex: Number(parsed.baseIndex ?? 0),
@@ -153,15 +186,20 @@ export function parseCustomOutfitSpec(raw: string | null | undefined): CustomOut
       accentColor: parsed.accentColor || '#facc15',
       pattern: parsed.pattern || 'solid',
       patternScale: Number(parsed.patternScale ?? 4),
-      logoUrl: parsed.logoUrl ?? null,
-      collarColor: parsed.collarColor,
-      sleeveColor: parsed.sleeveColor,
-      stripeColor: parsed.stripeColor,
-      shoulderStripes: Boolean(parsed.shoulderStripes),
-      sleeveStar: Boolean(parsed.sleeveStar),
-      front: parsed.front,
-      back: parsed.back
+      logoUrl: parsed.logoUrl ?? null
     };
+    if (parsed.collar) spec.collar = parsed.collar;
+    if (parsed.sleeves) spec.sleeves = parsed.sleeves;
+    if (Array.isArray(parsed.elements)) spec.elements = parsed.elements;
+    // Preserve optional legacy shorthand if present
+    if (parsed.collarColor) spec.collarColor = parsed.collarColor;
+    if (parsed.sleeveColor) spec.sleeveColor = parsed.sleeveColor;
+    if (parsed.stripeColor) spec.stripeColor = parsed.stripeColor;
+    if (parsed.shoulderStripes !== undefined) spec.shoulderStripes = Boolean(parsed.shoulderStripes);
+    if (parsed.sleeveStar !== undefined) spec.sleeveStar = Boolean(parsed.sleeveStar);
+    if (parsed.front) spec.front = parsed.front;
+    if (parsed.back) spec.back = parsed.back;
+    return spec;
   } catch {
     return null;
   }
@@ -179,80 +217,62 @@ function getToonGradient(): THREE.DataTexture {
   return tex;
 }
 
-function createFrontOverlayTexture(front?: OutfitFrontDesign): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 512, 512);
+function drawStarPolygon(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+    const px = cx + Math.cos(ang) * r;
+    const py = cy + Math.sin(ang) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
 
-  if (front) {
-    const fg = front.textColor || '#e8b45a';
-    const stroke = front.outlineColor || '#0f172a';
+function drawElementOnCanvas(ctx: CanvasRenderingContext2D, el: OutfitGraphicElement): void {
+  const cx = Math.max(0, Math.min(1, Number(el.x ?? 0.5))) * 512;
+  const cy = Math.max(0, Math.min(1, Number(el.y ?? 0.5))) * 512;
+  const size = Math.max(8, Math.min(360, Number(el.size ?? 48)));
+  const color = el.color || '#ffffff';
+  const stroke = el.stroke || '';
+  const sw = Number(el.strokeWidth ?? Math.max(2, Math.round(size * 0.08)));
 
-    // Top-left chest text (e.g. "RICXIE STUDIO")
-    if (front.topLeftText?.trim()) {
-      const words = front.topLeftText.trim().split(/\s+/);
-      ctx.fillStyle = fg;
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (el.rotation) {
+    ctx.rotate((el.rotation * Math.PI) / 180);
+  }
+
+  if (el.kind === 'text' && el.text) {
+    const style = `${el.italic ? 'italic ' : ''}${el.bold !== false ? '900 ' : '600 '}${size}px ${
+      size >= 80 ? 'Impact, "Arial Black", system-ui' : 'system-ui, sans-serif'
+    }`;
+    ctx.font = style;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    if (stroke) {
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3;
-      ctx.textAlign = 'center';
-      ctx.font = '800 18px system-ui, sans-serif';
-      const l1 = words[0] || '';
-      const l2 = words.slice(1).join(' ');
-      ctx.strokeText(l1, 168, 162);
-      ctx.fillText(l1, 168, 162);
-      if (l2) {
-        ctx.font = '700 15px system-ui, sans-serif';
-        ctx.strokeText(l2, 168, 182);
-        ctx.fillText(l2, 168, 182);
-      }
+      ctx.lineWidth = sw;
+      ctx.strokeText(el.text, 0, 0);
     }
+    ctx.fillStyle = color;
+    ctx.fillText(el.text, 0, 0);
 
-    // Top-right crest/badge (e.g. "RX")
-    if (front.topRightBadge?.trim()) {
+    if (el.perforated) {
       ctx.save();
-      ctx.translate(344, 168);
-      ctx.fillStyle = stroke;
-      ctx.strokeStyle = fg;
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(-20, -19);
-      ctx.lineTo(20, -19);
-      ctx.lineTo(20, 3);
-      ctx.quadraticCurveTo(20, 20, 0, 27);
-      ctx.quadraticCurveTo(-20, 20, -20, 3);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = fg;
-      ctx.font = '900 17px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(front.topRightBadge.trim().slice(0, 4), 0, 2);
-      ctx.restore();
-    }
-
-    // Sharp athletic jersey number in center chest (e.g. "80")
-    if (front.centerNumber?.trim()) {
-      const num = front.centerNumber.trim().slice(0, 4);
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = '900 158px Impact, "Arial Black", system-ui, sans-serif';
-      ctx.lineJoin = 'miter';
-      ctx.lineWidth = 10;
-      ctx.strokeStyle = stroke;
-      ctx.strokeText(num, 256, 282);
-      ctx.fillStyle = fg;
-      ctx.fillText(num, 256, 282);
-
-      // Perforated athletic mesh dots inside the gold digits
       ctx.globalCompositeOperation = 'source-atop';
-      ctx.fillStyle = 'rgba(14, 25, 56, 0.42)';
-      for (let py = 195; py < 370; py += 9) {
-        for (let px = 125; px < 388; px += 9) {
+      ctx.fillStyle = 'rgba(10, 18, 40, 0.38)';
+      const half = size * 1.4;
+      for (let py = -half; py <= half; py += 9) {
+        for (let px = -half; px <= half; px += 9) {
           ctx.beginPath();
           ctx.arc(px, py, 1.8, 0, Math.PI * 2);
           ctx.fill();
@@ -260,55 +280,186 @@ function createFrontOverlayTexture(front?: OutfitFrontDesign): THREE.CanvasTextu
       }
       ctx.restore();
     }
+  } else if (el.kind === 'star') {
+    drawStarPolygon(ctx, 0, 0, size * 0.5, size * 0.2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = sw;
+      ctx.stroke();
+    }
+  } else if (el.kind === 'circle') {
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.5, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = sw;
+      ctx.stroke();
+    }
+  } else if (el.kind === 'rect' || el.kind === 'stripe') {
+    const w = Number(el.width ?? (el.kind === 'stripe' ? 512 : size));
+    const h = Number(el.height ?? (el.kind === 'stripe' ? size * 0.3 : size));
+    ctx.fillStyle = color;
+    ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = sw;
+      ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
+    }
+  } else if (el.kind === 'shield') {
+    const r = size * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(-r, -r * 0.9);
+    ctx.lineTo(r, -r * 0.9);
+    ctx.lineTo(r, r * 0.15);
+    ctx.quadraticCurveTo(r, r * 0.9, 0, r * 1.25);
+    ctx.quadraticCurveTo(-r, r * 0.9, -r, r * 0.15);
+    ctx.closePath();
+    ctx.fillStyle = stroke || '#0f172a';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(3, r * 0.22);
+    ctx.stroke();
+    if (el.text) {
+      ctx.fillStyle = color;
+      ctx.font = `900 ${Math.round(r * 0.85)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(el.text.slice(0, 4), 0, r * 0.08);
+    }
   }
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  ctx.restore();
 }
 
-function createBackOverlayTexture(back?: OutfitBackDesign): THREE.CanvasTexture {
+/**
+ * Converts legacy shorthand fields (`front`, `back`, `sleeveStar`) into standard `elements`
+ * so both old and new JSON formats render through one unified pipeline.
+ */
+function collectElementsForSide(spec: CustomOutfitSpec, side: OutfitElementSide): OutfitGraphicElement[] {
+  const list: OutfitGraphicElement[] = (spec.elements ?? []).filter((e) => e.side === side);
+
+  if (side === 'front' && spec.front) {
+    const fg = spec.front.textColor || spec.accentColor || '#ffffff';
+    const st = spec.front.outlineColor || spec.secondaryColor || '#0f172a';
+    if (spec.front.topLeftText?.trim()) {
+      list.push({
+        side: 'front',
+        kind: 'text',
+        x: 0.33,
+        y: 0.33,
+        size: 18,
+        text: spec.front.topLeftText.trim(),
+        color: fg,
+        stroke: st,
+        strokeWidth: 3,
+        bold: true
+      });
+    }
+    if (spec.front.topRightBadge?.trim()) {
+      list.push({
+        side: 'front',
+        kind: 'shield',
+        x: 0.67,
+        y: 0.33,
+        size: 40,
+        text: spec.front.topRightBadge.trim(),
+        color: fg,
+        stroke: st
+      });
+    }
+    if (spec.front.centerNumber?.trim()) {
+      list.push({
+        side: 'front',
+        kind: 'text',
+        x: 0.5,
+        y: 0.55,
+        size: 152,
+        text: spec.front.centerNumber.trim(),
+        color: fg,
+        stroke: st,
+        strokeWidth: 10,
+        bold: true,
+        perforated: true
+      });
+    }
+  }
+
+  if (side === 'back' && spec.back) {
+    const fg = spec.back.textColor || spec.accentColor || '#ffffff';
+    const st = spec.back.outlineColor || spec.secondaryColor || '#0f172a';
+    if (spec.back.title?.trim()) {
+      list.push({
+        side: 'back',
+        kind: 'text',
+        x: 0.5,
+        y: 0.30,
+        size: 50,
+        text: spec.back.title.trim(),
+        color: fg,
+        stroke: st,
+        strokeWidth: 7,
+        bold: true,
+        italic: true
+      });
+    }
+    if (spec.back.subtitle?.trim()) {
+      list.push({
+        side: 'back',
+        kind: 'text',
+        x: 0.5,
+        y: 0.39,
+        size: 30,
+        text: spec.back.subtitle.trim(),
+        color: fg,
+        stroke: st,
+        strokeWidth: 5,
+        bold: true,
+        italic: true
+      });
+    }
+    if (spec.back.number?.trim()) {
+      list.push({
+        side: 'back',
+        kind: 'text',
+        x: 0.5,
+        y: 0.62,
+        size: 120,
+        text: spec.back.number.trim(),
+        color: fg,
+        stroke: st,
+        strokeWidth: 10,
+        bold: true
+      });
+    }
+  }
+
+  if (side === 'sleeve' && spec.sleeveStar) {
+    list.push({
+      side: 'sleeve',
+      kind: 'star',
+      x: 0.5,
+      y: 0.5,
+      size: 240,
+      color: spec.sleeves?.stripeColor || spec.stripeColor || spec.accentColor || '#e8a848'
+    });
+  }
+
+  return list;
+}
+
+function createSideOverlayTexture(elements: OutfitGraphicElement[]): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, 512, 512);
-
-  if (back) {
-    const fg = back.textColor || '#e8b45a';
-    const stroke = back.outlineColor || '#0f172a';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    if (back.title?.trim()) {
-      ctx.font = 'italic 900 50px Georgia, serif';
-      ctx.lineWidth = 7;
-      ctx.strokeStyle = stroke;
-      ctx.strokeText(back.title.trim().slice(0, 14), 256, 152);
-      ctx.fillStyle = fg;
-      ctx.fillText(back.title.trim().slice(0, 14), 256, 152);
-    }
-
-    if (back.subtitle?.trim()) {
-      ctx.font = 'italic 800 30px Georgia, serif';
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = stroke;
-      ctx.strokeText(back.subtitle.trim().slice(0, 18), 256, 198);
-      ctx.fillStyle = fg;
-      ctx.fillText(back.subtitle.trim().slice(0, 18), 256, 198);
-    }
-
-    if (back.number?.trim()) {
-      ctx.font = '900 120px Impact, "Arial Black", system-ui, sans-serif';
-      ctx.lineWidth = 10;
-      ctx.strokeStyle = stroke;
-      ctx.strokeText(back.number.trim().slice(0, 4), 256, 315);
-      ctx.fillStyle = fg;
-      ctx.fillText(back.number.trim().slice(0, 4), 256, 315);
-    }
+  for (const el of elements) {
+    drawElementOnCanvas(ctx, el);
   }
-
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
@@ -318,9 +469,7 @@ function createBackOverlayTexture(back?: OutfitBackDesign): THREE.CanvasTexture 
 const materialCache = new Map<string, THREE.MeshToonMaterial>();
 
 /**
- * Generates and caches a crisp 512x512 cel-shaded MeshToonMaterial from a CustomOutfitSpec JSON,
- * with 3D rest-pose zone projection for jersey collars, shoulder stripes, sleeve stars,
- * front chest numbers/badges, and back lettering!
+ * Generates and caches a cel-shaded MeshToonMaterial purely from a generic CustomOutfitSpec JSON.
  */
 export function getCustomOutfitMaterial(spec: CustomOutfitSpec): THREE.MeshToonMaterial {
   const key = JSON.stringify(spec);
@@ -430,44 +579,52 @@ export function getCustomOutfitMaterial(spec: CustomOutfitSpec): THREE.MeshToonM
     side: THREE.DoubleSide
   });
 
-  // Enable 3D rest-pose zone & graphic projection for Tops (collar, shoulder stripes, sleeve star, front & back prints!)
-  const hasTopZones =
+  const frontEls = collectElementsForSide(spec, 'front');
+  const backEls = collectElementsForSide(spec, 'back');
+  const sleeveEls = collectElementsForSide(spec, 'sleeve');
+
+  const collarStyle = spec.collar?.style ?? (spec.collarColor ? 'vneck' : 'none');
+  const collarColorHex = spec.collar?.color || spec.collarColor || spec.accentColor;
+  const collarThick = Number(spec.collar?.thickness ?? 0.012);
+
+  const sleeveColorHex = spec.sleeves?.color || spec.sleeveColor;
+  const stripeCount = spec.sleeves?.stripes ?? (spec.shoulderStripes ? 2 : 0);
+  const stripeColorHex = spec.sleeves?.stripeColor || spec.stripeColor || spec.accentColor || '#ffffff';
+  const hasRaglan = Boolean(spec.sleeves?.raglanPiping ?? spec.shoulderStripes);
+
+  const needsTopZones =
     spec.category === 'top' &&
-    Boolean(
-      spec.collarColor ||
-        spec.sleeveColor ||
-        spec.shoulderStripes ||
-        spec.sleeveStar ||
-        spec.front?.centerNumber ||
-        spec.front?.topLeftText ||
-        spec.front?.topRightBadge ||
-        spec.back?.title ||
-        spec.back?.subtitle ||
-        spec.back?.number
-    );
+    (collarStyle !== 'none' ||
+      Boolean(sleeveColorHex) ||
+      stripeCount > 0 ||
+      hasRaglan ||
+      frontEls.length > 0 ||
+      backEls.length > 0 ||
+      sleeveEls.length > 0);
 
-  if (hasTopZones) {
-    const frontTex = createFrontOverlayTexture(spec.front);
-    const backTex = createBackOverlayTexture(spec.back);
-    const collarCol = new THREE.Color(spec.collarColor || spec.primaryColor);
-    const sleeveCol = new THREE.Color(spec.sleeveColor || spec.primaryColor);
-    const stripeCol = new THREE.Color(spec.stripeColor || spec.accentColor || '#e8a848');
-    const useCollar = spec.collarColor ? 1.0 : 0.0;
-    const useSleeve = spec.sleeveColor ? 1.0 : 0.0;
-    const useStripes = spec.shoulderStripes ? 1.0 : 0.0;
-    const useStar = spec.sleeveStar ? 1.0 : 0.0;
+  if (needsTopZones) {
+    const frontTex = createSideOverlayTexture(frontEls);
+    const backTex = createSideOverlayTexture(backEls);
+    const sleeveTex = createSideOverlayTexture(sleeveEls);
 
-    mat.customProgramCacheKey = () => 'custom-outfit-top-zones-v1';
+    const collarCol = new THREE.Color(collarColorHex || p);
+    const sleeveCol = new THREE.Color(sleeveColorHex || p);
+    const stripeCol = new THREE.Color(stripeColorHex);
+
+    mat.customProgramCacheKey = () => 'custom-outfit-generic-zones-v2';
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uFrontMap = { value: frontTex };
       shader.uniforms.uBackMap = { value: backTex };
+      shader.uniforms.uSleeveMap = { value: sleeveTex };
       shader.uniforms.uCollarColor = { value: collarCol };
       shader.uniforms.uSleeveColor = { value: sleeveCol };
       shader.uniforms.uStripeColor = { value: stripeCol };
-      shader.uniforms.uUseCollar = { value: useCollar };
-      shader.uniforms.uUseSleeve = { value: useSleeve };
-      shader.uniforms.uUseStripes = { value: useStripes };
-      shader.uniforms.uUseStar = { value: useStar };
+      shader.uniforms.uCollarMode = { value: collarStyle === 'vneck' ? 2.0 : collarStyle === 'crew' ? 1.0 : 0.0 };
+      shader.uniforms.uCollarThick = { value: collarThick };
+      shader.uniforms.uUseSleeve = { value: sleeveColorHex ? 1.0 : 0.0 };
+      shader.uniforms.uStripeCount = { value: Number(stripeCount) };
+      shader.uniforms.uHasRaglan = { value: hasRaglan ? 1.0 : 0.0 };
+      shader.uniforms.uHasSleeveArt = { value: sleeveEls.length > 0 ? 1.0 : 0.0 };
 
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vOutfitRestPos;`)
@@ -480,13 +637,16 @@ export function getCustomOutfitMaterial(spec: CustomOutfitSpec): THREE.MeshToonM
 varying vec3 vOutfitRestPos;
 uniform sampler2D uFrontMap;
 uniform sampler2D uBackMap;
+uniform sampler2D uSleeveMap;
 uniform vec3 uCollarColor;
 uniform vec3 uSleeveColor;
 uniform vec3 uStripeColor;
-uniform float uUseCollar;
+uniform float uCollarMode;
+uniform float uCollarThick;
 uniform float uUseSleeve;
-uniform float uUseStripes;
-uniform float uUseStar;`
+uniform float uStripeCount;
+uniform float uHasRaglan;
+uniform float uHasSleeveArt;`
         )
         .replace(
           '#include <map_fragment>',
@@ -495,49 +655,56 @@ uniform float uUseStar;`
   vec3 rp = vOutfitRestPos;
   float ax = abs(rp.x);
 
-  // 1. Sleeves subtle tint
+  // 1. Custom sleeve color
   if (uUseSleeve > 0.5 && ax > 0.16) {
     float slBlend = smoothstep(0.16, 0.19, ax);
-    diffuseColor.rgb = mix(diffuseColor.rgb, uSleeveColor, slBlend * 0.55);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uSleeveColor, slBlend * 0.65);
   }
 
-  // 2. Thin diagonal raglan gold piping from neck to armpit
-  if (uUseStripes > 0.5 && ax > 0.068 && ax < 0.165) {
+  // 2. Optional raglan piping seam
+  if (uHasRaglan > 0.5 && ax > 0.068 && ax < 0.165) {
     float raglanY = 1.305 - (ax - 0.068) * 1.18;
     float rag = 1.0 - smoothstep(0.0035, 0.006, abs(rp.y - raglanY));
     diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, rag);
   }
 
-  // 3. Two crisp athletic stripes dead-center along the true shoulder/sleeve centerline (rp.z ≈ -0.066)
-  if (uUseStripes > 0.5 && ax > 0.09 && ax < 0.23) {
-    float dz = rp.z + 0.066;
-    float az = abs(dz);
+  // 3. Optional shoulder stripes (1, 2, or 3 stripes along sleeve centerline z = -0.066)
+  if (uStripeCount > 0.5 && ax > 0.09 && ax < 0.23) {
+    float az = abs(rp.z + 0.066);
     float ridgeY = 1.298 - (ax - 0.09) * 0.65;
-    if (az < 0.024 && rp.y > ridgeY - 0.032) {
-      float twoStripes = smoothstep(0.004, 0.006, az) * (1.0 - smoothstep(0.014, 0.016, az));
-      diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, twoStripes);
+    if (az < 0.028 && rp.y > ridgeY - 0.032) {
+      float sm = 0.0;
+      if (uStripeCount < 1.5) {
+        sm = 1.0 - smoothstep(0.006, 0.008, az);
+      } else if (uStripeCount < 2.5) {
+        sm = smoothstep(0.004, 0.006, az) * (1.0 - smoothstep(0.014, 0.016, az));
+      } else {
+        float mid = 1.0 - smoothstep(0.0035, 0.005, az);
+        float side = smoothstep(0.010, 0.012, az) * (1.0 - smoothstep(0.018, 0.020, az));
+        sm = max(mid, side);
+      }
+      diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, sm);
     }
   }
 
-  // 4. Crisp 5-point geometric star dead-center on the outer middle of the sleeve (rp.z ≈ -0.066, rp.y ≈ 1.192)
-  if (uUseStar > 0.5 && ax > 0.185 && ax < 0.295 && rp.y > 1.145 && rp.y < 1.245 && abs(rp.z + 0.066) < 0.055) {
-    vec2 sp = vec2((rp.z + 0.066) / 0.032, (rp.y - 1.192) / 0.032);
-    float a5 = mod(atan(sp.x, sp.y) + 3.14159265, 1.25663706) - 0.62831853;
-    vec2 q = length(sp) * vec2(abs(sin(a5)), cos(a5));
-    float edge = dot(q - vec2(0.0, 1.0), normalize(vec2(0.67, 0.24)));
-    float starMask = 1.0 - smoothstep(-0.04, 0.04, edge);
-    diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, starMask);
+  // 4. Generic sleeve graphic canvas projection (any element with side = "sleeve")
+  if (uHasSleeveArt > 0.5 && ax > 0.185 && ax < 0.295) {
+    vec2 suv = vec2((rp.z + 0.066 + 0.05) / 0.10, (rp.y - 1.142) / 0.10);
+    if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0) {
+      vec4 sg = texture2D(uSleeveMap, suv);
+      diffuseColor.rgb = mix(diffuseColor.rgb, sg.rgb, sg.a);
+    }
   }
 
-  // 5. Crisp hollow V-Neck collar ribbon (thin band following the V, NOT a solid triangle!)
-  if (uUseCollar > 0.5 && ax < 0.095) {
-    float vDip = step(0.01, rp.z) * 0.046 * (1.0 - clamp(ax / 0.072, 0.0, 1.0));
+  // 5. Collar band (crew or hollow V-neck)
+  if (uCollarMode > 0.5 && ax < 0.095) {
+    float vDip = (uCollarMode > 1.5 ? 1.0 : 0.0) * step(0.01, rp.z) * 0.046 * (1.0 - clamp(ax / 0.072, 0.0, 1.0));
     float collarMid = 1.304 - vDip;
-    float collarBand = 1.0 - smoothstep(0.008, 0.013, abs(rp.y - collarMid));
+    float collarBand = 1.0 - smoothstep(uCollarThick * 0.65, uCollarThick, abs(rp.y - collarMid));
     diffuseColor.rgb = mix(diffuseColor.rgb, uCollarColor, collarBand);
   }
 
-  // 6. Front chest graphic overlay (80, logo, badge)
+  // 6. Generic front graphic canvas projection
   if (rp.z > 0.015) {
     vec2 fuv = vec2((rp.x + 0.17) / 0.34, (rp.y - 0.87) / 0.43);
     if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
@@ -546,7 +713,7 @@ uniform float uUseStar;`
     }
   }
 
-  // 7. Back lettering & number overlay (RICXIE ATHLETICS)
+  // 7. Generic back graphic canvas projection
   if (rp.z < -0.015) {
     vec2 buv = vec2((-rp.x + 0.17) / 0.34, (rp.y - 0.87) / 0.43);
     if (buv.x > 0.0 && buv.x < 1.0 && buv.y > 0.0 && buv.y < 1.0) {
@@ -563,9 +730,6 @@ uniform float uUseStar;`
   return mat;
 }
 
-/**
- * Global registry of JSON-defined custom outfits loaded from Supabase `v_wardrobe_catalog`.
- */
 class CustomOutfitRegistry {
   private specs = new Map<string, CustomOutfitSpec>();
   private listeners = new Set<() => void>();

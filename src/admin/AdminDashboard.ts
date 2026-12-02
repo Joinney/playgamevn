@@ -161,7 +161,10 @@ export class AdminDashboard {
           </div>
           ${
             !d.isNew
-              ? `<button type="button" class="admin-btn admin-btn-danger admin-btn-sm" id="btn-detail-delete">🗑️ Xóa món đồ</button>`
+              ? `<div style="display:flex;gap:8px;">
+                  <button type="button" class="admin-btn admin-btn-primary admin-btn-sm" id="btn-open-in-studio">🎨 Sửa 3D / Xuất JSON</button>
+                  <button type="button" class="admin-btn admin-btn-danger admin-btn-sm" id="btn-detail-delete">🗑️ Xóa món đồ</button>
+                </div>`
               : ''
           }
         </div>
@@ -752,6 +755,14 @@ export class AdminDashboard {
       };
       this.root.querySelector('#btn-back-list')?.addEventListener('click', goBack);
       this.root.querySelector('#btn-detail-cancel')?.addEventListener('click', goBack);
+
+      this.root.querySelector('#btn-open-in-studio')?.addEventListener('click', () => {
+        if (!this.detailItem) return;
+        this.designer.loadFromExistingItem(this.detailItem.row);
+        this.detailItem = null;
+        this.section = 'designer';
+        this.render();
+      });
 
       this.root.querySelector('#btn-detail-delete')?.addEventListener('click', async () => {
         if (!this.detailItem) return;
