@@ -331,6 +331,12 @@ export class OutfitDesignerStudio {
     this.camera = camera;
     this.player = player;
 
+    void player.load().then(() => {
+      if (this.player === player) {
+        this.syncLivePreview();
+      }
+    });
+
     canvas.addEventListener('pointerdown', (e) => {
       this.dragging = true;
       this.lastX = e.clientX;
