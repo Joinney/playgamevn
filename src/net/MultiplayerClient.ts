@@ -175,6 +175,8 @@ export class MultiplayerClient {
         this.reconnectAttempt = 0;
         this.connectionMode = 'cloudflare-ws';
         this.lastMetaSig = ''; // Immediately publish wardrobe & name on connect
+        this.lastSendMs = 0; // Immediately publish initial binary position packet
+        this.lastMotionSig = '';
         this.startPingLoop();
         this.onStatusChanged?.();
       });
@@ -392,10 +394,13 @@ export class MultiplayerClient {
   }
 
   public pruneStalePlayers(): void {
+    // On Cloudflare WS, the server sends immediate `leave` on disconnect.
+    // Don't kick backgrounded/idle tabs prematurely at 12s!
+    const timeoutMs = this.connectionMode === 'cloudflare-ws' ? 120000 : 12000;
     const now = Date.now();
     let changed = false;
     for (const [id, p] of this.remotePlayers.entries()) {
-      if (now - p.updatedAt > 12000) {
+      if (now - p.updatedAt > timeoutMs) {
         if (p.slot !== undefined) this.slotToId.delete(p.slot);
         this.remotePlayers.delete(id);
         this.onPlayerLeave?.(id);

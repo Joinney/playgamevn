@@ -145,9 +145,12 @@ export class LakeRoomDO extends DurableObject<Env> {
     this.socketSlotMap.set(server, slot);
     this.socketIdMap.set(server, playerId);
 
-    if (!this.players.has(playerId)) {
-      this.players.set(playerId, this.makeDefaultPlayer(playerId, slot, name));
-    }
+    const joinedPlayer =
+      this.players.get(playerId) ?? this.makeDefaultPlayer(playerId, slot, name);
+    joinedPlayer.slot = slot;
+    joinedPlayer.name = name;
+    joinedPlayer.updatedAt = Date.now();
+    this.players.set(playerId, joinedPlayer);
 
     const snapshot = Array.from(this.players.values()).filter((p) => p.id !== playerId);
     server.send(
@@ -159,15 +162,27 @@ export class LakeRoomDO extends DurableObject<Env> {
       })
     );
 
+    // Notify existing players in the room immediately that this player joined!
+    this.broadcastTextExcept(
+      server,
+      JSON.stringify({
+        type: 'meta',
+        player: joinedPlayer
+      })
+    );
+
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     // 1. ULTRA-FAST BINARY MOTION PATH (60 bytes, ZERO JSON.parse / JSON.stringify!)
-    if (message instanceof ArrayBuffer) {
-      if (message.byteLength !== BINARY_STATE_BYTES) return;
-      const bytes = new Uint8Array(message);
-      if (bytes[0] !== BINARY_STATE_MAGIC) return;
+    if (message instanceof ArrayBuffer || ArrayBuffer.isView(message)) {
+      const srcBytes =
+        message instanceof ArrayBuffer
+          ? new Uint8Array(message)
+          : new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
+      if (srcBytes.byteLength !== BINARY_STATE_BYTES) return;
+      if (srcBytes[0] !== BINARY_STATE_MAGIC) return;
 
       let slot = this.socketSlotMap.get(ws);
       let playerId = this.socketIdMap.get(ws);
@@ -180,15 +195,18 @@ export class LakeRoomDO extends DurableObject<Env> {
         this.socketIdMap.set(ws, playerId);
       }
 
-      // Stamp authoritative sender slot in byte 1 and relay raw ArrayBuffer directly to peers
-      bytes[1] = slot & 0xff;
-      this.broadcastBinaryExcept(ws, message);
+      // Copy into a fresh writable 60-byte ArrayBuffer before stamping sender slot (safe on all workerd runtimes!)
+      const outBuf = new ArrayBuffer(BINARY_STATE_BYTES);
+      const outBytes = new Uint8Array(outBuf);
+      outBytes.set(srcBytes);
+      outBytes[1] = slot & 0xff;
+      this.broadcastBinaryExcept(ws, outBuf);
 
       // Update in-memory room snapshot for future late-joiners (pure Float32Array read, ~0.002ms)
       const p = this.players.get(playerId);
       if (p) {
-        const flags = bytes[2];
-        const f = new Float32Array(message, 4, 14);
+        const flags = outBytes[2];
+        const f = new Float32Array(outBuf, 4, 14);
         p.mapId = (flags & 1) === 1 ? 'villa-interior' : 'outdoor-cove';
         p.locomotionMode = LOCO_DECODE[(flags >> 1) & 3] ?? 'boating';
         p.isSitting = ((flags >> 3) & 1) === 1;
