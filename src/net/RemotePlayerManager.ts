@@ -291,9 +291,9 @@ export class RemotePlayerManager {
       }
     }
 
-    // Ultra-crisp frame-rate-independent smoothing for 30Hz realtime network packets
-    const posLerp = 1 - Math.exp(-20.0 * dt);
-    const rotLerp = 1 - Math.exp(-18.0 * dt);
+    // True 1:1 realtime tracking for 50Hz APAC WebSocket packets
+    const posLerp = 1 - Math.exp(-32.0 * dt);
+    const rotLerp = 1 - Math.exp(-28.0 * dt);
     const nowMs = Date.now();
 
     for (const state of remoteStates.values()) {
@@ -322,8 +322,8 @@ export class RemotePlayerManager {
         ent.lastNetTs = state.updatedAt;
       }
 
-      // Tight dead-reckoning lead (max 75ms) keeps 30Hz motion crisp with zero rubber-banding overshoot!
-      const leadSec = THREE.MathUtils.clamp((nowMs - ent.lastNetTs) / 1000, 0, 0.075);
+      // Micro dead-reckoning lead (max 45ms) bridges 20ms packets with zero overshoot when stopping
+      const leadSec = THREE.MathUtils.clamp((nowMs - ent.lastNetTs) / 1000, 0, 0.045);
       const targetBoatX = state.boatX + ent.velBoatX * leadSec;
       const targetBoatZ = state.boatZ + ent.velBoatZ * leadSec;
       const targetX = state.x + ent.velX * leadSec;

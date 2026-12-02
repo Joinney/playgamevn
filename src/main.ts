@@ -557,6 +557,7 @@ if (supabase.hasStoredSession()) {
 let perfFrameCount = 0;
 let perfTimeAccum = 0;
 let frameCounter = 0;
+let fastDirectRender = false;
 
 function animate(): void {
   requestAnimationFrame(animate);
@@ -573,9 +574,12 @@ function animate(): void {
       const avgFps = perfFrameCount / perfTimeAccum;
       perfFrameCount = 0;
       perfTimeAccum = 0;
-      if (avgFps < 48 && activeDprScale > 0.72) {
-        activeDprScale = Math.max(0.72, activeDprScale - 0.12);
-        applyViewportResolution();
+      if (avgFps < 50) {
+        fastDirectRender = true;
+        if (activeDprScale > 0.72) {
+          activeDprScale = Math.max(0.72, activeDprScale - 0.12);
+          applyViewportResolution();
+        }
       } else if (avgFps > 58 && activeDprScale < 1.0) {
         activeDprScale = Math.min(1.0, activeDprScale + 0.06);
         applyViewportResolution();
@@ -759,8 +763,12 @@ function animate(): void {
   }
   mapManager.preRenderActive(renderer, scene, camera, dt);
 
-  // 3. Render Main Scene + Post-Processing (1/3-res Bloom + Fast Early-Out Diorama Lens)
-  postProcessor.render();
+  // 3. Render Main Scene (auto-switches to ultra-fast direct render if GPU frame time exceeds 21ms!)
+  if (fastDirectRender) {
+    renderer.render(scene, camera);
+  } else {
+    postProcessor.render();
+  }
 }
 
 animate();

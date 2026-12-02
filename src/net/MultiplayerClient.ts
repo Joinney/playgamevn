@@ -62,7 +62,7 @@ function generateSessionId(): string {
 export class MultiplayerClient {
   public readonly selfId = generateSessionId();
   public playerName: string;
-  public roomId = 'sanctuary-1';
+  public roomId = 'sanctuary-vn-1';
   public connectionMode: ConnectionMode = 'local-tabs';
   public pingMs: number | null = null;
   public readonly remotePlayers = new Map<string, RemotePlayerState>();
@@ -232,11 +232,11 @@ export class MultiplayerClient {
     const eventSig = `${state.mapId}_${state.locomotionMode}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${state.wardrobe.hatIndex ?? 0}_${state.wardrobe.bagIndex ?? 0}_${state.wardrobe.eyeIndex ?? 0}_${this.playerName}`;
     const isDiscreteEvent = eventSig !== this.lastEventSig;
 
-    // Continuous motion signature: 30Hz (33ms) when moving for ultra-crisp realtime sync, 2.5Hz (400ms) idle heartbeat
+    // Continuous motion signature: 50Hz (20ms) when moving for true 1:1 realtime sync, 2.5Hz (400ms) idle heartbeat
     const r2 = (n: number) => Math.round(n * 100) / 100;
-    const sig = `${eventSig}_${Math.round(state.boatX * 30)}_${Math.round(state.boatZ * 30)}_${Math.round(state.boatYaw * 30)}_${Math.round(state.x * 30)}_${Math.round(state.y * 30)}_${Math.round(state.z * 30)}_${Math.round(state.yaw * 30)}_${Math.round(state.locoSpeed * 10)}_${Math.round(state.oarActivity * 10)}`;
+    const sig = `${eventSig}_${Math.round(state.boatX * 40)}_${Math.round(state.boatZ * 40)}_${Math.round(state.boatYaw * 40)}_${Math.round(state.x * 40)}_${Math.round(state.y * 40)}_${Math.round(state.z * 40)}_${Math.round(state.yaw * 40)}_${Math.round(state.locoSpeed * 10)}_${Math.round(state.oarActivity * 10)}`;
     const changed = sig !== this.lastSig;
-    const minInterval = isDiscreteEvent ? 0 : changed ? 33 : 400;
+    const minInterval = isDiscreteEvent ? 0 : changed ? 20 : 400;
     if (now - this.lastSendMs < minInterval) return;
 
     this.lastSendMs = now;

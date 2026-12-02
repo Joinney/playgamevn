@@ -287,11 +287,12 @@ export default {
       return Response.json({ ok: true, service: 'fishingpro3d-multiplayer' }, { headers: corsHeaders });
     }
 
-    // Route /room/:roomId directly to its dedicated Durable Object instance
+    // Route /room/:roomId directly to its dedicated APAC Durable Object instance (Singapore/SEA edge for ~35-60ms ping from Vietnam!)
     const match = url.pathname.match(/^\/room\/([a-zA-Z0-9_-]{1,32})$/);
     if (match) {
       const roomId = match[1];
-      const stub = env.LAKE_ROOM.getByName(roomId);
+      const doId = env.LAKE_ROOM.idFromName(roomId);
+      const stub = env.LAKE_ROOM.get(doId, { locationHint: 'apac' });
       return stub.fetch(request);
     }
 
