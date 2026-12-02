@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { GameMapId } from '../core/MapSceneManager';
-import { SkiffColorwayId, WardrobeSelection } from '../types';
+import { FishingPhase, LocomotionMode, SkiffColorwayId, WardrobeSelection } from '../types';
 import { SkiffAndAngler } from '../world/SkiffAndAngler';
+import { WaterVFX } from '../world/WaterVFX';
+import { WaveSimulation } from '../world/WaveSimulation';
 import { RemotePlayerState } from './MultiplayerClient';
 
 interface RemoteAvatarEntity {
@@ -38,6 +40,11 @@ interface RemoteAvatarEntity {
   velX: number;
   velZ: number;
   shadowEnabled: boolean;
+  // Water VFX & refraction tracking so remote players produce live waves, splashes & underwater bodies!
+  prevMode: LocomotionMode;
+  prevFishingState: FishingPhase;
+  rippleTimer: number;
+  refractionSavedVisible?: { root: boolean; boat: boolean; name: boolean; chat: boolean };
 }
 
 function wrapAngle(a: number): number {
@@ -108,9 +115,48 @@ export class RemotePlayerManager {
   public readonly group = new THREE.Group();
   private entities = new Map<string, RemoteAvatarEntity>();
 
-  constructor(scene: THREE.Scene) {
+  private vfx?: WaterVFX;
+  private waveSim?: WaveSimulation;
+
+  constructor(scene: THREE.Scene, vfx?: WaterVFX, waveSim?: WaveSimulation) {
     this.group.name = 'RemotePlayerManager';
+    this.vfx = vfx;
+    this.waveSim = waveSim;
     scene.add(this.group);
+  }
+
+  /**
+   * During the underwater refraction pass, keep swimming/wading remote players visible
+   * (while hiding their boats & floating name tags) so you see their underwater bodies
+   * and kicking legs through the clear lake water — 100% identical to your own character!
+   */
+  public setRefractionPassMode(active: boolean): void {
+    for (const ent of this.entities.values()) {
+      if (active) {
+        const inWater =
+          ent.root.visible &&
+          (ent.skiff.locomotionMode === 'swimming' || ent.skiff.locomotionMode === 'wading');
+        ent.refractionSavedVisible = {
+          root: ent.root.visible,
+          boat: ent.skiff.boatGroup.visible,
+          name: ent.nameSprite.visible,
+          chat: ent.chatSprite.visible
+        };
+        if (inWater) {
+          ent.skiff.boatGroup.visible = false;
+          ent.nameSprite.visible = false;
+          ent.chatSprite.visible = false;
+        } else {
+          ent.root.visible = false;
+        }
+      } else if (ent.refractionSavedVisible) {
+        ent.root.visible = ent.refractionSavedVisible.root;
+        ent.skiff.boatGroup.visible = ent.refractionSavedVisible.boat;
+        ent.nameSprite.visible = ent.refractionSavedVisible.name;
+        ent.chatSprite.visible = ent.refractionSavedVisible.chat;
+        ent.refractionSavedVisible = undefined;
+      }
+    }
   }
 
   public removePlayer(id: string): void {
@@ -216,7 +262,10 @@ export class RemotePlayerManager {
       velBoatZ: 0,
       velX: 0,
       velZ: 0,
-      shadowEnabled: true
+      shadowEnabled: true,
+      prevMode: state.locomotionMode,
+      prevFishingState: state.fishingState,
+      rippleTimer: 0
     };
 
     this.entities.set(state.id, ent);
@@ -352,10 +401,68 @@ export class RemotePlayerManager {
       sk.oarActivity = ent.curOarActivity;
       sk.locoPhase = ent.curLocoPhase;
       sk.locoSpeed = ent.curLocoSpeed;
-      sk.waterDepth = state.locomotionMode === 'swimming' ? 0.9 : 0;
+      sk.waterDepth =
+        state.locomotionMode === 'swimming' ? 0.9 : state.locomotionMode === 'wading' ? 0.35 : 0;
       sk.isJumping = state.isJumping;
       const targetSit = state.isSitting ? 1 : 0;
       sk.sitBlend += (targetSit - sk.sitBlend) * Math.min(1, dt * 6);
+
+      // Emit real-time water waves, wake rings & splashes for ALL remote player water activities!
+      if (localMapId === 'outdoor-cove' && (this.vfx || this.waveSim)) {
+        // 1. Water-entry plunge splash when remote player dives/jumps into lake
+        if (state.locomotionMode === 'swimming' && ent.prevMode !== 'swimming') {
+          this.vfx?.spawnSplashShards(ent.curX, ent.curZ, 12, 1.4, 3.0, 0.9);
+          this.vfx?.spawnDashedRing(ent.curX, ent.curZ, 0.32, 2.3, 1.4, 0.9, 16);
+          this.waveSim?.addWorldImpulse(ent.curX, ent.curZ, 0.95, -0.5);
+        }
+
+        // 2. Bobber splash when remote player casts or hooks a fish
+        if (
+          (state.fishingState === 'waiting' && ent.prevFishingState === 'casting') ||
+          (state.fishingState === 'bite' && ent.prevFishingState !== 'bite')
+        ) {
+          this.vfx?.spawnDashedRing(state.bobberX, state.bobberZ, 0.18, 1.4, 1.1, 0.85, 12);
+          this.vfx?.spawnSplashShards(state.bobberX, state.bobberZ, 5, 0.9, 2.0, 0.6);
+          this.waveSim?.addWorldImpulse(state.bobberX, state.bobberZ, 0.45, -0.25);
+        }
+
+        // 3. Continuous swimming, wading, rowing & reeling ripples
+        ent.rippleTimer -= dt;
+        if (ent.rippleTimer <= 0) {
+          if (state.locomotionMode === 'swimming') {
+            const moving = ent.curLocoSpeed > 0.12;
+            ent.rippleTimer = moving ? 0.24 : 0.48;
+            this.waveSim?.addWorldImpulse(ent.curX, ent.curZ, moving ? 0.65 : 0.45, moving ? -0.26 : -0.14);
+            this.vfx?.spawnDashedRing(ent.curX, ent.curZ, 0.28, moving ? 1.55 : 1.15, 1.1, 0.65, 12);
+            if (moving && ent.curLocoSpeed > 0.5) {
+              this.vfx?.spawnSplashShards(ent.curX, ent.curZ, 4, 0.8, 1.7, 0.55);
+            }
+          } else if (state.locomotionMode === 'wading' && ent.curLocoSpeed > 0.1) {
+            ent.rippleTimer = 0.30;
+            this.waveSim?.addWorldImpulse(ent.curX, ent.curZ, 0.48, -0.18);
+            this.vfx?.spawnDashedRing(ent.curX, ent.curZ, 0.22, 1.15, 0.95, 0.55, 10);
+          } else if (state.locomotionMode === 'boating') {
+            const boatSpeed = Math.hypot(ent.velBoatX, ent.velBoatZ);
+            if (boatSpeed > 0.35 || ent.curOarActivity > 0.2) {
+              ent.rippleTimer = 0.28;
+              const sternX = ent.curBoatX - Math.sin(ent.curBoatYaw) * 0.9;
+              const sternZ = ent.curBoatZ - Math.cos(ent.curBoatYaw) * 0.9;
+              this.waveSim?.addWorldImpulse(sternX, sternZ, 0.85, -0.24);
+              this.vfx?.spawnDashedRing(sternX, sternZ, 0.45, 2.0, 1.25, 0.55, 14);
+            } else {
+              ent.rippleTimer = 0.35;
+            }
+          } else if (state.fishingState === 'reeling' || state.fishingState === 'bite') {
+            ent.rippleTimer = 0.28;
+            this.waveSim?.addWorldImpulse(state.bobberX, state.bobberZ, 0.5, -0.22);
+            this.vfx?.spawnDashedRing(state.bobberX, state.bobberZ, 0.2, 1.35, 0.9, 0.75, 12);
+          } else {
+            ent.rippleTimer = 0.25;
+          }
+        }
+      }
+      ent.prevMode = state.locomotionMode;
+      ent.prevFishingState = state.fishingState;
 
       ent.bobberVec.set(state.bobberX, 0.02, state.bobberZ);
       const remoteRodBend = state.fishingState === 'reeling' ? 0.65 : state.fishingState === 'bite' ? 0.35 : 0.05;

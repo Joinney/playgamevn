@@ -71,7 +71,7 @@ const ui = new UIManager(uiRoot, controller);
 
 // Realtime Multiplayer (Cloudflare Worker Durable Object WS) + Supabase Cloud Accounts
 const mpClient = new MultiplayerClient();
-const remotePlayers = new RemotePlayerManager(scene);
+const remotePlayers = new RemotePlayerManager(scene, vfx, waveSim);
 const mpHud = new MultiplayerHUD(mpClient);
 const supabase = new SupabaseService();
 const accountModal = new AccountModal(
@@ -227,21 +227,21 @@ mapManager.registerMap({
   },
   onPreRender: (r, s, c, dt) => {
     waveSim.step(r, dt);
-    // Keep swimming/wading character visible in the underwater refraction pass so underwater body, arms & kicking legs render clearly through the lake water!
+    // Keep swimming/wading local AND remote characters visible in the underwater refraction pass
+    // so underwater bodies, arms & kicking legs render clearly through the lake water for everyone!
     const isInWater = skiff.locomotionMode === 'swimming' || skiff.locomotionMode === 'wading';
     const skiffWasVisible = skiff.worldGroup.visible;
     const boatWasVisible = skiff.boatGroup.visible;
-    const remoteWasVisible = remotePlayers.group.visible;
     if (isInWater) {
       skiff.boatGroup.visible = false;
     } else {
       skiff.worldGroup.visible = false;
     }
-    remotePlayers.group.visible = false;
+    remotePlayers.setRefractionPassMode(true);
     env.renderRefractionPass(r, s, c);
     skiff.worldGroup.visible = skiffWasVisible;
     skiff.boatGroup.visible = boatWasVisible;
-    remotePlayers.group.visible = remoteWasVisible;
+    remotePlayers.setRefractionPassMode(false);
   }
 });
 
