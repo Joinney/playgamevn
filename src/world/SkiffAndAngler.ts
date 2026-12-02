@@ -1852,7 +1852,8 @@ export class SkiffAndAngler {
               : 0.06;
 
       rig.root.rotation.set(0, 0, 0);
-      rig.root.position.set(0, 0.518 - stanceFlex * 0.075, 0);
+      // Calibrated to MessengerSkinnedPlayer's 1.68m standing height so rod, hands & caught fish align at natural chest/waist level (~1.05m)!
+      rig.root.position.set(0, 0.86 - stanceFlex * 0.075, 0);
       rig.pelvisGroup.rotation.set(0, -0.08, 0);
 
       rig.leftHip.rotation.set(Math.PI / 2 - stanceFlex * 0.52 - 0.05, -0.08, -0.03);
@@ -1931,7 +1932,9 @@ export class SkiffAndAngler {
           this.dynamicRodLeftGripWorld,
           true,
           this.currentTorsoYaw,
-          this.currentTorsoPitch
+          this.currentTorsoPitch,
+          0,
+          'surprised'
         );
         return;
       }
@@ -1991,7 +1994,9 @@ export class SkiffAndAngler {
           this.dynamicRodLeftGripWorld,
           true,
           this.currentTorsoYaw,
-          this.currentTorsoPitch
+          this.currentTorsoPitch,
+          0,
+          'surprised'
         );
         return;
       }
