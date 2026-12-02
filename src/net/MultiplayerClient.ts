@@ -39,6 +39,7 @@ export interface MultiplayerChatMessage {
 export type ConnectionMode = 'cloudflare-ws' | 'local-tabs' | 'connecting';
 
 const NAME_STORAGE_KEY = 'sanctuary_cove_player_name_v1';
+const TAB_SESSION_ID_KEY = 'sanctuary_cove_tab_session_id_v1';
 const BINARY_STATE_MAGIC = 0x01;
 const BINARY_STATE_BYTES = 60; // 4-byte header + 14 x Float32 (56 bytes)
 
@@ -62,7 +63,20 @@ const FISH_ENCODE: Record<FishingPhase, number> = {
 const FISH_DECODE: FishingPhase[] = ['idle', 'casting', 'waiting', 'bite', 'reeling', 'leaping', 'caught'];
 
 function generateSessionId(): string {
-  return `p_${Math.random().toString(36).slice(2, 10)}`;
+  // Stable per-tab ID via sessionStorage: refreshing (F5) reuses the exact same ID
+  // so the server immediately replaces the old socket instead of creating ghost duplicates,
+  // while opening a second tab still gets its own unique ID.
+  try {
+    const existing = window.sessionStorage.getItem(TAB_SESSION_ID_KEY)?.trim();
+    if (existing && /^[a-zA-Z0-9_-]{4,32}$/.test(existing)) {
+      return existing;
+    }
+    const created = `p_${Math.random().toString(36).slice(2, 10)}`;
+    window.sessionStorage.setItem(TAB_SESSION_ID_KEY, created);
+    return created;
+  } catch {
+    return `p_${Math.random().toString(36).slice(2, 10)}`;
+  }
 }
 
 function generateDefaultName(): string {
@@ -229,7 +243,7 @@ export class MultiplayerClient {
       }
     };
     sendPing();
-    this.pingTimer = window.setInterval(sendPing, 4000);
+    this.pingTimer = window.setInterval(sendPing, 3000);
   }
 
   private stopPingLoop(): void {

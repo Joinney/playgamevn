@@ -138,6 +138,19 @@ export class LakeRoomDO extends DurableObject<Env> {
     const playerId =
       url.searchParams.get('id')?.slice(0, 32) || crypto.randomUUID().slice(0, 12);
     const name = (url.searchParams.get('name') || 'Cần Thủ').trim().slice(0, 20) || 'Cần Thủ';
+
+    // Immediately kick any older/half-open socket with the same playerId (e.g. user hit F5!)
+    for (const existingWs of this.ctx.getWebSockets()) {
+      const att = existingWs.deserializeAttachment() as SocketAttachment | null;
+      if (att?.playerId === playerId) {
+        try {
+          existingWs.close(1000, 'Replaced by newer connection');
+        } catch {
+          // ignore
+        }
+      }
+    }
+
     const slot = this.players.get(playerId)?.slot ?? this.allocateSlot();
 
     const pair = new WebSocketPair();
@@ -353,7 +366,7 @@ export class LakeRoomDO extends DurableObject<Env> {
 
     const liveSocketIds = new Set<string>();
     const staleSockets: WebSocket[] = [];
-    const GHOST_TIMEOUT_MS = 18000;
+    const GHOST_TIMEOUT_MS = 10000;
 
     for (const client of this.ctx.getWebSockets()) {
       const att = client.deserializeAttachment() as SocketAttachment | null;
@@ -396,6 +409,14 @@ export class LakeRoomDO extends DurableObject<Env> {
   private handleDisconnect(ws: WebSocket): void {
     const att = ws.deserializeAttachment() as SocketAttachment | null;
     if (!att) return;
+    // If the player already reconnected with a newer socket (same playerId), do NOT delete their active state!
+    for (const other of this.ctx.getWebSockets()) {
+      if (other === ws) continue;
+      const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
+      if (otherAtt?.playerId === att.playerId) {
+        return;
+      }
+    }
     const existed = this.players.delete(att.playerId);
     if (!existed) return;
     this.broadcastTextExcept(
