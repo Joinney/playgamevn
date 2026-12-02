@@ -195,60 +195,69 @@ function createFrontOverlayTexture(front?: OutfitFrontDesign): THREE.CanvasTextu
       const words = front.topLeftText.trim().split(/\s+/);
       ctx.fillStyle = fg;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 3;
       ctx.textAlign = 'center';
-      ctx.font = '800 22px system-ui, sans-serif';
+      ctx.font = '800 18px system-ui, sans-serif';
       const l1 = words[0] || '';
       const l2 = words.slice(1).join(' ');
-      ctx.strokeText(l1, 148, 165);
-      ctx.fillText(l1, 148, 165);
+      ctx.strokeText(l1, 168, 162);
+      ctx.fillText(l1, 168, 162);
       if (l2) {
-        ctx.font = '700 18px system-ui, sans-serif';
-        ctx.strokeText(l2, 148, 190);
-        ctx.fillText(l2, 148, 190);
+        ctx.font = '700 15px system-ui, sans-serif';
+        ctx.strokeText(l2, 168, 182);
+        ctx.fillText(l2, 168, 182);
       }
     }
 
     // Top-right crest/badge (e.g. "RX")
     if (front.topRightBadge?.trim()) {
       ctx.save();
-      ctx.translate(362, 172);
+      ctx.translate(344, 168);
       ctx.fillStyle = stroke;
       ctx.strokeStyle = fg;
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(-26, -24);
-      ctx.lineTo(26, -24);
-      ctx.lineTo(26, 4);
-      ctx.quadraticCurveTo(26, 26, 0, 34);
-      ctx.quadraticCurveTo(-26, 26, -26, 4);
+      ctx.moveTo(-20, -19);
+      ctx.lineTo(20, -19);
+      ctx.lineTo(20, 3);
+      ctx.quadraticCurveTo(20, 20, 0, 27);
+      ctx.quadraticCurveTo(-20, 20, -20, 3);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = fg;
-      ctx.font = '900 22px system-ui, sans-serif';
+      ctx.font = '900 17px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(front.topRightBadge.trim().slice(0, 4), 0, 2);
       ctx.restore();
     }
 
-    // Big bold jersey number in center chest (e.g. "80")
+    // Sharp athletic jersey number in center chest (e.g. "80")
     if (front.centerNumber?.trim()) {
+      const num = front.centerNumber.trim().slice(0, 4);
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 168px Impact, "Arial Black", system-ui, sans-serif';
-      ctx.lineWidth = 14;
+      ctx.font = '900 132px Impact, "Arial Black", system-ui, sans-serif';
+      ctx.lineJoin = 'miter';
+      ctx.lineWidth = 10;
       ctx.strokeStyle = stroke;
-      ctx.strokeText(front.centerNumber.trim().slice(0, 4), 256, 305);
+      ctx.strokeText(num, 256, 272);
       ctx.fillStyle = fg;
-      ctx.fillText(front.centerNumber.trim().slice(0, 4), 256, 305);
-      // Inner athletic stitch line
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.strokeText(front.centerNumber.trim().slice(0, 4), 256, 305);
+      ctx.fillText(num, 256, 272);
+
+      // Perforated athletic mesh dots inside the gold digits
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(14, 25, 56, 0.42)';
+      for (let py = 195; py < 350; py += 9) {
+        for (let px = 140; px < 372; px += 9) {
+          ctx.beginPath();
+          ctx.arc(px, py, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
       ctx.restore();
     }
   }
@@ -273,30 +282,30 @@ function createBackOverlayTexture(back?: OutfitBackDesign): THREE.CanvasTexture 
     ctx.textBaseline = 'middle';
 
     if (back.title?.trim()) {
-      ctx.font = 'italic 900 72px Georgia, serif';
-      ctx.lineWidth = 10;
+      ctx.font = 'italic 900 50px Georgia, serif';
+      ctx.lineWidth = 7;
       ctx.strokeStyle = stroke;
-      ctx.strokeText(back.title.trim().slice(0, 14), 256, 155);
+      ctx.strokeText(back.title.trim().slice(0, 14), 256, 152);
       ctx.fillStyle = fg;
-      ctx.fillText(back.title.trim().slice(0, 14), 256, 155);
+      ctx.fillText(back.title.trim().slice(0, 14), 256, 152);
     }
 
     if (back.subtitle?.trim()) {
-      ctx.font = 'italic 800 44px Georgia, serif';
-      ctx.lineWidth = 7;
+      ctx.font = 'italic 800 30px Georgia, serif';
+      ctx.lineWidth = 5;
       ctx.strokeStyle = stroke;
-      ctx.strokeText(back.subtitle.trim().slice(0, 18), 256, 215);
+      ctx.strokeText(back.subtitle.trim().slice(0, 18), 256, 198);
       ctx.fillStyle = fg;
-      ctx.fillText(back.subtitle.trim().slice(0, 18), 256, 215);
+      ctx.fillText(back.subtitle.trim().slice(0, 18), 256, 198);
     }
 
     if (back.number?.trim()) {
-      ctx.font = '900 148px Impact, "Arial Black", system-ui, sans-serif';
-      ctx.lineWidth = 12;
+      ctx.font = '900 120px Impact, "Arial Black", system-ui, sans-serif';
+      ctx.lineWidth = 10;
       ctx.strokeStyle = stroke;
-      ctx.strokeText(back.number.trim().slice(0, 4), 256, 345);
+      ctx.strokeText(back.number.trim().slice(0, 4), 256, 315);
       ctx.fillStyle = fg;
-      ctx.fillText(back.number.trim().slice(0, 4), 256, 345);
+      ctx.fillText(back.number.trim().slice(0, 4), 256, 315);
     }
   }
 
@@ -486,48 +495,60 @@ uniform float uUseStar;`
   vec3 rp = vOutfitRestPos;
   float ax = abs(rp.x);
 
-  // 1. Sleeves tint
-  if (uUseSleeve > 0.5 && ax > 0.165) {
-    float slBlend = smoothstep(0.165, 0.195, ax);
-    diffuseColor.rgb = mix(diffuseColor.rgb, uSleeveColor, slBlend * 0.72);
+  // 1. Sleeves subtle tint
+  if (uUseSleeve > 0.5 && ax > 0.16) {
+    float slBlend = smoothstep(0.16, 0.19, ax);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uSleeveColor, slBlend * 0.55);
   }
 
-  // 2. Shoulder twin athletic stripes
-  if (uUseStripes > 0.5 && ax > 0.105 && rp.y > 1.205 && abs(rp.z) < 0.055) {
-    float s1 = step(0.010, abs(rp.z)) * (1.0 - step(0.024, abs(rp.z)));
-    float s2 = step(0.032, abs(rp.z)) * (1.0 - step(0.046, abs(rp.z)));
+  // 2. Thin diagonal raglan gold piping from neck to armpit
+  if (uUseStripes > 0.5 && ax > 0.068 && ax < 0.165) {
+    float raglanY = 1.305 - (ax - 0.068) * 1.18;
+    if (abs(rp.y - raglanY) < 0.0055) {
+      diffuseColor.rgb = uStripeColor;
+    }
+  }
+
+  // 3. Crisp twin athletic stripes ONLY along the top ridge of the shoulder
+  if (uUseStripes > 0.5 && ax > 0.088 && ax < 0.225 && rp.y > 1.215 && abs(rp.z) < 0.032) {
+    float s1 = step(0.004, abs(rp.z)) * (1.0 - step(0.013, abs(rp.z)));
+    float s2 = step(0.019, abs(rp.z)) * (1.0 - step(0.028, abs(rp.z)));
     float st = max(s1, s2);
     diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, st);
   }
 
-  // 3. Five-point star emblem on outer sleeves
-  if (uUseStar > 0.5 && ax > 0.215 && ax < 0.305 && rp.y > 1.07 && rp.y < 1.18) {
-    vec2 sp = vec2((ax - 0.26) / 0.042, (rp.y - 1.125) / 0.042);
+  // 4. Five-point star emblem on outer sleeve cap
+  if (uUseStar > 0.5 && ax > 0.195 && ax < 0.285 && rp.y > 1.11 && rp.y < 1.20 && abs(rp.z) < 0.055) {
+    vec2 sp = vec2((rp.z) / 0.036, (rp.y - 1.155) / 0.036);
     float ang = atan(sp.y, sp.x) + 1.570796;
     float r = length(sp);
-    float starR = 0.52 + 0.36 * cos(5.0 * ang);
+    float starR = 0.50 + 0.38 * cos(5.0 * ang);
     if (r < starR) {
       diffuseColor.rgb = uStripeColor;
     }
   }
 
-  // 4. V-Neck / Collar trim
-  if (uUseCollar > 0.5 && ax < 0.125 && rp.y > 1.245 - (0.045 * (1.0 - clamp(ax / 0.11, 0.0, 1.0))) * step(0.0, rp.z)) {
-    diffuseColor.rgb = uCollarColor;
+  // 5. Thin V-Neck / Crew Collar ribbon (ONLY tight around the neck opening!)
+  if (uUseCollar > 0.5 && ax < 0.092) {
+    float vDip = step(0.01, rp.z) * 0.038 * (1.0 - clamp(ax / 0.075, 0.0, 1.0));
+    float collarBase = 1.295 - vDip;
+    if (rp.y > collarBase && rp.y < collarBase + 0.026) {
+      diffuseColor.rgb = uCollarColor;
+    }
   }
 
-  // 5. Front chest graphic overlay (80, logo, badge)
+  // 6. Front chest graphic overlay (80, logo, badge)
   if (rp.z > 0.015) {
-    vec2 fuv = vec2((rp.x + 0.185) / 0.37, (rp.y - 0.85) / 0.43);
+    vec2 fuv = vec2((rp.x + 0.17) / 0.34, (rp.y - 0.87) / 0.43);
     if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
       vec4 fg = texture2D(uFrontMap, fuv);
       diffuseColor.rgb = mix(diffuseColor.rgb, fg.rgb, fg.a);
     }
   }
 
-  // 6. Back lettering & number overlay (RICXIE ATHLETICS)
+  // 7. Back lettering & number overlay (RICXIE ATHLETICS)
   if (rp.z < -0.015) {
-    vec2 buv = vec2((-rp.x + 0.185) / 0.37, (rp.y - 0.85) / 0.43);
+    vec2 buv = vec2((-rp.x + 0.17) / 0.34, (rp.y - 0.87) / 0.43);
     if (buv.x > 0.0 && buv.x < 1.0 && buv.y > 0.0 && buv.y < 1.0) {
       vec4 bg = texture2D(uBackMap, buv);
       diffuseColor.rgb = mix(diffuseColor.rgb, bg.rgb, bg.a);
