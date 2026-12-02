@@ -16,8 +16,10 @@ interface DrawerDisplayItem {
   id: string;
   itemIndex: number;
   name: string;
+  imageUrl?: string | null;
   swatchColor?: string | null;
   accentColor?: string | null;
+  description?: string | null;
 }
 
 const TOP_SWATCHES = ['#f1f5f9', '#dc2626', '#f97316', '#4d7c5f', '#0ea5e9', '#b91c1c', '#ec4899', '#eab308', '#334155'];
@@ -169,22 +171,25 @@ export class WardrobeDrawer {
   }
 
   /**
-   * Hydrates the drawer from the dedicated Supabase `public.wardrobe_items` table
-   * so adding/editing/hiding items in the DB updates the wardrobe without code changes.
+   * Hydrates the drawer from the normalized Supabase view `public.v_wardrobe_catalog`
+   * (wardrobe_tops, wardrobe_bags, wardrobe_hats, wardrobe_hairs, wardrobe_eyes,
+   * wardrobe_bottoms, wardrobe_shoes linked via FK to wardrobe_categories).
    */
   public setRemoteCatalog(rows: WardrobeCatalogRow[]): void {
     if (!rows || rows.length === 0) return;
     const grouped: Partial<Record<WardrobeCategory, DrawerDisplayItem[]>> = {};
     for (const row of rows) {
-      const list = grouped[row.category] ?? [];
+      const list = grouped[row.ma_danh_muc] ?? [];
       list.push({
-        id: row.id,
+        id: row.ma_do,
         itemIndex: Number(row.item_index),
-        name: row.name,
-        swatchColor: row.swatch_color,
-        accentColor: row.accent_color
+        name: row.ten,
+        imageUrl: row.anh_url,
+        swatchColor: row.mau_chinh,
+        accentColor: row.mau_phu,
+        description: row.mo_ta
       });
-      grouped[row.category] = list;
+      grouped[row.ma_danh_muc] = list;
     }
     this.remoteCatalog = grouped;
     if (this.open) {
@@ -263,10 +268,14 @@ export class WardrobeDrawer {
     const cardsHtml = items
       .map((item) => {
         const isEq = item.itemIndex === equippedIdx;
+        const artHtml = item.imageUrl
+          ? `<img src="${item.imageUrl}" alt="${item.name}" style="width:50px;height:50px;object-fit:contain;border-radius:8px;" />`
+          : makeItemSvg(this.activeCat, item.itemIndex, item.swatchColor, item.accentColor);
+        const tip = item.description ? `${item.name} — ${item.description}` : item.name;
         return `
-        <button type="button" class="wd-item-card ${isEq ? 'equipped' : ''}" data-idx="${item.itemIndex}" title="${item.name}">
+        <button type="button" class="wd-item-card ${isEq ? 'equipped' : ''}" data-idx="${item.itemIndex}" title="${tip}">
           ${isEq ? '<span class="wd-equipped-badge">Đang mặc</span>' : ''}
-          <div class="wd-item-art">${makeItemSvg(this.activeCat, item.itemIndex, item.swatchColor, item.accentColor)}</div>
+          <div class="wd-item-art">${artHtml}</div>
           <div class="wd-item-name">${item.name}</div>
         </button>`;
       })

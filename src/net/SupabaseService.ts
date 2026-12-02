@@ -23,16 +23,18 @@ export interface LeaderboardEntry {
 export type WardrobeItemCategory = 'top' | 'bag' | 'hat' | 'hair' | 'eye' | 'bottom' | 'shoes';
 
 export interface WardrobeCatalogRow {
-  id: string;
-  category: WardrobeItemCategory;
+  ma_do: string;
+  ma_danh_muc: WardrobeItemCategory;
   item_index: number;
-  name: string;
-  swatch_color: string | null;
-  accent_color: string | null;
-  asset_url: string | null;
-  price: number;
-  is_active: boolean;
-  sort_order: number;
+  ten: string;
+  anh_url: string | null;
+  model_url: string | null;
+  mau_chinh: string | null;
+  mau_phu: string | null;
+  gia: number;
+  mo_ta: string | null;
+  dang_mo: boolean;
+  thu_tu: number;
 }
 
 const LOCAL_AVATAR_KEY = 'sanctuary_cove_local_avatar_v1';
@@ -447,16 +449,17 @@ export class SupabaseService {
   }
 
   /**
-   * Loads the live wardrobe catalog from the dedicated `public.wardrobe_items` table.
-   * Returns an empty array if offline or if the table has not been created yet (graceful local fallback).
+   * Loads the live wardrobe catalog from the normalized relational view `public.v_wardrobe_catalog`
+   * (union of wardrobe_tops, wardrobe_bags, wardrobe_hats, wardrobe_hairs, wardrobe_eyes,
+   * wardrobe_bottoms, wardrobe_shoes linked via FK to wardrobe_categories).
    */
   public async fetchWardrobeCatalog(): Promise<WardrobeCatalogRow[]> {
     if (!this.client) return [];
     const { data, error } = await this.client
-      .from('wardrobe_items')
-      .select('id, category, item_index, name, swatch_color, accent_color, asset_url, price, is_active, sort_order')
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true })
+      .from('v_wardrobe_catalog')
+      .select('ma_do, ma_danh_muc, item_index, ten, anh_url, model_url, mau_chinh, mau_phu, gia, mo_ta, dang_mo, thu_tu')
+      .eq('dang_mo', true)
+      .order('thu_tu', { ascending: true })
       .order('item_index', { ascending: true });
     if (error || !data) return [];
     return data as WardrobeCatalogRow[];
