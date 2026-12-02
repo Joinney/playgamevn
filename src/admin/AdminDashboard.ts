@@ -6,8 +6,9 @@ import {
   AdminWardrobeTable,
   WARDROBE_TABLE_META
 } from './AdminService';
+import { OutfitDesignerStudio } from './OutfitDesignerStudio';
 
-type SectionId = 'overview' | 'wardrobe' | 'categories' | 'players';
+type SectionId = 'overview' | 'designer' | 'wardrobe' | 'categories' | 'players';
 
 function esc(val: string | number | null | undefined): string {
   return String(val ?? '')
@@ -49,11 +50,24 @@ export class AdminDashboard {
     row: Omit<AdminWardrobeItemRow, 'ngay_tao'>;
   } | null = null;
 
+  private designer: OutfitDesignerStudio;
+
   constructor(
     private root: HTMLElement,
     private service: AdminService,
     private onLogout: () => void
-  ) {}
+  ) {
+    this.designer = new OutfitDesignerStudio(
+      this.service,
+      (table) => this.tableData[table],
+      async (msg) => {
+        this.section = 'wardrobe';
+        this.toastMsg = msg;
+        this.toastError = false;
+        await this.reloadAll();
+      }
+    );
+  }
 
   public async mount(): Promise<void> {
     this.render();
@@ -252,9 +266,15 @@ export class AdminDashboard {
     const totalCaught = this.players.reduce((s, p) => s + (p.total_caught || 0), 0);
     const adminCount = this.players.filter((p) => p.role === 'admin').length;
 
+    if (this.section !== 'designer' || this.detailItem) {
+      this.designer.dispose();
+    }
+
     let bodyHtml = '';
     if (this.detailItem) {
       bodyHtml = this.renderDetailView();
+    } else if (this.section === 'designer') {
+      bodyHtml = `<div id="designer-studio-mount"></div>`;
     } else if (this.section === 'overview') {
       const catCards = WARDROBE_TABLE_META.map(
         (m) => `
@@ -503,6 +523,7 @@ export class AdminDashboard {
           </div>
           <nav class="admin-nav">
             <button type="button" class="admin-nav-btn ${this.section === 'overview' && !this.detailItem ? 'active' : ''}" data-sec="overview">📊 Tổng quan</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'designer' && !this.detailItem ? 'active' : ''}" data-sec="designer">🎨 Thiết Kế Đồ 3D (JSON)</button>
             <button type="button" class="admin-nav-btn ${this.section === 'wardrobe' || this.detailItem ? 'active' : ''}" data-sec="wardrobe">👕 Quản lý Tủ Đồ (7 bảng)</button>
             <button type="button" class="admin-nav-btn ${this.section === 'categories' && !this.detailItem ? 'active' : ''}" data-sec="categories">📂 Danh Mục Tủ Đồ</button>
             <button type="button" class="admin-nav-btn ${this.section === 'players' && !this.detailItem ? 'active' : ''}" data-sec="players">👥 Người Chơi & Role</button>
@@ -536,6 +557,13 @@ export class AdminDashboard {
     `;
 
     this.bindEvents();
+
+    if (this.section === 'designer' && !this.detailItem) {
+      const mount = this.root.querySelector<HTMLElement>('#designer-studio-mount');
+      if (mount) {
+        this.designer.mountInto(mount);
+      }
+    }
   }
 
   private updateDetailPreview(url: string): void {

@@ -3,6 +3,11 @@ import { LocomotionMode, WardrobeSelection } from '../types';
 import { CustomDracoClient, createSkinAnimation } from '../player/PlayerDracoLoader';
 import { PlayerEyeController, PlayerExpression } from '../player/PlayerExpressions';
 import {
+  CustomOutfitSpec,
+  customOutfitRegistry,
+  getCustomOutfitMaterial
+} from '../player/CustomOutfitSystem';
+import {
   buildTrimmedCapHairGeometry,
   createAnglerBucketHatGroup,
   createBackwardRedCapGroup,
@@ -482,36 +487,83 @@ export class MessengerSkinnedPlayer {
     if (this.pendingWardrobe) {
       this.setWardrobe(this.pendingWardrobe);
     }
+    customOutfitRegistry.onChange(() => {
+      if (this.isReady && this.pendingWardrobe) {
+        this.setWardrobe(this.pendingWardrobe);
+      }
+    });
+  }
+
+  private applyMeshSpec(mesh: THREE.Mesh, spec: CustomOutfitSpec | null): void {
+    if (!mesh.userData.__origMat) {
+      mesh.userData.__origMat = mesh.material;
+    }
+    mesh.material = spec ? getCustomOutfitMaterial(spec) : (mesh.userData.__origMat as THREE.Material);
   }
 
   public setWardrobe(selection: WardrobeSelection): void {
     this.pendingWardrobe = { ...selection };
     if (!this.isReady) return;
 
-    const hatIdx = selection.hatIndex ?? 0; // 0=Red Cap, 1=None, 2=Black Cap, 3=Navy Cap, 4=Bucket Hat
-    const bagIdx = selection.bagIndex ?? 0; // 0=Classic Red VDT Bag, 1=None, 2..4=3D Backpacks
+    const hatIdx = selection.hatIndex ?? 0;
+    const bagIdx = selection.bagIndex ?? 0;
     const eyeIdx = selection.eyeIndex ?? 0;
 
-    // 1. Eyes (Mắt)
-    this.eyeController.setEyeStyle(eyeIdx);
+    const customTop = customOutfitRegistry.get('top', selection.topIndex);
+    const customBottom = customOutfitRegistry.get('bottom', selection.bottomIndex);
+    const customShoes = customOutfitRegistry.get('shoes', selection.shoesIndex);
+    const customHair = customOutfitRegistry.get('hair', selection.hairIndex);
+    const customHat = customOutfitRegistry.get('hat', hatIdx);
+    const customBag = customOutfitRegistry.get('bag', bagIdx);
+    const customEye = customOutfitRegistry.get('eye', eyeIdx);
 
-    // 2. Hats (Mũ) — independent from Hair!
-    const wearingBackwardCap = hatIdx === 0 || hatIdx === 2 || hatIdx === 3;
-    const wearingBucketHat = hatIdx === 4;
+    // 1. Eyes (Mắt)
+    this.eyeController.setEyeStyle(customEye ? customEye.baseIndex : eyeIdx);
+
+    // 2. Hats (Mũ) — supports built-in hats AND custom JSON hats!
+    const effHatIdx = customHat ? customHat.baseIndex : hatIdx;
+    const wearingBackwardCap = effHatIdx === 0 || effHatIdx === 2 || effHatIdx === 3;
+    const wearingBucketHat = effHatIdx === 4;
     const wearingAnyHat = wearingBackwardCap || wearingBucketHat;
     if (this.customBackwardCapHair) {
       this.customBackwardCapHair.visible = wearingBackwardCap;
       if (wearingBackwardCap) {
-        tintBackwardCapGroup(this.customBackwardCapHair, hatIdx);
+        if (customHat) {
+          const mat = getCustomOutfitMaterial(customHat);
+          this.customBackwardCapHair.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) {
+              const mesh = obj as THREE.Mesh;
+              if (!mesh.userData.__origMat) mesh.userData.__origMat = mesh.material;
+              mesh.material = mat;
+            }
+          });
+        } else {
+          this.customBackwardCapHair.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh && obj.userData.__origMat) {
+              (obj as THREE.Mesh).material = obj.userData.__origMat as THREE.Material;
+            }
+          });
+          tintBackwardCapGroup(this.customBackwardCapHair, effHatIdx);
+        }
       }
     }
     if (this.customBucketHat) {
       this.customBucketHat.visible = wearingBucketHat;
+      if (wearingBucketHat) {
+        const mat = customHat ? getCustomOutfitMaterial(customHat) : null;
+        this.customBucketHat.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            this.applyMeshSpec(obj as THREE.Mesh, customHat);
+            if (mat) (obj as THREE.Mesh).material = mat;
+          }
+        });
+      }
     }
 
-    // 3. Hair (Tóc) — independent from Hat!
+    // 3. Hair (Tóc) — supports built-in hair AND custom JSON hair!
     const totalHairs = this.hairMeshes.length + (this.customCapBaseHairMesh ? 1 : 0);
-    const hairIdx = ((selection.hairIndex % totalHairs) + totalHairs) % totalHairs;
+    const rawHairIdx = customHair ? customHair.baseIndex : selection.hairIndex;
+    const hairIdx = ((rawHairIdx % totalHairs) + totalHairs) % totalHairs;
     const isTrimmedBoyHair = hairIdx === this.hairMeshes.length;
     this.hairMeshes.forEach((m, i) => {
       if (isTrimmedBoyHair) {
@@ -519,41 +571,76 @@ export class MessengerSkinnedPlayer {
       } else {
         m.visible = i === hairIdx;
       }
+      if (m.visible) this.applyMeshSpec(m, customHair);
     });
     if (this.customCapBaseHairMesh && !Array.isArray(this.customCapBaseHairMesh)) {
       this.customCapBaseHairMesh.visible = isTrimmedBoyHair && wearingAnyHat;
-    }
-
-    // 4. Tops (Áo) — 100% pure shirts, decoupled from Bags!
-    const topIdx = ((selection.topIndex % this.topMeshes.length) + this.topMeshes.length) % this.topMeshes.length;
-    this.topMeshes.forEach((m, i) => { m.visible = i === topIdx; });
-    if (this.top1ChestDecal) {
-      this.top1ChestDecal.visible = topIdx === 0;
-    }
-
-    // 5. Bags (Túi xách) — 100% independent!
-    //    bagIdx 0 = top1 Red VDT Bag, 1 = None, 2..6 = extracted Draco bags from top2..top6, 7..9 = 3D backpacks!
-    const activeDracoBagSlot = bagIdx === 0 ? 0 : bagIdx >= 2 && bagIdx <= 6 ? bagIdx - 1 : -1;
-    this.dracoBagMeshes.forEach((bm, i) => {
-      if (bm) bm.visible = i === activeDracoBagSlot;
-    });
-    if (this.top1BagDecal) {
-      this.top1BagDecal.visible = activeDracoBagSlot === 0;
-    }
-    if (this.customBackpack) {
-      const show3DPack = bagIdx >= 7;
-      this.customBackpack.group.visible = show3DPack;
-      if (show3DPack) {
-        this.customBackpack.setStyle(bagIdx - 5); // maps 7,8,9 -> 2,3,4
+      if (this.customCapBaseHairMesh.visible) {
+        this.applyMeshSpec(this.customCapBaseHairMesh, customHair);
       }
     }
 
-    // 5. Bottoms (Quần) & Shoes (Giày)
-    const bottomIdx = ((selection.bottomIndex % this.bottomMeshes.length) + this.bottomMeshes.length) % this.bottomMeshes.length;
-    this.bottomMeshes.forEach((m, i) => { m.visible = i === bottomIdx; });
+    // 4. Tops (Áo) — supports built-in shirts AND custom JSON designed shirts!
+    const rawTopIdx = customTop ? customTop.baseIndex : selection.topIndex;
+    const topIdx = ((rawTopIdx % this.topMeshes.length) + this.topMeshes.length) % this.topMeshes.length;
+    this.topMeshes.forEach((m, i) => {
+      m.visible = i === topIdx;
+      if (m.visible) this.applyMeshSpec(m, customTop);
+    });
+    if (this.top1ChestDecal) {
+      this.top1ChestDecal.visible = !customTop && topIdx === 0;
+    }
 
-    const shoesIdx = ((selection.shoesIndex % this.shoesMeshes.length) + this.shoesMeshes.length) % this.shoesMeshes.length;
-    this.shoesMeshes.forEach((m, i) => { m.visible = i === shoesIdx; });
+    // 5. Bags (Túi xách) — supports built-in bags AND custom JSON bags!
+    const effBagIdx = customBag ? customBag.baseIndex : bagIdx;
+    const activeDracoBagSlot = effBagIdx === 0 ? 0 : effBagIdx >= 2 && effBagIdx <= 6 ? effBagIdx - 1 : -1;
+    this.dracoBagMeshes.forEach((bm, i) => {
+      if (bm) {
+        bm.visible = i === activeDracoBagSlot;
+        if (bm.visible) this.applyMeshSpec(bm, customBag);
+      }
+    });
+    if (this.top1BagDecal) {
+      this.top1BagDecal.visible = !customBag && activeDracoBagSlot === 0;
+    }
+    if (this.customBackpack) {
+      const show3DPack = effBagIdx >= 7;
+      this.customBackpack.group.visible = show3DPack;
+      if (show3DPack) {
+        this.customBackpack.setStyle(Math.min(4, Math.max(2, effBagIdx - 5)));
+        if (customBag) {
+          const mat = getCustomOutfitMaterial(customBag);
+          this.customBackpack.group.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) {
+              const mesh = obj as THREE.Mesh;
+              if (!mesh.userData.__origMat) mesh.userData.__origMat = mesh.material;
+              mesh.material = mat;
+            }
+          });
+        } else {
+          this.customBackpack.group.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh && obj.userData.__origMat) {
+              (obj as THREE.Mesh).material = obj.userData.__origMat as THREE.Material;
+            }
+          });
+        }
+      }
+    }
+
+    // 6. Bottoms (Quần) & Shoes (Giày) — supports built-in AND custom JSON designs!
+    const rawBottomIdx = customBottom ? customBottom.baseIndex : selection.bottomIndex;
+    const bottomIdx = ((rawBottomIdx % this.bottomMeshes.length) + this.bottomMeshes.length) % this.bottomMeshes.length;
+    this.bottomMeshes.forEach((m, i) => {
+      m.visible = i === bottomIdx;
+      if (m.visible) this.applyMeshSpec(m, customBottom);
+    });
+
+    const rawShoesIdx = customShoes ? customShoes.baseIndex : selection.shoesIndex;
+    const shoesIdx = ((rawShoesIdx % this.shoesMeshes.length) + this.shoesMeshes.length) % this.shoesMeshes.length;
+    this.shoesMeshes.forEach((m, i) => {
+      m.visible = i === shoesIdx;
+      if (m.visible) this.applyMeshSpec(m, customShoes);
+    });
   }
 
   public fadeToAction(name: string, duration = 0.22): void {

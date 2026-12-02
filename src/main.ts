@@ -8,6 +8,7 @@ import { MultiplayerClient } from './net/MultiplayerClient';
 import { MultiplayerHUD } from './net/MultiplayerHUD';
 import { RemotePlayerManager } from './net/RemotePlayerManager';
 import { SupabaseService } from './net/SupabaseService';
+import { customOutfitRegistry } from './player/CustomOutfitSystem';
 import { PlayerProfileHUD } from './ui/PlayerProfileHUD';
 import { ProfileModal } from './ui/ProfileModal';
 import { UIManager } from './ui/UIManager';
@@ -169,6 +170,7 @@ void supabase.fetchWardrobeCategories().then((cats) => {
 });
 void supabase.fetchWardrobeCatalog().then((rows) => {
   if (rows.length > 0) {
+    customOutfitRegistry.registerFromCatalogRows(rows);
     wardrobeDrawer.setRemoteCatalog(rows);
   }
 });
