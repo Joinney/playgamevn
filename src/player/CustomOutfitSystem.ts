@@ -257,28 +257,41 @@ function drawElementOnCanvas(ctx: CanvasRenderingContext2D, el: OutfitGraphicEle
     ctx.font = style;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    if (stroke) {
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = sw;
-      ctx.strokeText(el.text, 0, 0);
-    }
-    ctx.fillStyle = color;
-    ctx.fillText(el.text, 0, 0);
+    ctx.lineJoin = 'miter';
 
     if (el.perforated) {
+      // Pro athletic jersey double-border (outer gold -> inner navy gap -> gold fill -> perforated mesh dots!)
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(14, Math.round(size * 0.13));
+      ctx.strokeText(el.text, 0, 0);
+
+      ctx.strokeStyle = stroke || '#0f1a4d';
+      ctx.lineWidth = Math.max(8, Math.round(size * 0.075));
+      ctx.strokeText(el.text, 0, 0);
+
+      ctx.fillStyle = color;
+      ctx.fillText(el.text, 0, 0);
+
       ctx.save();
       ctx.globalCompositeOperation = 'source-atop';
-      ctx.fillStyle = 'rgba(10, 18, 40, 0.38)';
+      ctx.fillStyle = 'rgba(15, 26, 77, 0.45)';
       const half = size * 1.4;
-      for (let py = -half; py <= half; py += 9) {
-        for (let px = -half; px <= half; px += 9) {
+      for (let py = -half; py <= half; py += 8) {
+        for (let px = -half; px <= half; px += 8) {
           ctx.beginPath();
-          ctx.arc(px, py, 1.8, 0, Math.PI * 2);
+          ctx.arc(px, py, 1.7, 0, Math.PI * 2);
           ctx.fill();
         }
       }
       ctx.restore();
+    } else {
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = sw;
+        ctx.strokeText(el.text, 0, 0);
+      }
+      ctx.fillStyle = color;
+      ctx.fillText(el.text, 0, 0);
     }
   } else if (el.kind === 'star') {
     drawStarPolygon(ctx, 0, 0, size * 0.5, size * 0.2);
@@ -311,24 +324,41 @@ function drawElementOnCanvas(ctx: CanvasRenderingContext2D, el: OutfitGraphicEle
     }
   } else if (el.kind === 'shield') {
     const r = size * 0.5;
+    // Outer golden laurel wreath arcs around the shield
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2.5, r * 0.14);
     ctx.beginPath();
-    ctx.moveTo(-r, -r * 0.9);
-    ctx.lineTo(r, -r * 0.9);
+    ctx.arc(0, r * 0.12, r * 1.28, Math.PI * 0.18, Math.PI * 0.82);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, r * 0.08, r * 1.22, Math.PI * 0.88, Math.PI * 1.15);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, r * 0.08, r * 1.22, -Math.PI * 0.15, Math.PI * 0.12);
+    ctx.stroke();
+
+    // Classic heraldic crest shield
+    ctx.beginPath();
+    ctx.moveTo(-r, -r * 0.88);
+    ctx.quadraticCurveTo(0, -r * 0.68, r, -r * 0.88);
     ctx.lineTo(r, r * 0.15);
     ctx.quadraticCurveTo(r, r * 0.9, 0, r * 1.25);
     ctx.quadraticCurveTo(-r, r * 0.9, -r, r * 0.15);
     ctx.closePath();
-    ctx.fillStyle = stroke || '#0f172a';
+    ctx.fillStyle = stroke || '#0f1a4d';
     ctx.fill();
     ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(3, r * 0.22);
+    ctx.lineWidth = Math.max(3, r * 0.18);
     ctx.stroke();
     if (el.text) {
       ctx.fillStyle = color;
-      ctx.font = `900 ${Math.round(r * 0.85)}px system-ui, sans-serif`;
+      ctx.font = `900 ${Math.round(r * 0.82)}px Georgia, serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(el.text.slice(0, 4), 0, r * 0.08);
+      ctx.fillText(el.text.slice(0, 4), 0, r * 0.04);
+      // Tiny star beneath monogram
+      drawStarPolygon(ctx, 0, r * 0.65, r * 0.2, r * 0.08);
+      ctx.fill();
     }
   }
 
