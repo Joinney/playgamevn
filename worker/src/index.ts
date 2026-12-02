@@ -63,6 +63,7 @@ export class LakeRoomDO extends DurableObject<Env> {
   private players = new Map<string, PlayerMetaState>();
   private socketSlotMap = new WeakMap<WebSocket, number>();
   private socketIdMap = new WeakMap<WebSocket, string>();
+  private lastPruneAt = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -119,15 +120,17 @@ export class LakeRoomDO extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
+    this.pruneGhostPlayers(true);
+
     const upgradeHeader = request.headers.get('Upgrade');
     if (upgradeHeader !== 'websocket') {
       return Response.json({
         ok: true,
-        playersOnline: this.ctx.getWebSockets().length
+        playersOnline: this.players.size
       });
     }
 
-    if (this.ctx.getWebSockets().length >= MAX_ROOM_PLAYERS) {
+    if (this.players.size >= MAX_ROOM_PLAYERS) {
       return new Response('Room is full', { status: 429 });
     }
 
@@ -234,10 +237,18 @@ export class LakeRoomDO extends DurableObject<Env> {
 
     // 2. ULTRA-FAST PING/PONG PATH (zero JSON.parse!)
     if (message.startsWith('{"type":"ping"')) {
+      const pid =
+        this.socketIdMap.get(ws) ??
+        (ws.deserializeAttachment() as SocketAttachment | null)?.playerId;
+      if (pid) {
+        const p = this.players.get(pid);
+        if (p) p.updatedAt = Date.now();
+      }
+      this.pruneGhostPlayers(false);
       try {
         ws.send(message.replace('"ping"', '"pong"'));
       } catch {
-        // ignore
+        this.handleDisconnect(ws);
       }
       return;
     }
@@ -335,10 +346,58 @@ export class LakeRoomDO extends DurableObject<Env> {
     this.handleDisconnect(ws);
   }
 
+  private pruneGhostPlayers(force: boolean): void {
+    const now = Date.now();
+    if (!force && now - this.lastPruneAt < 5000) return;
+    this.lastPruneAt = now;
+
+    const liveSocketIds = new Set<string>();
+    const staleSockets: WebSocket[] = [];
+    const GHOST_TIMEOUT_MS = 18000;
+
+    for (const client of this.ctx.getWebSockets()) {
+      const att = client.deserializeAttachment() as SocketAttachment | null;
+      if (!att?.playerId) {
+        staleSockets.push(client);
+        continue;
+      }
+      const p = this.players.get(att.playerId);
+      if (!p || now - p.updatedAt > GHOST_TIMEOUT_MS) {
+        staleSockets.push(client);
+      } else {
+        liveSocketIds.add(att.playerId);
+      }
+    }
+
+    for (const dead of staleSockets) {
+      try {
+        dead.close(1001, 'Idle timeout');
+      } catch {
+        // ignore
+      }
+      this.handleDisconnect(dead);
+    }
+
+    // Remove any orphaned player state that has no live WebSocket
+    for (const [id, p] of this.players.entries()) {
+      if (!liveSocketIds.has(id)) {
+        this.players.delete(id);
+        this.broadcastTextAll(
+          JSON.stringify({
+            type: 'leave',
+            playerId: id,
+            slot: p.slot
+          })
+        );
+      }
+    }
+  }
+
   private handleDisconnect(ws: WebSocket): void {
     const att = ws.deserializeAttachment() as SocketAttachment | null;
     if (!att) return;
-    this.players.delete(att.playerId);
+    const existed = this.players.delete(att.playerId);
+    if (!existed) return;
     this.broadcastTextExcept(
       ws,
       JSON.stringify({
@@ -350,35 +409,41 @@ export class LakeRoomDO extends DurableObject<Env> {
   }
 
   private broadcastBinaryExcept(sender: WebSocket, payload: ArrayBuffer): void {
+    const dead: WebSocket[] = [];
     for (const client of this.ctx.getWebSockets()) {
       if (client === sender) continue;
       try {
         client.send(payload);
       } catch {
-        // ignore closed sockets
+        dead.push(client);
       }
     }
+    for (const d of dead) this.handleDisconnect(d);
   }
 
   private broadcastTextExcept(sender: WebSocket, payload: string): void {
+    const dead: WebSocket[] = [];
     for (const client of this.ctx.getWebSockets()) {
       if (client === sender) continue;
       try {
         client.send(payload);
       } catch {
-        // ignore closed sockets
+        dead.push(client);
       }
     }
+    for (const d of dead) this.handleDisconnect(d);
   }
 
   private broadcastTextAll(payload: string): void {
+    const dead: WebSocket[] = [];
     for (const client of this.ctx.getWebSockets()) {
       try {
         client.send(payload);
       } catch {
-        // ignore closed sockets
+        dead.push(client);
       }
     }
+    for (const d of dead) this.handleDisconnect(d);
   }
 }
 

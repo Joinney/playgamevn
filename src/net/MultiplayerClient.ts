@@ -191,6 +191,7 @@ export class MultiplayerClient {
 
       ws.addEventListener('close', () => {
         if (this.ws === ws) this.ws = null;
+        this.clearAllRemotePlayers();
         this.scheduleReconnect();
       });
 
@@ -393,10 +394,19 @@ export class MultiplayerClient {
     }
   }
 
+  private clearAllRemotePlayers(): void {
+    if (this.remotePlayers.size === 0 && this.slotToId.size === 0) return;
+    const ids = Array.from(this.remotePlayers.keys());
+    this.remotePlayers.clear();
+    this.slotToId.clear();
+    for (const id of ids) {
+      this.onPlayerLeave?.(id);
+    }
+    this.onStatusChanged?.();
+  }
+
   public pruneStalePlayers(): void {
-    // On Cloudflare WS, the server sends immediate `leave` on disconnect.
-    // Don't kick backgrounded/idle tabs prematurely at 12s!
-    const timeoutMs = this.connectionMode === 'cloudflare-ws' ? 120000 : 12000;
+    const timeoutMs = this.connectionMode === 'cloudflare-ws' ? 25000 : 12000;
     const now = Date.now();
     let changed = false;
     for (const [id, p] of this.remotePlayers.entries()) {
@@ -498,12 +508,22 @@ export class MultiplayerClient {
       if (typeof data.selfSlot === 'number') {
         this.selfSlot = data.selfSlot;
       }
+      const nextIds = new Set<string>();
       for (const p of data.players as RemotePlayerState[]) {
         if (p?.id && p.id !== this.selfId) {
+          nextIds.add(p.id);
           if (typeof p.slot === 'number') {
             this.slotToId.set(p.slot, p.id);
           }
           this.remotePlayers.set(p.id, { ...p, updatedAt: Date.now() });
+        }
+      }
+      for (const existingId of Array.from(this.remotePlayers.keys())) {
+        if (!nextIds.has(existingId)) {
+          const old = this.remotePlayers.get(existingId);
+          if (old?.slot !== undefined) this.slotToId.delete(old.slot);
+          this.remotePlayers.delete(existingId);
+          this.onPlayerLeave?.(existingId);
         }
       }
       this.onStatusChanged?.();
