@@ -127,6 +127,16 @@ export class LakeRoomDO extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== 'string') return;
+    // Ultra-fast path for ping packets (zero JSON.parse / attachment overhead!)
+    if (message.startsWith('{"type":"ping"')) {
+      try {
+        ws.send(message.replace('"ping"', '"pong"'));
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     const att = ws.deserializeAttachment() as SocketAttachment | null;
     if (!att) return;
 
@@ -138,6 +148,27 @@ export class LakeRoomDO extends DurableObject<Env> {
     }
 
     const type = data.type;
+    // Direct WebRTC P2P signaling relay (offer / answer / ice) between two peers in the room
+    if (type === 'rtc' && typeof data.targetId === 'string') {
+      const targetId = data.targetId;
+      const forward = JSON.stringify({
+        type: 'rtc',
+        fromId: att.playerId,
+        signal: data.signal
+      });
+      for (const client of this.ctx.getWebSockets()) {
+        const cAtt = client.deserializeAttachment() as SocketAttachment | null;
+        if (cAtt?.playerId === targetId) {
+          try {
+            client.send(forward);
+          } catch {
+            // ignore
+          }
+          break;
+        }
+      }
+      return;
+    }
     if (type === 'state' && data.state && typeof data.state === 'object') {
       const incoming = data.state as Partial<PlayerNetState>;
       const cleanName =

@@ -69,10 +69,13 @@ export class MultiplayerClient {
 
   private ws: WebSocket | null = null;
   private bc: BroadcastChannel | null = null;
+  private peers = new Map<string, { pc: RTCPeerConnection; dc: RTCDataChannel | null }>();
+  public p2pPingMs: number | null = null;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
   private reconnectAttempt = 0;
   private lastSendMs = 0;
+  private lastWsSendMs = 0;
   private lastSig = '';
   private lastEventSig = '';
   private wsEndpoint: string | null = null;
@@ -97,8 +100,10 @@ export class MultiplayerClient {
     if (baseWs) {
       this.wsEndpoint = baseWs.replace(/\/+$/, '');
       this.connectWebSocket();
+      // Also open same-browser BroadcastChannel for instant <1ms sync between local tabs!
+      this.connectLocalBroadcastChannel(false);
     } else {
-      this.connectLocalBroadcastChannel();
+      this.connectLocalBroadcastChannel(true);
     }
 
     window.addEventListener('beforeunload', () => {
@@ -181,12 +186,24 @@ export class MultiplayerClient {
   private startPingLoop(): void {
     this.stopPingLoop();
     const sendPing = () => {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      if (this.hasOpenP2P()) {
+        for (const p of this.peers.values()) {
+          if (p.dc?.readyState === 'open') {
+            try {
+              p.dc.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+              return;
+            } catch {
+              // fallback to ws
+            }
+          }
+        }
+      }
+      if (this.ws && this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 1024) {
         this.ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
       }
     };
     sendPing();
-    this.pingTimer = window.setInterval(sendPing, 5000);
+    this.pingTimer = window.setInterval(sendPing, 3500);
   }
 
   private stopPingLoop(): void {
@@ -196,16 +213,133 @@ export class MultiplayerClient {
     }
   }
 
-  private connectLocalBroadcastChannel(): void {
-    this.connectionMode = 'local-tabs';
+  private connectLocalBroadcastChannel(setMode = true): void {
+    if (setMode) this.connectionMode = 'local-tabs';
     if (typeof BroadcastChannel === 'undefined') return;
+    if (this.bc) return;
     this.bc = new BroadcastChannel(`sanctuary-cove-mp-${this.roomId}`);
     this.bc.addEventListener('message', (ev) => {
       if (typeof ev.data === 'string') {
-        this.handleIncomingPayload(ev.data);
+        this.handleIncomingPayload(ev.data, true);
       }
     });
-    this.onStatusChanged?.();
+    if (setMode) this.onStatusChanged?.();
+  }
+
+  private hasOpenP2P(): boolean {
+    for (const p of this.peers.values()) {
+      if (p.dc && p.dc.readyState === 'open') return true;
+    }
+    return false;
+  }
+
+  private ensurePeerConnection(peerId: string): void {
+    if (typeof RTCPeerConnection === 'undefined') return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (this.peers.has(peerId)) return;
+
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    });
+    const entry: { pc: RTCPeerConnection; dc: RTCDataChannel | null } = { pc, dc: null };
+    this.peers.set(peerId, entry);
+
+    const bindChannel = (dc: RTCDataChannel) => {
+      entry.dc = dc;
+      dc.onmessage = (ev) => {
+        if (typeof ev.data === 'string') {
+          this.handleIncomingPayload(ev.data, true);
+        }
+      };
+      dc.onopen = () => {
+        try {
+          dc.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+        } catch {
+          // ignore
+        }
+        this.onStatusChanged?.();
+      };
+      dc.onclose = () => {
+        if (entry.dc === dc) entry.dc = null;
+      };
+    };
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate && this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(
+          JSON.stringify({ type: 'rtc', targetId: peerId, signal: { candidate: ev.candidate } })
+        );
+      }
+    };
+
+    pc.ondatachannel = (ev) => bindChannel(ev.channel);
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        this.closePeer(peerId);
+      }
+    };
+
+    // Deterministic initiator: lexicographically smaller ID creates the unreliable UDP DataChannel
+    if (this.selfId < peerId) {
+      const dc = pc.createDataChannel('game-udp', { ordered: false, maxRetransmits: 0 });
+      bindChannel(dc);
+      void pc
+        .createOffer()
+        .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+        .then((offer) => {
+          if (this.ws?.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'rtc', targetId: peerId, signal: { sdp: offer } }));
+          }
+        })
+        .catch(() => this.closePeer(peerId));
+    }
+  }
+
+  private async handleRtcSignal(fromId: string, signal: any): Promise<void> {
+    if (!signal || !fromId || fromId === this.selfId) return;
+    if (!this.peers.has(fromId)) {
+      this.ensurePeerConnection(fromId);
+    }
+    const entry = this.peers.get(fromId);
+    if (!entry) return;
+    const { pc } = entry;
+    try {
+      if (signal.sdp) {
+        await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        if (signal.sdp.type === 'offer') {
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          if (this.ws?.readyState === WebSocket.OPEN) {
+            this.ws.send(
+              JSON.stringify({ type: 'rtc', targetId: fromId, signal: { sdp: answer } })
+            );
+          }
+        }
+      } else if (signal.candidate) {
+        await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+      }
+    } catch {
+      // ignore transient ICE race errors
+    }
+  }
+
+  private closePeer(peerId: string): void {
+    const entry = this.peers.get(peerId);
+    if (!entry) return;
+    try {
+      entry.dc?.close();
+      entry.pc.close();
+    } catch {
+      // ignore
+    }
+    this.peers.delete(peerId);
+    if (!this.hasOpenP2P()) {
+      this.p2pPingMs = null;
+    }
   }
 
   private broadcastLocal(obj: Record<string, unknown>): void {
@@ -217,12 +351,43 @@ export class MultiplayerClient {
     }
   }
 
-  private sendRaw(obj: Record<string, unknown>): void {
+  private sendRaw(obj: Record<string, unknown>, isState = false): void {
     const payload = JSON.stringify(obj);
+
+    // 1. Same-browser instant local tab sync (<1ms)
+    if (this.bc) {
+      try {
+        this.bc.postMessage(payload);
+      } catch {
+        // ignore
+      }
+    }
+
+    // 2. Direct WebRTC P2P UDP DataChannel (unreliable, zero TCP head-of-line blocking, ~1-30ms!)
+    let sentP2P = false;
+    for (const p of this.peers.values()) {
+      if (p.dc && p.dc.readyState === 'open' && p.dc.bufferedAmount < 2048) {
+        try {
+          p.dc.send(payload);
+          sentP2P = true;
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    // 3. Cloudflare WebSocket fallback & room state sync — WITH strict anti-bufferbloat guard!
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      if (isState) {
+        // Never queue state packets if TCP socket buffer is backed up (eliminates 500-1200ms ping spikes!)
+        if (this.ws.bufferedAmount > 1024) return;
+        const now = performance.now();
+        // If P2P UDP is already delivering 50Hz directly, throttle WS backup to 4Hz (250ms) so WS stays ultra-light!
+        const wsMin = sentP2P ? 250 : 40;
+        if (now - this.lastWsSendMs < wsMin) return;
+        this.lastWsSendMs = now;
+      }
       this.ws.send(payload);
-    } else if (this.bc) {
-      this.bc.postMessage(payload);
     }
   }
 
@@ -262,7 +427,7 @@ export class MultiplayerClient {
       name: this.playerName,
       updatedAt: Date.now()
     };
-    this.sendRaw({ type: 'state', state: fullState });
+    this.sendRaw({ type: 'state', state: fullState }, true);
   }
 
   public sendChat(text: string): void {
@@ -324,7 +489,7 @@ export class MultiplayerClient {
     }
   }
 
-  private handleIncomingPayload(raw: string): void {
+  private handleIncomingPayload(raw: string, fromDirectP2P = false): void {
     let data: Record<string, unknown>;
     try {
       data = JSON.parse(raw) as Record<string, unknown>;
@@ -333,10 +498,28 @@ export class MultiplayerClient {
     }
 
     const type = data.type;
+    if (type === 'rtc' && typeof data.fromId === 'string') {
+      void this.handleRtcSignal(data.fromId, data.signal);
+      return;
+    }
+    if (type === 'ping' && fromDirectP2P && typeof data.ts === 'number') {
+      // Echo direct P2P UDP ping immediately for live P2P RTT readout
+      for (const p of this.peers.values()) {
+        if (p.dc?.readyState === 'open') {
+          try {
+            p.dc.send(JSON.stringify({ type: 'pong', ts: data.ts, p2p: true }));
+          } catch {
+            // ignore
+          }
+        }
+      }
+      return;
+    }
     if (type === 'welcome' && Array.isArray(data.players)) {
       for (const p of data.players as RemotePlayerState[]) {
         if (p?.id && p.id !== this.selfId) {
           this.remotePlayers.set(p.id, { ...p, updatedAt: Date.now() });
+          this.ensurePeerConnection(p.id);
         }
       }
       this.onStatusChanged?.();
@@ -346,9 +529,11 @@ export class MultiplayerClient {
       const isNew = !this.remotePlayers.has(st.id);
       this.remotePlayers.set(st.id, { ...st, updatedAt: Date.now() });
       if (isNew) {
+        this.ensurePeerConnection(st.id);
         this.onStatusChanged?.();
       }
     } else if (type === 'leave' && typeof data.playerId === 'string') {
+      this.closePeer(data.playerId);
       if (this.remotePlayers.delete(data.playerId)) {
         this.onPlayerLeave?.(data.playerId);
         this.onStatusChanged?.();
@@ -363,7 +548,12 @@ export class MultiplayerClient {
     } else if (type === 'pong' && typeof data.ts === 'number') {
       const rtt = Math.max(1, Math.round(performance.now() - data.ts));
       if (rtt < 5000) {
-        this.pingMs = this.pingMs === null ? rtt : Math.round(this.pingMs * 0.65 + rtt * 0.35);
+        if (data.p2p) {
+          this.p2pPingMs = rtt;
+          this.pingMs = rtt;
+        } else if (!this.hasOpenP2P()) {
+          this.pingMs = this.pingMs === null ? rtt : Math.round(this.pingMs * 0.65 + rtt * 0.35);
+        }
         this.onStatusChanged?.();
       }
     } else if (type === 'catch' && typeof data.fishName === 'string') {
