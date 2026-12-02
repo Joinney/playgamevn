@@ -462,6 +462,12 @@ function createSideOverlayTexture(elements: OutfitGraphicElement[]): THREE.Canva
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
 }
@@ -576,7 +582,10 @@ export function getCustomOutfitMaterial(spec: CustomOutfitSpec): THREE.MeshToonM
   const mat = new THREE.MeshToonMaterial({
     map: tex,
     gradientMap: getToonGradient(),
-    side: THREE.DoubleSide
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
   });
 
   const frontEls = collectElementsForSide(spec, 'front');
@@ -611,7 +620,7 @@ export function getCustomOutfitMaterial(spec: CustomOutfitSpec): THREE.MeshToonM
     const sleeveCol = new THREE.Color(sleeveColorHex || p);
     const stripeCol = new THREE.Color(stripeColorHex);
 
-    mat.customProgramCacheKey = () => 'custom-outfit-generic-zones-v2';
+    mat.customProgramCacheKey = () => 'custom-outfit-generic-zones-v3';
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uFrontMap = { value: frontTex };
       shader.uniforms.uBackMap = { value: backTex };
@@ -628,7 +637,13 @@ export function getCustomOutfitMaterial(spec: CustomOutfitSpec): THREE.MeshToonM
 
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vOutfitRestPos;`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOutfitRestPos = position;`);
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vOutfitRestPos = position;
+// Subtle 3.8mm outward shell offset in bind pose so underlying body skin NEVER pokes through during movement/animations!
+transformed += objectNormal * 0.0038;`
+        );
 
       shader.fragmentShader = shader.fragmentShader
         .replace(
@@ -651,7 +666,7 @@ uniform float uHasSleeveArt;`
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
-{
+if (gl_FrontFacing) {
   vec3 rp = vOutfitRestPos;
   float ax = abs(rp.x);
 
@@ -661,23 +676,23 @@ uniform float uHasSleeveArt;`
     diffuseColor.rgb = mix(diffuseColor.rgb, uSleeveColor, slBlend * 0.65);
   }
 
-  // 2. Optional raglan piping seam
-  if (uHasRaglan > 0.5 && ax > 0.068 && ax < 0.165) {
+  // 2. Optional raglan piping seam (cleanly bounded between collar and armpit)
+  if (uHasRaglan > 0.5 && ax > 0.072 && ax < 0.162 && rp.y > 1.165 && rp.y < 1.294) {
     float raglanY = 1.305 - (ax - 0.068) * 1.18;
-    float rag = 1.0 - smoothstep(0.0035, 0.006, abs(rp.y - raglanY));
+    float rag = 1.0 - smoothstep(0.0032, 0.0055, abs(rp.y - raglanY));
     diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, rag);
   }
 
-  // 3. Optional shoulder stripes (1, 2, or 3 stripes along sleeve centerline z = -0.066)
-  if (uStripeCount > 0.5 && ax > 0.09 && ax < 0.23) {
+  // 3. Optional shoulder stripes (stops cleanly above sleeve art at y = 1.225)
+  if (uStripeCount > 0.5 && ax > 0.092 && ax < 0.225 && rp.y > 1.225) {
     float az = abs(rp.z + 0.066);
     float ridgeY = 1.298 - (ax - 0.09) * 0.65;
-    if (az < 0.028 && rp.y > ridgeY - 0.032) {
+    if (az < 0.026 && rp.y > ridgeY - 0.030) {
       float sm = 0.0;
       if (uStripeCount < 1.5) {
         sm = 1.0 - smoothstep(0.006, 0.008, az);
       } else if (uStripeCount < 2.5) {
-        sm = smoothstep(0.004, 0.006, az) * (1.0 - smoothstep(0.014, 0.016, az));
+        sm = smoothstep(0.004, 0.006, az) * (1.0 - smoothstep(0.013, 0.015, az));
       } else {
         float mid = 1.0 - smoothstep(0.0035, 0.005, az);
         float side = smoothstep(0.010, 0.012, az) * (1.0 - smoothstep(0.018, 0.020, az));
@@ -687,10 +702,10 @@ uniform float uHasSleeveArt;`
     }
   }
 
-  // 4. Generic sleeve graphic canvas projection (any element with side = "sleeve")
+  // 4. Generic sleeve graphic canvas projection (raised cleanly above sleeve cuff hem!)
   if (uHasSleeveArt > 0.5 && ax > 0.185 && ax < 0.295) {
-    vec2 suv = vec2((rp.z + 0.066 + 0.05) / 0.10, (rp.y - 1.142) / 0.10);
-    if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0) {
+    vec2 suv = vec2((rp.z + 0.066 + 0.048) / 0.096, (rp.y - 1.158) / 0.096);
+    if (suv.x > 0.01 && suv.x < 0.99 && suv.y > 0.01 && suv.y < 0.99) {
       vec4 sg = texture2D(uSleeveMap, suv);
       diffuseColor.rgb = mix(diffuseColor.rgb, sg.rgb, sg.a);
     }
@@ -705,24 +720,33 @@ uniform float uHasSleeveArt;`
   }
 
   // 6. Generic front graphic canvas projection
-  if (rp.z > 0.015) {
-    vec2 fuv = vec2((rp.x + 0.17) / 0.34, (rp.y - 0.87) / 0.43);
-    if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
+  if (rp.z > 0.018) {
+    vec2 fuv = vec2((rp.x + 0.168) / 0.336, (rp.y - 0.875) / 0.425);
+    if (fuv.x > 0.01 && fuv.x < 0.99 && fuv.y > 0.01 && fuv.y < 0.99) {
       vec4 fg = texture2D(uFrontMap, fuv);
       diffuseColor.rgb = mix(diffuseColor.rgb, fg.rgb, fg.a);
     }
   }
 
   // 7. Generic back graphic canvas projection
-  if (rp.z < -0.015) {
-    vec2 buv = vec2((-rp.x + 0.17) / 0.34, (rp.y - 0.87) / 0.43);
-    if (buv.x > 0.0 && buv.x < 1.0 && buv.y > 0.0 && buv.y < 1.0) {
+  if (rp.z < -0.018) {
+    vec2 buv = vec2((-rp.x + 0.168) / 0.336, (rp.y - 0.875) / 0.425);
+    if (buv.x > 0.01 && buv.x < 0.99 && buv.y > 0.01 && buv.y < 0.99) {
       vec4 bg = texture2D(uBackMap, buv);
       diffuseColor.rgb = mix(diffuseColor.rgb, bg.rgb, bg.a);
     }
   }
 }`
         );
+    };
+  } else if (spec.category === 'top' || spec.category === 'bottom' || spec.category === 'shoes') {
+    // Also apply subtle 3.5mm anti-clipping shell offset to non-zone custom tops, bottoms & shoes!
+    mat.customProgramCacheKey = () => 'custom-outfit-shell-offset-v1';
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\ntransformed += objectNormal * 0.0035;`
+      );
     };
   }
 

@@ -203,8 +203,19 @@ export class MessengerSkinnedPlayer {
       map: atlasTex,
       gradientMap: outfitGrad,
       color: new THREE.Color(0.92, 0.92, 0.94),
-      side: THREE.DoubleSide
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1.8,
+      polygonOffsetUnits: -1.8
     });
+    // Subtle 2.6mm outward shell offset so built-in shirts/pants/shoes NEVER clip with body skin during movement!
+    this.material.customProgramCacheKey = () => 'builtin-outfit-shell-offset-v1';
+    this.material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\ntransformed += objectNormal * 0.0026;`
+      );
+    };
 
     // Bright, warm, healthy Vietnamese skin with subtle warm subsurface bounce so shadows stay luminous
     this.skinMaterial = new THREE.MeshToonMaterial({
