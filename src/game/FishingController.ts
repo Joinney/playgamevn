@@ -475,7 +475,6 @@ export class FishingController {
   public toggleSit(): string | null {
     if (this.mode !== 'play') return null;
     if (this.skiff.locomotionMode !== 'onFoot') return null;
-    if (this.fishingState !== 'idle') return null;
     if (this.skiff.isClimbing || this.isMantling || this.isCharJumping) return null;
 
     this.isSitting = !this.isSitting;
@@ -483,10 +482,12 @@ export class FishingController {
       this.charVelX = 0;
       this.charVelZ = 0;
       this.sound.playFootstep('sand', false);
-      return 'Đang ngồi nghỉ · Nhấn F hoặc WASD để đứng dậy';
+      return this.fishingState !== 'idle'
+        ? '🪑 Đang ngồi câu cá · Nhấn F để đứng lên'
+        : '🪑 Đang ngồi nghỉ · Click mặt nước để ngồi câu hoặc nhấn F / WASD để đứng dậy';
     }
     this.sound.playFootstep('sand', false);
-    return null;
+    return 'Đã đứng dậy';
   }
 
   public enterPrivateHome(ownerName?: string): void {
@@ -828,7 +829,7 @@ export class FishingController {
 
     if (
       this.isSitting &&
-      (hasMoveInput || this.fishingState !== 'idle' || this.skiff.locomotionMode !== 'onFoot')
+      (hasMoveInput || this.skiff.locomotionMode !== 'onFoot')
     ) {
       this.isSitting = false;
     }

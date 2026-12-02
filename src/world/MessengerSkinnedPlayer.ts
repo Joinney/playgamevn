@@ -1341,12 +1341,21 @@ export class MessengerSkinnedPlayer {
         this.currentActionName = '';
         }
 
-        // Dynamic braced athletic fishing stance: drops center of gravity & braces knees when pulling back against a fish!
-        const bracePull = THREE.MathUtils.clamp(-torsoPitch * 2.2, 0, 1);
-        this.root.position.set(0, -0.045 * bracePull, -0.03 * bracePull);
+        // Smoothly supports BOTH standing braced fishing AND seated lakeside fishing (`phím F`)!
+        const sitS = sitBlend * sitBlend * (3 - 2 * sitBlend);
+        const bracePull = THREE.MathUtils.clamp(-torsoPitch * 2.2, 0, 1) * (1 - sitS);
+        const pelvisRestY = this.restPositions[0]?.y ?? 0.92;
+        const sitDropY = -(pelvisRestY - 0.12) * this.root.scale.y;
+        const rootY = THREE.MathUtils.lerp(-0.045 * bracePull, sitDropY, sitS);
+        const rootZ = THREE.MathUtils.lerp(-0.03 * bracePull, 0.04, sitS);
+        this.root.position.set(0, rootY, rootZ);
+        this.root.rotation.set(-0.08 * sitS, 0, 0);
 
         if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
-        if (this.restQuaternions[0]) this.bones[0].quaternion.copy(this.restQuaternions[0]);
+        if (this.restQuaternions[0]) {
+          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.06 * sitS);
+          this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelv);
+        }
 
         this.bones[1].rotation.set(torsoPitch * 0.45, torsoYaw * 0.40, 0);
         this.bones[2].rotation.set(torsoPitch * 0.35, torsoYaw * 0.35, 0);
@@ -1354,39 +1363,42 @@ export class MessengerSkinnedPlayer {
         this.bones[4].rotation.set(-torsoPitch * 0.25, -torsoYaw * 0.15, 0);
         this.bones[5].rotation.set(-torsoPitch * 0.25, -torsoYaw * 0.15, 0);
 
-        // Athletic standing stance for fishing (braces harder during heavy fish pull):
-        if (this.restQuaternions[14] && this.restQuaternions[18]) {
-          const qHipR = new THREE.Quaternion().setFromAxisAngle(
-            new THREE.Vector3(1, 0, 0),
-            -0.16 - bracePull * 0.22
-          );
-          const qHipL = new THREE.Quaternion().setFromAxisAngle(
-            new THREE.Vector3(1, 0, 0),
-            0.08 - bracePull * 0.14
-          );
-          this.bones[14].quaternion.copy(this.restQuaternions[14]).multiply(qHipR);
-          this.bones[18].quaternion.copy(this.restQuaternions[18]).multiply(qHipL);
-        }
-        if (this.restQuaternions[15] && this.restQuaternions[19]) {
-          const qKneeR = new THREE.Quaternion().setFromAxisAngle(
-            new THREE.Vector3(1, 0, 0),
-            0.24 + bracePull * 0.34
-          );
-          const qKneeL = new THREE.Quaternion().setFromAxisAngle(
-            new THREE.Vector3(1, 0, 0),
-            0.04 + bracePull * 0.26
-          );
-          this.bones[15].quaternion.copy(this.restQuaternions[15]).multiply(qKneeR);
-          this.bones[19].quaternion.copy(this.restQuaternions[19]).multiply(qKneeL);
-        }
-        if (this.restQuaternions[16] && this.restQuaternions[20]) {
-          this.bones[16].quaternion.copy(this.restQuaternions[16]);
-          this.bones[20].quaternion.copy(this.restQuaternions[20]);
-        }
-        if (this.restQuaternions[17] && this.restQuaternions[21]) {
-          this.bones[17].quaternion.copy(this.restQuaternions[17]);
-          this.bones[21].quaternion.copy(this.restQuaternions[21]);
-        }
+        // Legs blend seamlessly between standing athletic brace (sitS=0) and cozy seated legs-forward pose (sitS=1)!
+        ([1, -1] as const).forEach((side) => {
+          const hipIdx = side > 0 ? 14 : 18;
+          const kneeIdx = side > 0 ? 15 : 19;
+          const ankleIdx = side > 0 ? 16 : 20;
+          const toeIdx = side > 0 ? 17 : 21;
+
+          const standHipX = side > 0 ? -0.16 - bracePull * 0.22 : 0.08 - bracePull * 0.14;
+          const standKneeX = side > 0 ? 0.24 + bracePull * 0.34 : 0.04 + bracePull * 0.26;
+
+          const sitHipX = side > 0 ? -1.72 : -1.66;
+          const sitHipSplay = -side * 0.17;
+          const sitKneeX = side > 0 ? 0.72 : 0.56;
+          const sitAnkleX = side > 0 ? -0.18 : -0.12;
+
+          const hipX = THREE.MathUtils.lerp(standHipX, sitHipX, sitS);
+          const hipZ = THREE.MathUtils.lerp(0, sitHipSplay, sitS);
+          const kneeX = THREE.MathUtils.lerp(standKneeX, sitKneeX, sitS);
+          const ankleX = THREE.MathUtils.lerp(0, sitAnkleX, sitS);
+
+          if (this.restQuaternions[hipIdx]) {
+            const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipX, 0, hipZ, 'XYZ'));
+            this.bones[hipIdx].quaternion.copy(this.restQuaternions[hipIdx]).multiply(qHip);
+          }
+          if (this.restQuaternions[kneeIdx]) {
+            const qKnee = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), kneeX);
+            this.bones[kneeIdx].quaternion.copy(this.restQuaternions[kneeIdx]).multiply(qKnee);
+          }
+          if (this.restQuaternions[ankleIdx]) {
+            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), ankleX);
+            this.bones[ankleIdx].quaternion.copy(this.restQuaternions[ankleIdx]).multiply(qAnkle);
+          }
+          if (this.restQuaternions[toeIdx]) {
+            this.bones[toeIdx].quaternion.copy(this.restQuaternions[toeIdx]);
+          }
+        });
 
         if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
         if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
