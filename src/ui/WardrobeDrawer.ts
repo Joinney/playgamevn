@@ -8,19 +8,33 @@ import {
   TOP_CATALOG
 } from '../data/catalog';
 import { FishingController } from '../game/FishingController';
+import { WardrobeCatalogRow, WardrobeItemCategory } from '../net/SupabaseService';
 
-type WardrobeCategory = 'top' | 'bag' | 'hat' | 'hair' | 'eye' | 'bottom' | 'shoes';
+type WardrobeCategory = WardrobeItemCategory;
 
-const TOP_SWATCHES = ['#f1f5f9', '#6e472b', '#22c55e', '#7c3aed', '#0ea5e9', '#f97316', '#ec4899', '#eab308', '#334155'];
+interface DrawerDisplayItem {
+  id: string;
+  itemIndex: number;
+  name: string;
+  swatchColor?: string | null;
+  accentColor?: string | null;
+}
+
+const TOP_SWATCHES = ['#f1f5f9', '#dc2626', '#f97316', '#4d7c5f', '#0ea5e9', '#b91c1c', '#ec4899', '#eab308', '#334155'];
 const BOTTOM_SWATCHES = ['#2a607a', '#3b5240', '#1e293b', '#854d0e', '#475569', '#991b1b', '#312e81'];
 const HAIR_SWATCHES = ['#1f2428', '#5c3a21', '#27272a', '#7c4a2d', '#d97706', '#334155', '#181c20'];
-const SHOE_SWATCHES = ['#e2e8f0', '#ef4444', '#1e293b', '#3b82f6', '#eab308', '#22c55e', '#8b5cf6'];
+const SHOE_SWATCHES = ['#e2e8f0', '#ef4444', '#1e293b', '#eab308', '#92400e', '#22c55e', '#8b5cf6'];
 const EYE_SWATCHES = ['#3b2014', '#1d6fa5', '#1f8a5b', '#c97818', '#7c48c4', '#cc243c'];
 
-function makeItemSvg(cat: WardrobeCategory, idx: number): string {
+function makeItemSvg(
+  cat: WardrobeCategory,
+  idx: number,
+  swatchColor?: string | null,
+  accentColor?: string | null
+): string {
   if (cat === 'top') {
-    const c = TOP_SWATCHES[idx % TOP_SWATCHES.length];
-    const accent = idx === 0 ? '#22b8aa' : 'rgba(15,23,42,0.28)';
+    const c = swatchColor || TOP_SWATCHES[idx % TOP_SWATCHES.length];
+    const accent = accentColor || (idx === 0 ? '#22b8aa' : 'rgba(15,23,42,0.28)');
     return `<svg viewBox="0 0 64 64" width="50" height="50">
       <path d="M20 12 L44 12 L56 24 L48 33 L43 28 L43 54 L21 54 L21 28 L16 33 L8 24 Z" fill="${c}" stroke="#263544" stroke-width="2.4" stroke-linejoin="round"/>
       <path d="M26 12 Q32 20 38 12" fill="none" stroke="${accent}" stroke-width="3.2" stroke-linecap="round"/>
@@ -46,7 +60,9 @@ function makeItemSvg(cat: WardrobeCategory, idx: number): string {
       ['#232830', '#3a414d', '#f5c542'], // 8: Black-gold pack
       ['#266da8', '#1b4e7a', '#f8fafc']  // 9: Ocean backpack
     ];
-    const [body, flap, buckle] = colors[idx % colors.length];
+    const [defBody, defFlap, buckle] = colors[idx % colors.length];
+    const body = swatchColor || defBody;
+    const flap = accentColor || defFlap;
     return `<svg viewBox="0 0 64 64" width="50" height="50">
       <path d="M22 18 C22 10, 42 10, 42 18" fill="none" stroke="${flap}" stroke-width="4" stroke-linecap="round"/>
       <rect x="15" y="18" width="34" height="36" rx="8" fill="${body}" stroke="#1e293b" stroke-width="2.4"/>
@@ -63,15 +79,16 @@ function makeItemSvg(cat: WardrobeCategory, idx: number): string {
       </svg>`;
     }
     if (idx === 4) {
-      // Beige Angler Bucket Hat
+      const brim = swatchColor || '#d8c39e';
+      const band = accentColor || '#3b6e52';
       return `<svg viewBox="0 0 64 64" width="50" height="50">
-        <path d="M18 36 L22 18 L42 18 L46 36 Z" fill="#d8c39e" stroke="#6b5437" stroke-width="2.2" stroke-linejoin="round"/>
-        <rect x="18" y="30" width="28" height="6" fill="#3b6e52"/>
-        <ellipse cx="32" cy="39" rx="24" ry="7" fill="#d8c39e" stroke="#6b5437" stroke-width="2.2"/>
+        <path d="M18 36 L22 18 L42 18 L46 36 Z" fill="${brim}" stroke="#6b5437" stroke-width="2.2" stroke-linejoin="round"/>
+        <rect x="18" y="30" width="28" height="6" fill="${band}"/>
+        <ellipse cx="32" cy="39" rx="24" ry="7" fill="${brim}" stroke="#6b5437" stroke-width="2.2"/>
       </svg>`;
     }
-    const c = idx === 2 ? '#252a32' : idx === 3 ? '#244785' : '#dc2626';
-    const d = idx === 2 ? '#111318' : idx === 3 ? '#152b54' : '#991b1b';
+    const c = swatchColor || (idx === 2 ? '#252a32' : idx === 3 ? '#244785' : '#dc2626');
+    const d = accentColor || (idx === 2 ? '#111318' : idx === 3 ? '#152b54' : '#991b1b');
     return `<svg viewBox="0 0 64 64" width="50" height="50">
       <path d="M14 40 C14 18, 50 18, 50 40 Z" fill="${c}" stroke="${d}" stroke-width="2.4"/>
       <path d="M46 35 L58 38 C59 42, 54 44, 46 42 Z" fill="${d}" stroke="${d}" stroke-width="2"/>
@@ -81,14 +98,14 @@ function makeItemSvg(cat: WardrobeCategory, idx: number): string {
     </svg>`;
   }
   if (cat === 'hair') {
-    const c = HAIR_SWATCHES[idx % HAIR_SWATCHES.length];
+    const c = swatchColor || HAIR_SWATCHES[idx % HAIR_SWATCHES.length];
     return `<svg viewBox="0 0 64 64" width="50" height="50">
       <ellipse cx="32" cy="39" rx="14" ry="15" fill="#f3cfa9" stroke="#7c5a3e" stroke-width="1.8"/>
       <path d="M15 36 C14 14, 50 14, 49 36 L44 29 L38 34 L32 27 L26 34 L20 29 Z" fill="${c}" stroke="#18181b" stroke-width="2" stroke-linejoin="round"/>
     </svg>`;
   }
   if (cat === 'eye') {
-    const iris = EYE_SWATCHES[idx % EYE_SWATCHES.length];
+    const iris = swatchColor || EYE_SWATCHES[idx % EYE_SWATCHES.length];
     return `<svg viewBox="0 0 64 64" width="50" height="50">
       <ellipse cx="32" cy="34" rx="22" ry="15" fill="#ffffff" stroke="#1e293b" stroke-width="2.6"/>
       <circle cx="32" cy="34" r="11" fill="${iris}"/>
@@ -99,17 +116,18 @@ function makeItemSvg(cat: WardrobeCategory, idx: number): string {
     </svg>`;
   }
   if (cat === 'bottom') {
-    const c = BOTTOM_SWATCHES[idx % BOTTOM_SWATCHES.length];
+    const c = swatchColor || BOTTOM_SWATCHES[idx % BOTTOM_SWATCHES.length];
     return `<svg viewBox="0 0 64 64" width="50" height="50">
       <path d="M18 12 L46 12 L50 52 L35 52 L32 30 L29 52 L14 52 Z" fill="${c}" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/>
       <line x1="18" y1="19" x2="46" y2="19" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>
     </svg>`;
   }
-  const c = SHOE_SWATCHES[idx % SHOE_SWATCHES.length];
+  const c = swatchColor || SHOE_SWATCHES[idx % SHOE_SWATCHES.length];
+  const lace = accentColor || '#ef4444';
   return `<svg viewBox="0 0 64 64" width="50" height="50">
     <path d="M14 26 L28 26 L36 38 L52 40 C55 41, 56 46, 54 48 L12 48 L12 30 Z" fill="${c}" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/>
     <rect x="12" y="45" width="43" height="5" rx="2.5" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>
-    <line x1="29" y1="32" x2="36" y2="33" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="29" y1="32" x2="36" y2="33" stroke="${lace}" stroke-width="2.5" stroke-linecap="round"/>
   </svg>`;
 }
 
@@ -132,6 +150,7 @@ export class WardrobeDrawer {
   private panel: HTMLDivElement;
   private open = false;
   private activeCat: WardrobeCategory = 'top';
+  private remoteCatalog: Partial<Record<WardrobeCategory, DrawerDisplayItem[]>> = {};
 
   public onOpenChanged?: (open: boolean) => void;
 
@@ -147,6 +166,54 @@ export class WardrobeDrawer {
     this.root.appendChild(this.panel);
 
     document.body.appendChild(this.root);
+  }
+
+  /**
+   * Hydrates the drawer from the dedicated Supabase `public.wardrobe_items` table
+   * so adding/editing/hiding items in the DB updates the wardrobe without code changes.
+   */
+  public setRemoteCatalog(rows: WardrobeCatalogRow[]): void {
+    if (!rows || rows.length === 0) return;
+    const grouped: Partial<Record<WardrobeCategory, DrawerDisplayItem[]>> = {};
+    for (const row of rows) {
+      const list = grouped[row.category] ?? [];
+      list.push({
+        id: row.id,
+        itemIndex: Number(row.item_index),
+        name: row.name,
+        swatchColor: row.swatch_color,
+        accentColor: row.accent_color
+      });
+      grouped[row.category] = list;
+    }
+    this.remoteCatalog = grouped;
+    if (this.open) {
+      this.render();
+    }
+  }
+
+  private getItemsForCategory(cat: WardrobeCategory): DrawerDisplayItem[] {
+    const remote = this.remoteCatalog[cat];
+    if (remote && remote.length > 0) return remote;
+    const fallback =
+      cat === 'top'
+        ? TOP_CATALOG
+        : cat === 'bag'
+          ? BAG_CATALOG
+          : cat === 'hat'
+            ? HAT_CATALOG
+            : cat === 'hair'
+              ? HAIR_CATALOG
+              : cat === 'eye'
+                ? EYE_CATALOG
+                : cat === 'bottom'
+                  ? BOTTOM_CATALOG
+                  : SHOES_CATALOG;
+    return fallback.map((it, idx) => ({
+      id: it.id,
+      itemIndex: idx,
+      name: it.name
+    }));
   }
 
   public isOpen(): boolean {
@@ -168,20 +235,7 @@ export class WardrobeDrawer {
     if (!this.open) return;
 
     const w = this.controller.saveState.wardrobe;
-    const items =
-      this.activeCat === 'top'
-        ? TOP_CATALOG
-        : this.activeCat === 'bag'
-          ? BAG_CATALOG
-          : this.activeCat === 'hat'
-            ? HAT_CATALOG
-            : this.activeCat === 'hair'
-              ? HAIR_CATALOG
-              : this.activeCat === 'eye'
-                ? EYE_CATALOG
-                : this.activeCat === 'bottom'
-                  ? BOTTOM_CATALOG
-                  : SHOES_CATALOG;
+    const items = this.getItemsForCategory(this.activeCat);
 
     const equippedIdx =
       this.activeCat === 'top'
@@ -207,12 +261,12 @@ export class WardrobeDrawer {
     ).join('');
 
     const cardsHtml = items
-      .map((item, idx) => {
-        const isEq = idx === equippedIdx;
+      .map((item) => {
+        const isEq = item.itemIndex === equippedIdx;
         return `
-        <button type="button" class="wd-item-card ${isEq ? 'equipped' : ''}" data-idx="${idx}" title="${item.name}">
+        <button type="button" class="wd-item-card ${isEq ? 'equipped' : ''}" data-idx="${item.itemIndex}" title="${item.name}">
           ${isEq ? '<span class="wd-equipped-badge">Đang mặc</span>' : ''}
-          <div class="wd-item-art">${makeItemSvg(this.activeCat, idx)}</div>
+          <div class="wd-item-art">${makeItemSvg(this.activeCat, item.itemIndex, item.swatchColor, item.accentColor)}</div>
           <div class="wd-item-name">${item.name}</div>
         </button>`;
       })

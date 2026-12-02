@@ -20,6 +20,21 @@ export interface LeaderboardEntry {
   total_caught: number;
 }
 
+export type WardrobeItemCategory = 'top' | 'bag' | 'hat' | 'hair' | 'eye' | 'bottom' | 'shoes';
+
+export interface WardrobeCatalogRow {
+  id: string;
+  category: WardrobeItemCategory;
+  item_index: number;
+  name: string;
+  swatch_color: string | null;
+  accent_color: string | null;
+  asset_url: string | null;
+  price: number;
+  is_active: boolean;
+  sort_order: number;
+}
+
 const LOCAL_AVATAR_KEY = 'sanctuary_cove_local_avatar_v1';
 
 /**
@@ -429,5 +444,21 @@ export class SupabaseService {
       .limit(limit);
     if (error || !data) return [];
     return data as LeaderboardEntry[];
+  }
+
+  /**
+   * Loads the live wardrobe catalog from the dedicated `public.wardrobe_items` table.
+   * Returns an empty array if offline or if the table has not been created yet (graceful local fallback).
+   */
+  public async fetchWardrobeCatalog(): Promise<WardrobeCatalogRow[]> {
+    if (!this.client) return [];
+    const { data, error } = await this.client
+      .from('wardrobe_items')
+      .select('id, category, item_index, name, swatch_color, accent_color, asset_url, price, is_active, sort_order')
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+      .order('item_index', { ascending: true });
+    if (error || !data) return [];
+    return data as WardrobeCatalogRow[];
   }
 }
