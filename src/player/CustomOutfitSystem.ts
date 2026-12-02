@@ -240,19 +240,19 @@ function createFrontOverlayTexture(front?: OutfitFrontDesign): THREE.CanvasTextu
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 132px Impact, "Arial Black", system-ui, sans-serif';
+      ctx.font = '900 158px Impact, "Arial Black", system-ui, sans-serif';
       ctx.lineJoin = 'miter';
       ctx.lineWidth = 10;
       ctx.strokeStyle = stroke;
-      ctx.strokeText(num, 256, 272);
+      ctx.strokeText(num, 256, 282);
       ctx.fillStyle = fg;
-      ctx.fillText(num, 256, 272);
+      ctx.fillText(num, 256, 282);
 
       // Perforated athletic mesh dots inside the gold digits
       ctx.globalCompositeOperation = 'source-atop';
       ctx.fillStyle = 'rgba(14, 25, 56, 0.42)';
-      for (let py = 195; py < 350; py += 9) {
-        for (let px = 140; px < 372; px += 9) {
+      for (let py = 195; py < 370; py += 9) {
+        for (let px = 125; px < 388; px += 9) {
           ctx.beginPath();
           ctx.arc(px, py, 1.8, 0, Math.PI * 2);
           ctx.fill();
@@ -504,37 +504,38 @@ uniform float uUseStar;`
   // 2. Thin diagonal raglan gold piping from neck to armpit
   if (uUseStripes > 0.5 && ax > 0.068 && ax < 0.165) {
     float raglanY = 1.305 - (ax - 0.068) * 1.18;
-    if (abs(rp.y - raglanY) < 0.0055) {
-      diffuseColor.rgb = uStripeColor;
+    float rag = 1.0 - smoothstep(0.0035, 0.006, abs(rp.y - raglanY));
+    diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, rag);
+  }
+
+  // 3. Smooth twin athletic stripes following the top ridge of the shoulder
+  if (uUseStripes > 0.5 && ax > 0.088 && ax < 0.215 && abs(rp.z) < 0.028) {
+    float ridgeY = 1.298 - (ax - 0.088) * 0.72;
+    if (rp.y > ridgeY - 0.022) {
+      float az = abs(rp.z);
+      float s1 = smoothstep(0.003, 0.005, az) * (1.0 - smoothstep(0.010, 0.012, az));
+      float s2 = smoothstep(0.016, 0.018, az) * (1.0 - smoothstep(0.023, 0.025, az));
+      diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, max(s1, s2));
     }
   }
 
-  // 3. Crisp twin athletic stripes ONLY along the top ridge of the shoulder
-  if (uUseStripes > 0.5 && ax > 0.088 && ax < 0.225 && rp.y > 1.215 && abs(rp.z) < 0.032) {
-    float s1 = step(0.004, abs(rp.z)) * (1.0 - step(0.013, abs(rp.z)));
-    float s2 = step(0.019, abs(rp.z)) * (1.0 - step(0.028, abs(rp.z)));
-    float st = max(s1, s2);
-    diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, st);
+  // 4. Crisp 5-point geometric star emblem on outer sleeve cap (true polygon SDF)
+  if (uUseStar > 0.5 && ax > 0.185 && ax < 0.285 && rp.y > 1.10 && rp.y < 1.20 && abs(rp.z) < 0.055) {
+    vec2 sp = vec2(rp.z / 0.032, (rp.y - 1.148) / 0.032);
+    float a5 = mod(atan(sp.x, sp.y) + 3.14159265, 1.25663706) - 0.62831853;
+    vec2 q = length(sp) * vec2(abs(sin(a5)), cos(a5));
+    // Sharp 5-point star half-edge line from outer tip (0, 1.0) to inner valley (0.24, 0.33)
+    float edge = dot(q - vec2(0.0, 1.0), normalize(vec2(0.67, 0.24)));
+    float starMask = 1.0 - smoothstep(-0.04, 0.04, edge);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, starMask);
   }
 
-  // 4. Five-point star emblem on outer sleeve cap
-  if (uUseStar > 0.5 && ax > 0.195 && ax < 0.285 && rp.y > 1.11 && rp.y < 1.20 && abs(rp.z) < 0.055) {
-    vec2 sp = vec2((rp.z) / 0.036, (rp.y - 1.155) / 0.036);
-    float ang = atan(sp.y, sp.x) + 1.570796;
-    float r = length(sp);
-    float starR = 0.50 + 0.38 * cos(5.0 * ang);
-    if (r < starR) {
-      diffuseColor.rgb = uStripeColor;
-    }
-  }
-
-  // 5. Thin V-Neck / Crew Collar ribbon (ONLY tight around the neck opening!)
-  if (uUseCollar > 0.5 && ax < 0.092) {
-    float vDip = step(0.01, rp.z) * 0.038 * (1.0 - clamp(ax / 0.075, 0.0, 1.0));
-    float collarBase = 1.295 - vDip;
-    if (rp.y > collarBase && rp.y < collarBase + 0.026) {
-      diffuseColor.rgb = uCollarColor;
-    }
+  // 5. Crisp hollow V-Neck collar ribbon (thin band following the V, NOT a solid triangle!)
+  if (uUseCollar > 0.5 && ax < 0.095) {
+    float vDip = step(0.01, rp.z) * 0.046 * (1.0 - clamp(ax / 0.072, 0.0, 1.0));
+    float collarMid = 1.304 - vDip;
+    float collarBand = 1.0 - smoothstep(0.008, 0.013, abs(rp.y - collarMid));
+    diffuseColor.rgb = mix(diffuseColor.rgb, uCollarColor, collarBand);
   }
 
   // 6. Front chest graphic overlay (80, logo, badge)
