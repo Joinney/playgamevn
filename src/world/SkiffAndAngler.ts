@@ -102,6 +102,7 @@ export class SkiffAndAngler {
   public fallTime = 0;
   public landRecoveryProgress = 0;
   public sitBlend = 0;
+  private fishingCrouchBlend = 0;
   public jumpHeight = 0;
   public jumpRatio = 0;
   public jumpLandRecoil = 0;
@@ -1852,9 +1853,16 @@ export class SkiffAndAngler {
               : 0.06;
 
       rig.root.rotation.set(0, 0, 0);
-      // Calibrated to MessengerSkinnedPlayer's 1.68m standing height (0.86m) and drops smoothly when seated (sitBlend -> 1)!
-      const sitEase = this.sitBlend * this.sitBlend * (3 - 2 * this.sitBlend);
-      rig.root.position.set(0, 0.86 - stanceFlex * 0.075 * (1 - sitEase) - sitEase * 0.72, sitEase * 0.04);
+      // Automatically crouch/kneel down (`ngồi khụy gối`) while waiting for a bite,
+      // then spring up quickly into a braced stance (`đứng khom lên`) when a fish bites & while reeling!
+      const targetCrouch = fishingState === 'waiting' ? 1 : 0;
+      const crouchRate = targetCrouch > 0.5 ? 3.8 : 9.0;
+      this.fishingCrouchBlend += (targetCrouch - this.fishingCrouchBlend) * Math.min(1, dt * crouchRate);
+      if (Math.abs(targetCrouch - this.fishingCrouchBlend) < 0.005) {
+        this.fishingCrouchBlend = targetCrouch;
+      }
+      const crouchS = this.fishingCrouchBlend * this.fishingCrouchBlend * (3 - 2 * this.fishingCrouchBlend);
+      rig.root.position.set(0, 0.86 - stanceFlex * 0.075 * (1 - crouchS) - crouchS * 0.34, crouchS * 0.03);
       rig.pelvisGroup.rotation.set(0, -0.08, 0);
 
       rig.leftHip.rotation.set(Math.PI / 2 - stanceFlex * 0.52 - 0.05, -0.08, -0.03);
@@ -2141,7 +2149,7 @@ export class SkiffAndAngler {
         0,
         0,
         0,
-        this.sitBlend
+        this.fishingCrouchBlend
       );
 
       this.bobberGroup.visible = true;
@@ -2202,6 +2210,7 @@ export class SkiffAndAngler {
     }
 
     // --- B2. Authentic `https://messenger.abeto.co/` Idle Fidget, Jump, Brisk Walk, Indie-Anime Run (`Shift`) & Wading ---
+    this.fishingCrouchBlend = 0;
     this.rodGroup.visible = false;
     this.fishingLineMesh.visible = false;
     this.bobberGroup.visible = false;

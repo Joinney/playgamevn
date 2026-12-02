@@ -1341,47 +1341,51 @@ export class MessengerSkinnedPlayer {
         this.currentActionName = '';
         }
 
-        // Smoothly supports BOTH standing braced fishing AND seated lakeside fishing (`phím F`)!
-        const sitS = sitBlend * sitBlend * (3 - 2 * sitBlend);
-        const bracePull = THREE.MathUtils.clamp(-torsoPitch * 2.2, 0, 1) * (1 - sitS);
-        const pelvisRestY = this.restPositions[0]?.y ?? 0.92;
-        const sitDropY = -(pelvisRestY - 0.12) * this.root.scale.y;
-        const rootY = THREE.MathUtils.lerp(-0.045 * bracePull, sitDropY, sitS);
-        const rootZ = THREE.MathUtils.lerp(-0.03 * bracePull, 0.04, sitS);
+        // Smoothly transitions between:
+        // - `crouchS -> 1` (waiting for bite): deep athletic riverside crouch / kneel (`ngồi khụy gối xuống`)
+        // - `crouchS -> 0` (bite / reeling / casting): springs up into braced khom/pulling stance (`đứng khom lên kéo cá`)!
+        const crouchS = sitBlend * sitBlend * (3 - 2 * sitBlend);
+        const bracePull = THREE.MathUtils.clamp(-torsoPitch * 2.2, 0, 1) * (1 - crouchS);
+        const rootY = THREE.MathUtils.lerp(-0.055 * bracePull, -0.34, crouchS);
+        const rootZ = THREE.MathUtils.lerp(-0.03 * bracePull, 0.04, crouchS);
         this.root.position.set(0, rootY, rootZ);
-        this.root.rotation.set(-0.08 * sitS, 0, 0);
+        this.root.rotation.set(0.08 * crouchS, 0, 0);
 
         if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
         if (this.restQuaternions[0]) {
-          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.06 * sitS);
+          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.10 * crouchS);
           this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelv);
         }
 
-        this.bones[1].rotation.set(torsoPitch * 0.45, torsoYaw * 0.40, 0);
-        this.bones[2].rotation.set(torsoPitch * 0.35, torsoYaw * 0.35, 0);
-        this.bones[3].rotation.set(torsoPitch * 0.20, torsoYaw * 0.25, 0);
-        this.bones[4].rotation.set(-torsoPitch * 0.25, -torsoYaw * 0.15, 0);
-        this.bones[5].rotation.set(-torsoPitch * 0.25, -torsoYaw * 0.15, 0);
+        const crouchLean = 0.14 * crouchS;
+        this.bones[1].rotation.set(torsoPitch * 0.45 + crouchLean * 0.45, torsoYaw * 0.40, 0);
+        this.bones[2].rotation.set(torsoPitch * 0.35 + crouchLean * 0.35, torsoYaw * 0.35, 0);
+        this.bones[3].rotation.set(torsoPitch * 0.20 + crouchLean * 0.20, torsoYaw * 0.25, 0);
+        this.bones[4].rotation.set(-(torsoPitch + crouchLean) * 0.32, -torsoYaw * 0.15, 0);
+        this.bones[5].rotation.set(-(torsoPitch + crouchLean) * 0.32, -torsoYaw * 0.15, 0);
 
-        // Legs blend seamlessly between standing athletic brace (sitS=0) and cozy seated legs-forward pose (sitS=1)!
+        // Legs blend between braced standing-khom pull (crouchS=0) and deep riverside crouch/kneel (crouchS=1)!
         ([1, -1] as const).forEach((side) => {
           const hipIdx = side > 0 ? 14 : 18;
           const kneeIdx = side > 0 ? 15 : 19;
           const ankleIdx = side > 0 ? 16 : 20;
           const toeIdx = side > 0 ? 17 : 21;
 
-          const standHipX = side > 0 ? -0.16 - bracePull * 0.22 : 0.08 - bracePull * 0.14;
-          const standKneeX = side > 0 ? 0.24 + bracePull * 0.34 : 0.04 + bracePull * 0.26;
+          // Braced standing-khom stance when pulling fish (`đứng khom lên kéo cá`)
+          const standHipX = side > 0 ? -0.22 - bracePull * 0.28 : 0.04 - bracePull * 0.18;
+          const standKneeX = side > 0 ? 0.32 + bracePull * 0.36 : 0.12 + bracePull * 0.28;
+          const standAnkleX = -(standHipX + standKneeX) * 0.45;
 
-          const sitHipX = side > 0 ? -1.72 : -1.66;
-          const sitHipSplay = -side * 0.17;
-          const sitKneeX = side > 0 ? 0.72 : 0.56;
-          const sitAnkleX = side > 0 ? -0.18 : -0.12;
+          // Deep riverside crouch / kneel (`ngồi khụy gối xuống chờ cá`)
+          const crouchHipX = side > 0 ? -1.32 : -1.12;
+          const crouchHipSplay = -side * 0.14;
+          const crouchKneeX = side > 0 ? 1.56 : 1.48;
+          const crouchAnkleX = side > 0 ? -0.28 : -0.34;
 
-          const hipX = THREE.MathUtils.lerp(standHipX, sitHipX, sitS);
-          const hipZ = THREE.MathUtils.lerp(0, sitHipSplay, sitS);
-          const kneeX = THREE.MathUtils.lerp(standKneeX, sitKneeX, sitS);
-          const ankleX = THREE.MathUtils.lerp(0, sitAnkleX, sitS);
+          const hipX = THREE.MathUtils.lerp(standHipX, crouchHipX, crouchS);
+          const hipZ = THREE.MathUtils.lerp(0, crouchHipSplay, crouchS);
+          const kneeX = THREE.MathUtils.lerp(standKneeX, crouchKneeX, crouchS);
+          const ankleX = THREE.MathUtils.lerp(standAnkleX, crouchAnkleX, crouchS);
 
           if (this.restQuaternions[hipIdx]) {
             const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipX, 0, hipZ, 'XYZ'));
