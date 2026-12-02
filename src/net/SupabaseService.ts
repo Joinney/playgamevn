@@ -122,6 +122,27 @@ export class SupabaseService {
     return this.client !== null;
   }
 
+  /**
+   * Synchronous check on boot: returns true if a Supabase auth session token is already
+   * stored in localStorage so signed-in users start directly inside their private home
+   * on frame 0 with ZERO outdoor lake flash!
+   */
+  public hasStoredSession(): boolean {
+    if (!this.client) return false;
+    try {
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+          const raw = window.localStorage.getItem(k);
+          if (raw && raw.includes('access_token')) return true;
+        }
+      }
+    } catch {
+      // ignore storage access errors
+    }
+    return false;
+  }
+
   public getAvatarUrl(): string | null {
     // When signed in, ONLY use the signed-in account's own cloud avatar (never leak local/previous user's avatar!)
     if (this.user) {

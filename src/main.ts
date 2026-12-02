@@ -148,8 +148,14 @@ supabase.onCloudProfileLoaded = (profile) => {
     mpClient.setPlayerName(profile.display_name);
   }
   controller.applyCloudProfile(profile);
-  // Every signed-in user spawns inside their own private house!
-  controller.enterPrivateHome(profile.display_name || mpClient.playerName);
+  // Every signed-in user spawns inside their own private house (avoid re-triggering if already inside on frame 0!)
+  if (!controller.isIndoors) {
+    controller.enterPrivateHome(profile.display_name || mpClient.playerName);
+  } else {
+    ui.showEnvironmentToast(
+      `🏠 Nhà riêng của ${profile.display_name || mpClient.playerName} · Đi ra cửa hoặc bấm E để ra hồ`
+    );
+  }
   mpHud.syncStatus();
   profileHud.sync();
 };
@@ -261,15 +267,19 @@ mapManager.registerMap({
   }
 });
 
-// Start in the Outdoor Cove map (persistent character is created ONCE and never recreated across map switches!)
-mapManager.switchMap('outdoor-cove', false);
-
 controller.onMapTransition = (mapId: GameMapId, message: string) => {
   mapManager.switchMap(mapId, true);
   targetUserZoom = THREE.MathUtils.clamp(targetUserZoom, MIN_ZOOM, getMaxZoom());
-  // Snap camera focus cleanly to the persistent character's new spawn position
+  // Snap BOTH camera lookAt and camera position cleanly so there is zero swoop/flash across maps!
   const focus = skiff.getActiveFocusWorldPos();
   camLookTarget.set(focus.x, focus.y, focus.z);
+  const snapDist = BASE_CAM_DIST * targetUserZoom * (mapId === 'villa-interior' ? 0.72 : 1.0);
+  camera.position.set(
+    focus.x + Math.sin(currentOrbitYaw) * Math.cos(currentOrbitPitch) * snapDist,
+    focus.y + Math.sin(currentOrbitPitch) * snapDist,
+    focus.z + Math.cos(currentOrbitYaw) * Math.cos(currentOrbitPitch) * snapDist
+  );
+  camera.lookAt(focus.x, focus.y, focus.z);
   ui.showEnvironmentToast(message);
 };
 
@@ -527,6 +537,14 @@ let wardrobeSpinOffset = 0;
 let currentActionZoom = 1.0;
 const BASE_CAM_DIST = 30.8;
 const clock = new THREE.Clock();
+
+// Synchronously boot directly into Private Home BEFORE frame 0 if a signed-in session already exists
+// (eliminates any flash of the outdoor lake or camera swoop on F5!), otherwise start guests on the lake!
+if (supabase.hasStoredSession()) {
+  controller.enterPrivateHome();
+} else {
+  mapManager.switchMap('outdoor-cove', false);
+}
 let perfFrameCount = 0;
 let perfTimeAccum = 0;
 let frameCounter = 0;
