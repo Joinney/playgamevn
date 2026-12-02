@@ -116,11 +116,11 @@ export function buildDetailedExportJson(
           'Schema JSON chuẩn cho trang phục 3D tùy chỉnh (không cố định mẫu). Giữ nguyên "type": "custom-outfit-v1".',
         categories: ['top', 'bottom', 'shoes', 'bag', 'hat', 'hair'],
         baseIndex_top: {
-          0: 'Áo khoác dáng rộng',
-          1: 'Áo khoác cổ bẻ',
-          2: 'Áo Hoodie có mũ sau gáy',
+          0: 'Áo khoác dáng rộng (dài tay)',
+          1: 'Áo khoác cổ bẻ (dài tay)',
+          2: 'Áo thun ngắn tay / Jersey thể thao',
           3: 'Áo sơ mi dã ngoại',
-          4: 'Áo thun ngắn tay / Jersey',
+          4: 'Áo Hoodie có mũ sau gáy',
           5: 'Áo gió thể thao'
         },
         patterns: ['solid', 'mesh', 'gradient', 'stripes', 'plaid', 'camo', 'polka', 'colorblock'],

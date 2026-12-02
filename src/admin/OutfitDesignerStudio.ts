@@ -21,10 +21,10 @@ import {
 const BASE_SHAPES: Record<Exclude<CustomOutfitCategory, 'eye'>, { idx: number; label: string }[]> = {
   top: [
     { idx: 0, label: 'Phom 0 — Áo Khoác Dáng Rộng (VDT)' },
-    { idx: 1, label: 'Phom 1 — Áo Khoác Cổ Bẻ' },
-    { idx: 2, label: 'Phom 2 — Áo Hoodie Có Mũ Sau Gáy' },
+    { idx: 1, label: 'Phom 1 — Áo Khoác Cổ Bẻ Dài Tay' },
+    { idx: 2, label: 'Phom 2 — Áo Thun Ngắn Tay / Jersey' },
     { idx: 3, label: 'Phom 3 — Áo Sơ Mi Dã Ngoại' },
-    { idx: 4, label: 'Phom 4 — Áo Thun Trẻ Trung' },
+    { idx: 4, label: 'Phom 4 — Áo Hoodie Có Mũ Sau Gáy' },
     { idx: 5, label: 'Phom 5 — Áo Gió Thể Thao' }
   ],
   bottom: [
