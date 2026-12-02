@@ -173,7 +173,7 @@ export class OutfitDesignerStudio {
           <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;color:#7dd3fc;">
             📋 Dán đoạn JSON do ChatGPT / Gemini tạo vào đây rồi bấm Áp dụng:
           </div>
-          <textarea id="des-paste-textarea" class="admin-textarea" rows="5" placeholder='Dán JSON vào đây (hỗ trợ cả dấu ```json ... ```)...'></textarea>
+          <textarea id="des-paste-textarea" class="admin-textarea" rows="5" placeholder='Dán đoạn JSON từ ChatGPT / Gemini vào đây...'></textarea>
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
             <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="des-paste-cancel">Đóng</button>
             <button type="button" class="admin-btn admin-btn-primary admin-btn-sm" id="des-paste-apply">✅ Áp dụng lên nhân vật 3D</button>
