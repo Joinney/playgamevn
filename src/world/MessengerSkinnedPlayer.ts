@@ -724,18 +724,37 @@ export class MessengerSkinnedPlayer {
     const E = S.clone().add(u.clone().multiplyScalar(L1 * cosS)).add(v.clone().multiplyScalar(L1 * sinS));
     const upperArmDir = E.clone().sub(S).normalize();
 
-    // Rotate shoulder local +Y bone axis to upperArmDir
-    shoulder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), upperArmDir);
+    // Preserve exact bind-pose axial twist on shoulder & elbow so sleeves NEVER wring/flare
+    // and bare elbows NEVER poke through ANY shirt, hoodie, jacket, or custom JSON outfit!
+    const shoulderIdx = this.bones.indexOf(shoulder);
+    const elbowIdx = this.bones.indexOf(elbow);
+    const restShoulderQ = (shoulderIdx >= 0 && this.restQuaternions[shoulderIdx])
+      ? this.restQuaternions[shoulderIdx]
+      : new THREE.Quaternion();
+    const localUpperAxis = elbow.position.lengthSq() > 1e-6
+      ? elbow.position.clone().normalize()
+      : new THREE.Vector3(0, 1, 0);
+    const restUpperDir = localUpperAxis.clone().applyQuaternion(restShoulderQ).normalize();
+    const swingShoulder = new THREE.Quaternion().setFromUnitVectors(restUpperDir, upperArmDir);
+    shoulder.quaternion.copy(swingShoulder).multiply(restShoulderQ);
     shoulder.updateMatrixWorld(true);
     elbow.updateMatrixWorld(true);
 
-    // Rotate elbow local +Y bone axis to point directly from actual elbowWorld to targetWorld
+    // Rotate elbow via minimal swing from rest-pose forearm direction
     const elbowWorld = elbow.getWorldPosition(new THREE.Vector3());
     const forearmDirWorld = targetWorld.clone().sub(elbowWorld).normalize();
     const qShoulderWorld = shoulder.getWorldQuaternion(new THREE.Quaternion());
     const forearmDirInShoulder = forearmDirWorld.clone().applyQuaternion(qShoulderWorld.invert()).normalize();
 
-    elbow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), forearmDirInShoulder);
+    const restElbowQ = (elbowIdx >= 0 && this.restQuaternions[elbowIdx])
+      ? this.restQuaternions[elbowIdx]
+      : new THREE.Quaternion();
+    const localForeAxis = wrist.position.lengthSq() > 1e-6
+      ? wrist.position.clone().normalize()
+      : new THREE.Vector3(0, 1, 0);
+    const restForeDir = localForeAxis.clone().applyQuaternion(restElbowQ).normalize();
+    const swingElbow = new THREE.Quaternion().setFromUnitVectors(restForeDir, forearmDirInShoulder);
+    elbow.quaternion.copy(swingElbow).multiply(restElbowQ);
     elbow.updateMatrixWorld(true);
     wrist.updateMatrixWorld(true);
   }
@@ -796,8 +815,8 @@ export class MessengerSkinnedPlayer {
       // strokeSin < 0: handles push forward towards bow -> torso & hips reach forward (+pitch, +z)
       // strokeSin > 0: handles pull backward towards stern -> torso & hips lean backward (-pitch, -z)
       const strokeSin = Math.sin(oarPhase);
-      const rowPitch = -strokeSin * 0.32 * oarActivity;
-      const surgeZ = -strokeSin * 0.045 * oarActivity;
+      const rowPitch = -strokeSin * 0.24 * oarActivity;
+      const surgeZ = -strokeSin * 0.038 * oarActivity;
 
       // Smoothly damp pelvisYaw so boat wave pitch / bobber micro-jitter NEVER causes seated legs to shake!
       const yawDiff = Math.atan2(Math.sin(pelvisYaw - this.smoothPelvisYaw), Math.cos(pelvisYaw - this.smoothPelvisYaw));
@@ -808,7 +827,7 @@ export class MessengerSkinnedPlayer {
 
       // Smooth continuous bench scoot (zero discontinuous threshold snapping!)
       const activeZ = -0.070 + Math.cos(stablePelvisYaw) * 0.055 + (isFishing ? 0 : surgeZ);
-      this.root.position.set(0, -0.37, activeZ);
+      this.root.position.set(0, -0.345, activeZ);
       this.root.rotation.set(0, stablePelvisYaw, 0);
 
       // 1. Pelvis (bone_0): Pitch slightly backward (-0.12 rad) so skirt sits on bench thwart
@@ -872,25 +891,28 @@ export class MessengerSkinnedPlayer {
       }
 
       // Two-Bone Analytic IK locking both palms onto oar handles / rod grips
+      // Natural tucked-down & slightly-back elbow poles prevent chicken-wing shoulder flaring!
       this.root.updateMatrixWorld(true);
       if (rightHandTargetWorld && leftHandTargetWorld) {
         const rightPole = isFishing
-          ? new THREE.Vector3(0.45, -0.80, -0.15)
-          : new THREE.Vector3(0.55, -0.70, -0.20);
+          ? new THREE.Vector3(0.32, -0.86, -0.25)
+          : new THREE.Vector3(0.24, -0.88, -0.40);
         const leftPole = isFishing
-          ? new THREE.Vector3(-0.45, -0.80, -0.15)
-          : new THREE.Vector3(-0.55, -0.70, -0.20);
+          ? new THREE.Vector3(-0.32, -0.86, -0.25)
+          : new THREE.Vector3(-0.24, -0.88, -0.40);
 
         this.solveTwoBoneIK(this.bones[7], this.bones[8], this.bones[9], rightHandTargetWorld, rightPole);
         this.solveTwoBoneIK(this.bones[11], this.bones[12], this.bones[13], leftHandTargetWorld, leftPole);
 
-        if (isFishing) {
-          this.bones[9].rotation.set(0.12, 0.0, 0.45);
-          this.bones[13].rotation.set(0.12, 0.0, -0.45);
-        } else {
-          // Wrists angled naturally wrapping around cylindrical wooden handles
-          this.bones[9].rotation.set(0.22, 0.0, 0.18);
-          this.bones[13].rotation.set(0.22, 0.0, -0.18);
+        if (this.restQuaternions[9] && this.restQuaternions[13]) {
+          const qWristR = new THREE.Quaternion().setFromEuler(
+            isFishing ? new THREE.Euler(0.12, 0.0, 0.35) : new THREE.Euler(0.16, 0.0, 0.14)
+          );
+          const qWristL = new THREE.Quaternion().setFromEuler(
+            isFishing ? new THREE.Euler(0.12, 0.0, -0.35) : new THREE.Euler(0.16, 0.0, -0.14)
+          );
+          this.bones[9].quaternion.copy(this.restQuaternions[9]).multiply(qWristR);
+          this.bones[13].quaternion.copy(this.restQuaternions[13]).multiply(qWristL);
         }
       }
     } else if (mode === 'swimming') {
