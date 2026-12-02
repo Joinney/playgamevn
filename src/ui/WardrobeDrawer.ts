@@ -8,9 +8,19 @@ import {
   TOP_CATALOG
 } from '../data/catalog';
 import { FishingController } from '../game/FishingController';
-import { WardrobeCatalogRow, WardrobeItemCategory } from '../net/SupabaseService';
+import {
+  WardrobeCatalogRow,
+  WardrobeCategoryRow,
+  WardrobeItemCategory
+} from '../net/SupabaseService';
 
 type WardrobeCategory = WardrobeItemCategory;
+
+function isImageUrl(val: string | null | undefined): boolean {
+  if (!val) return false;
+  const s = val.trim();
+  return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('/') || s.startsWith('data:image/');
+}
 
 interface DrawerDisplayItem {
   id: string;
@@ -152,6 +162,7 @@ export class WardrobeDrawer {
   private panel: HTMLDivElement;
   private open = false;
   private activeCat: WardrobeCategory = 'top';
+  private remoteCategories: { id: WardrobeCategory; label: string; icon: string }[] | null = null;
   private remoteCatalog: Partial<Record<WardrobeCategory, DrawerDisplayItem[]>> = {};
 
   public onOpenChanged?: (open: boolean) => void;
@@ -168,6 +179,21 @@ export class WardrobeDrawer {
     this.root.appendChild(this.panel);
 
     document.body.appendChild(this.root);
+  }
+
+  /**
+   * Hydrates the category tabs from `public.wardrobe_categories` (supports both emoji and image URLs!).
+   */
+  public setRemoteCategories(rows: WardrobeCategoryRow[]): void {
+    if (!rows || rows.length === 0) return;
+    this.remoteCategories = rows.map((r) => ({
+      id: r.ma_danh_muc,
+      label: r.ten_danh_muc,
+      icon: r.icon || '👕'
+    }));
+    if (this.open) {
+      this.render();
+    }
   }
 
   /**
@@ -257,19 +283,25 @@ export class WardrobeDrawer {
                   ? w.bottomIndex
                   : w.shoesIndex;
 
-    const topTabsHtml = CAT_TABS.map(
-      (t) => `
+    const tabs = this.remoteCategories ?? CAT_TABS;
+    const topTabsHtml = tabs
+      .map((t) => {
+        const iconHtml = isImageUrl(t.icon)
+          ? `<img src="${t.icon}" alt="${t.label}" referrerpolicy="no-referrer" style="width:24px;height:24px;object-fit:contain;border-radius:6px;" />`
+          : t.icon;
+        return `
       <button type="button" class="wd-top-tab ${this.activeCat === t.id ? 'active' : ''}" data-cat="${t.id}">
-        <span class="wd-tab-icon">${t.icon}</span>
+        <span class="wd-tab-icon">${iconHtml}</span>
         <span class="wd-tab-label">${t.label}</span>
-      </button>`
-    ).join('');
+      </button>`;
+      })
+      .join('');
 
     const cardsHtml = items
       .map((item) => {
         const isEq = item.itemIndex === equippedIdx;
         const artHtml = item.imageUrl
-          ? `<img src="${item.imageUrl}" alt="${item.name}" style="width:50px;height:50px;object-fit:contain;border-radius:8px;" />`
+          ? `<img src="${item.imageUrl}" alt="${item.name}" referrerpolicy="no-referrer" style="width:62px;height:62px;object-fit:contain;border-radius:10px;" />`
           : makeItemSvg(this.activeCat, item.itemIndex, item.swatchColor, item.accentColor);
         const tip = item.description ? `${item.name} — ${item.description}` : item.name;
         return `

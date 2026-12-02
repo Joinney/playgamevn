@@ -17,6 +17,12 @@ function esc(val: string | number | null | undefined): string {
     .replace(/"/g, '&quot;');
 }
 
+function isImgUrl(val: string | null | undefined): boolean {
+  if (!val) return false;
+  const s = val.trim();
+  return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('/') || s.startsWith('data:image/');
+}
+
 export class AdminDashboard {
   private section: SectionId = 'overview';
   private activeTable: AdminWardrobeTable = 'wardrobe_tops';
@@ -36,7 +42,8 @@ export class AdminDashboard {
     wardrobe_shoes: []
   };
 
-  private modalItem: {
+  /** Full-page Detail & Edit view for a wardrobe item */
+  private detailItem: {
     table: AdminWardrobeTable;
     isNew: boolean;
     row: Omit<AdminWardrobeItemRow, 'ngay_tao'>;
@@ -77,13 +84,16 @@ export class AdminDashboard {
     }
   }
 
-  private openItemModal(table: AdminWardrobeTable, existing?: AdminWardrobeItemRow): void {
+  private openItemDetail(table: AdminWardrobeTable, existing?: AdminWardrobeItemRow): void {
     const meta = WARDROBE_TABLE_META.find((m) => m.table === table)!;
     const rows = this.tableData[table];
     const nextIdx = rows.length > 0 ? Math.max(...rows.map((r) => r.item_index)) + 1 : 0;
     const nextCode = `${meta.prefix}_${String(nextIdx).padStart(2, '0')}`;
 
-    this.modalItem = {
+    this.section = 'wardrobe';
+    this.activeTable = table;
+    this.toastMsg = '';
+    this.detailItem = {
       table,
       isNew: !existing,
       row: existing
@@ -119,6 +129,118 @@ export class AdminDashboard {
     this.render();
   }
 
+  private renderDetailView(): string {
+    const d = this.detailItem!;
+    const r = d.row;
+    const meta = WARDROBE_TABLE_META.find((x) => x.table === d.table)!;
+    const hasImg = isImgUrl(r.anh_url);
+
+    return `
+      <div class="admin-panel">
+        <div class="admin-toolbar">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="btn-back-list">← Quay lại danh sách</button>
+            <strong style="font-size:15px;">
+              ${d.isNew ? `➕ Thêm ${meta.label} mới` : `👁️ Chi Tiết & Chỉnh Sửa: ${esc(r.ten || r.ma_do)}`}
+            </strong>
+            <code style="font-size:12px;color:#7dd3fc;">${esc(d.table)}</code>
+          </div>
+          ${
+            !d.isNew
+              ? `<button type="button" class="admin-btn admin-btn-danger admin-btn-sm" id="btn-detail-delete">🗑️ Xóa món đồ</button>`
+              : ''
+          }
+        </div>
+
+        <div class="admin-detail-grid">
+          <div class="admin-preview-card">
+            <div style="font-size:12px;font-weight:700;color:#7dd3fc;text-transform:uppercase;letter-spacing:0.05em;">
+              Xem trước ảnh trong Tủ Đồ
+            </div>
+            <div class="admin-preview-box" id="detail-preview-box">
+              ${
+                hasImg
+                  ? `<img id="detail-preview-img" src="${esc(r.anh_url)}" alt="${esc(r.ten)}" referrerpolicy="no-referrer" />`
+                  : `<div class="admin-preview-placeholder">${meta.icon}</div>`
+              }
+            </div>
+            <div class="admin-preview-meta" id="detail-img-status">
+              ${hasImg ? '🔗 Đang hiển thị ảnh từ link bên phải' : 'Chưa có ảnh — dán link ảnh hoặc upload từ máy'}
+            </div>
+            <div style="display:flex;gap:8px;width:100%;">
+              <label class="admin-btn admin-btn-primary admin-btn-sm" style="flex:1;cursor:pointer;">
+                📤 Upload ảnh từ máy
+                <input type="file" id="detail-img-file" accept="image/*" style="display:none;" />
+              </label>
+              <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="btn-clear-img" title="Xóa link ảnh">✕</button>
+            </div>
+            <div style="font-size:11.5px;color:#94a3b8;line-height:1.45;text-align:center;">
+              Hỗ trợ link ảnh trực tiếp (Google Photos <code>lh3.googleusercontent.com</code>, Imgur, Supabase Storage...) hoặc tải ảnh PNG/JPG từ máy.
+            </div>
+          </div>
+
+          <form id="detail-item-form" class="admin-form-grid">
+            <div class="admin-field">
+              <label>Mã đồ (Khóa chính PK)</label>
+              <input class="admin-input" name="ma_do" required value="${esc(r.ma_do)}" ${d.isNew ? '' : 'readonly'} />
+            </div>
+            <div class="admin-field">
+              <label>Chỉ số 3D trong game (item_index)</label>
+              <input type="number" class="admin-input" name="item_index" required value="${r.item_index}" />
+            </div>
+            <div class="admin-field full">
+              <label>Tên món đồ (ten)</label>
+              <input class="admin-input" name="ten" required placeholder="VD: Áo Khoác VDT Trắng" value="${esc(r.ten)}" />
+            </div>
+            <div class="admin-field full">
+              <label>Link ảnh món đồ (anh_url — dán link vào là xem trước ngay)</label>
+              <input
+                class="admin-input"
+                name="anh_url"
+                id="detail-anh-url"
+                placeholder="https://lh3.googleusercontent.com/..."
+                value="${esc(r.anh_url || '')}"
+              />
+            </div>
+            <div class="admin-field full">
+              <label>Link file 3D (model_url — tùy chọn .drc / .glb)</label>
+              <input class="admin-input" name="model_url" placeholder="/assets/models/..." value="${esc(r.model_url || '')}" />
+            </div>
+            <div class="admin-field">
+              <label>Màu chính dự phòng (mau_chinh)</label>
+              <input type="color" class="admin-input" name="mau_chinh" value="${esc(r.mau_chinh || '#38bdf8')}" style="height:40px;padding:4px;" />
+            </div>
+            <div class="admin-field">
+              <label>Màu phụ dự phòng (mau_phu)</label>
+              <input type="color" class="admin-input" name="mau_phu" value="${esc(r.mau_phu || '#1e293b')}" style="height:40px;padding:4px;" />
+            </div>
+            <div class="admin-field">
+              <label>Giá bán (xu)</label>
+              <input type="number" class="admin-input" name="gia" value="${r.gia}" min="0" />
+            </div>
+            <div class="admin-field">
+              <label>Thứ tự sắp xếp (thu_tu)</label>
+              <input type="number" class="admin-input" name="thu_tu" value="${r.thu_tu}" />
+            </div>
+            <div class="admin-field full">
+              <label>Mô tả chi tiết (mo_ta)</label>
+              <textarea class="admin-textarea" name="mo_ta" rows="3" placeholder="Mô tả hiển thị khi rê chuột vào món đồ...">${esc(r.mo_ta || '')}</textarea>
+            </div>
+            <div class="admin-field full">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="checkbox" name="dang_mo" ${r.dang_mo ? 'checked' : ''} />
+                <span>Hiển thị món đồ này trong Tủ Đồ game (dang_mo = true)</span>
+              </label>
+            </div>
+            <div class="full" style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
+              <button type="button" class="admin-btn admin-btn-ghost" id="btn-detail-cancel">Hủy</button>
+              <button type="submit" class="admin-btn admin-btn-primary">💾 Lưu thay đổi lên Supabase</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+  }
+
   public render(): void {
     const id = this.service.identity;
     if (!id) return;
@@ -131,7 +253,9 @@ export class AdminDashboard {
     const adminCount = this.players.filter((p) => p.role === 'admin').length;
 
     let bodyHtml = '';
-    if (this.section === 'overview') {
+    if (this.detailItem) {
+      bodyHtml = this.renderDetailView();
+    } else if (this.section === 'overview') {
       const catCards = WARDROBE_TABLE_META.map(
         (m) => `
         <div class="admin-stat-card" style="cursor:pointer;" data-jump-table="${m.table}">
@@ -191,8 +315,8 @@ export class AdminDashboard {
           <td><code>${esc(r.ma_do)}</code></td>
           <td>
             ${
-              r.anh_url
-                ? `<img class="admin-thumb" src="${esc(r.anh_url)}" alt="${esc(r.ten)}" />`
+              isImgUrl(r.anh_url)
+                ? `<img class="admin-thumb" src="${esc(r.anh_url)}" alt="${esc(r.ten)}" referrerpolicy="no-referrer" />`
                 : `<span class="admin-thumb">${meta.icon}</span>`
             }
           </td>
@@ -201,10 +325,6 @@ export class AdminDashboard {
             <div style="font-size:11.5px;color:#94a3b8;">${esc(r.mo_ta || '')}</div>
           </td>
           <td><code>${r.item_index}</code></td>
-          <td>
-            <span class="admin-swatch" style="background:${esc(r.mau_chinh || '#64748b')}"></span>
-            <span class="admin-swatch" style="background:${esc(r.mau_phu || '#1e293b')}"></span>
-          </td>
           <td>${r.gia} xu</td>
           <td>${r.thu_tu}</td>
           <td>
@@ -213,7 +333,7 @@ export class AdminDashboard {
             </span>
           </td>
           <td style="white-space:nowrap;">
-            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-edit="${esc(r.ma_do)}">✏️ Sửa</button>
+            <button type="button" class="admin-btn admin-btn-primary admin-btn-sm" data-edit="${esc(r.ma_do)}">👁️ Chi tiết / Sửa</button>
             <button type="button" class="admin-btn admin-btn-danger admin-btn-sm" data-del="${esc(r.ma_do)}">🗑️</button>
           </td>
         </tr>`
@@ -240,7 +360,6 @@ export class AdminDashboard {
                   <th>Ảnh</th>
                   <th>Tên & Mô tả</th>
                   <th>Index 3D</th>
-                  <th>Màu</th>
                   <th>Giá</th>
                   <th>Thứ tự</th>
                   <th>Trạng thái</th>
@@ -248,7 +367,7 @@ export class AdminDashboard {
                 </tr>
               </thead>
               <tbody>
-                ${rowsHtml || '<tr><td colspan="9" style="text-align:center;color:#94a3b8;padding:24px;">Chưa có dữ liệu trong bảng này.</td></tr>'}
+                ${rowsHtml || '<tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:24px;">Chưa có dữ liệu trong bảng này.</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -259,9 +378,26 @@ export class AdminDashboard {
           (c) => `
         <tr>
           <td><code>${esc(c.ma_danh_muc)}</code></td>
-          <td><input class="admin-input" data-cat-icon="${esc(c.ma_danh_muc)}" value="${esc(c.icon)}" style="width:68px;text-align:center;" /></td>
-          <td><input class="admin-input" data-cat-name="${esc(c.ma_danh_muc)}" value="${esc(c.ten_danh_muc)}" /></td>
-          <td><input type="number" class="admin-input" data-cat-order="${esc(c.ma_danh_muc)}" value="${c.thu_tu}" style="width:82px;" /></td>
+          <td>
+            <div id="cat-prev-${esc(c.ma_danh_muc)}">
+              ${
+                isImgUrl(c.icon)
+                  ? `<img class="admin-thumb" src="${esc(c.icon)}" alt="${esc(c.ten_danh_muc)}" referrerpolicy="no-referrer" />`
+                  : `<span class="admin-thumb">${esc(c.icon)}</span>`
+              }
+            </div>
+          </td>
+          <td>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input class="admin-input" data-cat-icon="${esc(c.ma_danh_muc)}" value="${esc(c.icon)}" placeholder="Dán link ảnh https://... hoặc emoji" style="min-width:210px;" />
+              <label class="admin-btn admin-btn-ghost admin-btn-sm" style="white-space:nowrap;cursor:pointer;" title="Upload ảnh danh mục từ máy">
+                📤 Ảnh
+                <input type="file" data-cat-upload="${esc(c.ma_danh_muc)}" accept="image/*" style="display:none;" />
+              </label>
+            </div>
+          </td>
+          <td><input class="admin-input" data-cat-name="${esc(c.ma_danh_muc)}" value="${esc(c.ten_danh_muc)}" style="min-width:120px;" /></td>
+          <td><input type="number" class="admin-input" data-cat-order="${esc(c.ma_danh_muc)}" value="${c.thu_tu}" style="width:74px;" /></td>
           <td>
             <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
               <input type="checkbox" data-cat-open="${esc(c.ma_danh_muc)}" ${c.dang_mo ? 'checked' : ''} />
@@ -278,15 +414,21 @@ export class AdminDashboard {
       bodyHtml = `
         <div class="admin-panel">
           <div class="admin-toolbar">
-            <strong>📂 Bảng Danh Mục Cha (<code>wardrobe_categories</code>)</strong>
+            <div>
+              <strong>📂 Bảng Danh Mục Cha (<code>wardrobe_categories</code>)</strong>
+              <div style="font-size:12px;color:#94a3b8;margin-top:3px;">
+                Dán link ảnh (kể cả Google Photos <code>lh3.googleusercontent.com</code>) hoặc bấm <strong>📤 Ảnh</strong> để tải từ máy rồi bấm <strong>💾 Lưu</strong>.
+              </div>
+            </div>
             <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="btn-refresh-all">🔄 Tải lại</button>
           </div>
           <div class="admin-table-wrap">
             <table class="admin-table">
               <thead>
                 <tr>
-                  <th>Mã danh mục (PK)</th>
-                  <th>Icon</th>
+                  <th>Mã (PK)</th>
+                  <th>Xem trước</th>
+                  <th>Link Ảnh / Icon</th>
                   <th>Tên danh mục</th>
                   <th>Thứ tự</th>
                   <th>Hiển thị</th>
@@ -305,7 +447,7 @@ export class AdminDashboard {
           <td>
             ${
               p.avatar_url
-                ? `<img class="admin-thumb" src="${esc(p.avatar_url)}" alt="" />`
+                ? `<img class="admin-thumb" src="${esc(p.avatar_url)}" alt="" referrerpolicy="no-referrer" />`
                 : `<span class="admin-thumb">🎣</span>`
             }
           </td>
@@ -349,8 +491,6 @@ export class AdminDashboard {
         </div>`;
     }
 
-    const modalHtml = this.modalItem ? this.renderModalHtml() : '';
-
     this.root.innerHTML = `
       <div class="admin-shell">
         <aside class="admin-sidebar">
@@ -362,10 +502,10 @@ export class AdminDashboard {
             </div>
           </div>
           <nav class="admin-nav">
-            <button type="button" class="admin-nav-btn ${this.section === 'overview' ? 'active' : ''}" data-sec="overview">📊 Tổng quan</button>
-            <button type="button" class="admin-nav-btn ${this.section === 'wardrobe' ? 'active' : ''}" data-sec="wardrobe">👕 Quản lý Tủ Đồ (7 bảng)</button>
-            <button type="button" class="admin-nav-btn ${this.section === 'categories' ? 'active' : ''}" data-sec="categories">📂 Danh Mục Tủ Đồ</button>
-            <button type="button" class="admin-nav-btn ${this.section === 'players' ? 'active' : ''}" data-sec="players">👥 Người Chơi & Role</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'overview' && !this.detailItem ? 'active' : ''}" data-sec="overview">📊 Tổng quan</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'wardrobe' || this.detailItem ? 'active' : ''}" data-sec="wardrobe">👕 Quản lý Tủ Đồ (7 bảng)</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'categories' && !this.detailItem ? 'active' : ''}" data-sec="categories">📂 Danh Mục Tủ Đồ</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'players' && !this.detailItem ? 'active' : ''}" data-sec="players">👥 Người Chơi & Role</button>
           </nav>
           <div style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
             <a href="/" class="admin-btn admin-btn-ghost admin-btn-sm" style="text-decoration:none;">🎮 Về trang Game</a>
@@ -393,88 +533,42 @@ export class AdminDashboard {
           </main>
         </div>
       </div>
-      ${modalHtml}
     `;
 
     this.bindEvents();
   }
 
-  private renderModalHtml(): string {
-    const m = this.modalItem!;
-    const r = m.row;
-    const meta = WARDROBE_TABLE_META.find((x) => x.table === m.table)!;
-    return `
-      <div class="admin-modal-backdrop" id="modal-backdrop">
-        <div class="admin-modal">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-            <h3 style="margin:0;font-size:16px;">${m.isNew ? `➕ Thêm ${meta.label} mới` : `✏️ Sửa ${esc(r.ma_do)}`}</h3>
-            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="modal-close">✕</button>
-          </div>
-          <form id="modal-item-form" class="admin-form-grid">
-            <div class="admin-field">
-              <label>Mã đồ (PK)</label>
-              <input class="admin-input" name="ma_do" required value="${esc(r.ma_do)}" ${m.isNew ? '' : 'readonly'} />
-            </div>
-            <div class="admin-field">
-              <label>Index 3D (item_index)</label>
-              <input type="number" class="admin-input" name="item_index" required value="${r.item_index}" />
-            </div>
-            <div class="admin-field full">
-              <label>Tên món đồ</label>
-              <input class="admin-input" name="ten" required placeholder="VD: Áo Khoác Mùa Đông" value="${esc(r.ten)}" />
-            </div>
-            <div class="admin-field full">
-              <label>Link ảnh thumbnail (anh_url) hoặc Upload ảnh lên Supabase Storage</label>
-              <div style="display:flex;gap:8px;">
-                <input class="admin-input" name="anh_url" id="modal-anh-url" placeholder="https://..." value="${esc(r.anh_url || '')}" />
-                <label class="admin-btn admin-btn-ghost admin-btn-sm" style="white-space:nowrap;cursor:pointer;">
-                  📤 Upload ảnh
-                  <input type="file" id="modal-img-file" accept="image/*" style="display:none;" />
-                </label>
-              </div>
-            </div>
-            <div class="admin-field full">
-              <label>Link file 3D (model_url — tùy chọn .drc/.glb)</label>
-              <input class="admin-input" name="model_url" placeholder="/assets/models/..." value="${esc(r.model_url || '')}" />
-            </div>
-            <div class="admin-field">
-              <label>Màu chính (mau_chinh)</label>
-              <input type="color" class="admin-input" name="mau_chinh" value="${esc(r.mau_chinh || '#38bdf8')}" style="height:40px;padding:4px;" />
-            </div>
-            <div class="admin-field">
-              <label>Màu phụ (mau_phu)</label>
-              <input type="color" class="admin-input" name="mau_phu" value="${esc(r.mau_phu || '#1e293b')}" style="height:40px;padding:4px;" />
-            </div>
-            <div class="admin-field">
-              <label>Giá bán (xu)</label>
-              <input type="number" class="admin-input" name="gia" value="${r.gia}" min="0" />
-            </div>
-            <div class="admin-field">
-              <label>Thứ tự sắp xếp (thu_tu)</label>
-              <input type="number" class="admin-input" name="thu_tu" value="${r.thu_tu}" />
-            </div>
-            <div class="admin-field full">
-              <label>Mô tả món đồ</label>
-              <textarea class="admin-textarea" name="mo_ta" rows="2">${esc(r.mo_ta || '')}</textarea>
-            </div>
-            <div class="admin-field full">
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                <input type="checkbox" name="dang_mo" ${r.dang_mo ? 'checked' : ''} />
-                <span>Hiển thị món đồ trong Tủ Đồ (dang_mo = true)</span>
-              </label>
-            </div>
-            <div class="full" style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
-              <button type="button" class="admin-btn admin-btn-ghost" id="modal-cancel">Hủy</button>
-              <button type="submit" class="admin-btn admin-btn-primary">💾 Lưu vào Supabase</button>
-            </div>
-          </form>
-        </div>
-      </div>`;
+  private updateDetailPreview(url: string): void {
+    const box = this.root.querySelector<HTMLElement>('#detail-preview-box');
+    const status = this.root.querySelector<HTMLElement>('#detail-img-status');
+    if (!box || !status || !this.detailItem) return;
+    const meta = WARDROBE_TABLE_META.find((x) => x.table === this.detailItem!.table)!;
+    const clean = url.trim();
+    if (!isImgUrl(clean)) {
+      box.innerHTML = `<div class="admin-preview-placeholder">${meta.icon}</div>`;
+      status.textContent = 'Chưa có ảnh — dán link ảnh hoặc upload từ máy';
+      return;
+    }
+
+    const img = document.createElement('img');
+    img.referrerPolicy = 'no-referrer';
+    img.src = clean;
+    img.alt = 'Preview';
+    status.textContent = '⏳ Đang tải ảnh xem trước...';
+    img.onload = () => {
+      status.textContent = `✅ Tải ảnh thành công (${img.naturalWidth}×${img.naturalHeight}px)`;
+    };
+    img.onerror = () => {
+      status.textContent = '⚠️ Không tải được ảnh từ link này — kiểm tra lại link hoặc quyền chia sẻ công khai!';
+    };
+    box.innerHTML = '';
+    box.appendChild(img);
   }
 
   private bindEvents(): void {
     this.root.querySelectorAll<HTMLButtonElement>('[data-sec]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        this.detailItem = null;
         this.section = btn.dataset.sec as SectionId;
         this.toastMsg = '';
         this.render();
@@ -483,6 +577,7 @@ export class AdminDashboard {
 
     this.root.querySelectorAll<HTMLElement>('[data-jump-table]').forEach((card) => {
       card.addEventListener('click', () => {
+        this.detailItem = null;
         this.activeTable = card.dataset.jumpTable as AdminWardrobeTable;
         this.section = 'wardrobe';
         this.render();
@@ -517,14 +612,14 @@ export class AdminDashboard {
     });
 
     this.root.querySelector('#btn-add-item')?.addEventListener('click', () => {
-      this.openItemModal(this.activeTable);
+      this.openItemDetail(this.activeTable);
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const maDo = btn.dataset.edit!;
         const row = this.tableData[this.activeTable].find((x) => x.ma_do === maDo);
-        if (row) this.openItemModal(this.activeTable, row);
+        if (row) this.openItemDetail(this.activeTable, row);
       });
     });
 
@@ -538,6 +633,43 @@ export class AdminDashboard {
           await this.reloadAll();
         } catch (err) {
           this.setToast(err instanceof Error ? err.message : 'Lỗi xóa dữ liệu.', true);
+        }
+      });
+    });
+
+    // Live category image preview & upload
+    this.root.querySelectorAll<HTMLInputElement>('[data-cat-icon]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const code = inp.dataset.catIcon!;
+        const prev = this.root.querySelector<HTMLElement>(`#cat-prev-${code}`);
+        if (!prev) return;
+        const val = inp.value.trim();
+        prev.innerHTML = isImgUrl(val)
+          ? `<img class="admin-thumb" src="${esc(val)}" alt="" referrerpolicy="no-referrer" />`
+          : `<span class="admin-thumb">${esc(val || '👕')}</span>`;
+      });
+    });
+
+    this.root.querySelectorAll<HTMLInputElement>('[data-cat-upload]').forEach((fileInp) => {
+      fileInp.addEventListener('change', async () => {
+        const file = fileInp.files?.[0];
+        if (!file) return;
+        const code = fileInp.dataset.catUpload as AdminCategoryRow['ma_danh_muc'];
+        try {
+          const uploadedUrl = await this.service.uploadWardrobeImage(code, `cat_${code}`, file);
+          const textInp = this.root.querySelector<HTMLInputElement>(`[data-cat-icon="${code}"]`);
+          if (textInp) {
+            textInp.value = uploadedUrl;
+            textInp.dispatchEvent(new Event('input'));
+          }
+          const cat = this.categories.find((c) => c.ma_danh_muc === code);
+          if (cat) {
+            await this.service.updateCategory({ ...cat, icon: uploadedUrl });
+            this.setToast(`✅ Đã tải ảnh lên & cập nhật danh mục "${cat.ten_danh_muc}"!`);
+            await this.reloadAll();
+          }
+        } catch (err) {
+          this.setToast(err instanceof Error ? err.message : 'Lỗi upload ảnh danh mục.', true);
         }
       });
     });
@@ -584,45 +716,69 @@ export class AdminDashboard {
       });
     });
 
-    // Modal handlers
-    if (this.modalItem) {
-      const closeModal = () => {
-        this.modalItem = null;
+    // Detail & Edit Page handlers
+    if (this.detailItem) {
+      const goBack = () => {
+        this.detailItem = null;
         this.render();
       };
-      this.root.querySelector('#modal-close')?.addEventListener('click', closeModal);
-      this.root.querySelector('#modal-cancel')?.addEventListener('click', closeModal);
-      this.root.querySelector('#modal-backdrop')?.addEventListener('click', (e) => {
-        if ((e.target as HTMLElement).id === 'modal-backdrop') closeModal();
-      });
+      this.root.querySelector('#btn-back-list')?.addEventListener('click', goBack);
+      this.root.querySelector('#btn-detail-cancel')?.addEventListener('click', goBack);
 
-      const fileInput = this.root.querySelector<HTMLInputElement>('#modal-img-file');
-      fileInput?.addEventListener('change', async () => {
-        const file = fileInput.files?.[0];
-        if (!file || !this.modalItem) return;
-        const maDoInput = this.root.querySelector<HTMLInputElement>('input[name="ma_do"]');
-        const urlInput = this.root.querySelector<HTMLInputElement>('#modal-anh-url');
+      this.root.querySelector('#btn-detail-delete')?.addEventListener('click', async () => {
+        if (!this.detailItem) return;
+        const { table, row } = this.detailItem;
+        if (!window.confirm(`Xóa vĩnh viễn món đồ "${row.ma_do}" khỏi bảng ${table}?`)) return;
         try {
-          const uploadedUrl = await this.service.uploadWardrobeImage(
-            this.modalItem.row.ma_danh_muc,
-            maDoInput?.value.trim() || this.modalItem.row.ma_do,
-            file
-          );
-          if (urlInput) urlInput.value = uploadedUrl;
-          this.modalItem.row.anh_url = uploadedUrl;
+          await this.service.deleteWardrobeItem(table, row.ma_do);
+          this.detailItem = null;
+          this.setToast(`🗑️ Đã xóa ${row.ma_do} thành công!`);
+          await this.reloadAll();
         } catch (err) {
-          window.alert(err instanceof Error ? err.message : 'Lỗi upload ảnh.');
+          this.setToast(err instanceof Error ? err.message : 'Lỗi xóa món đồ.', true);
         }
       });
 
-      const form = this.root.querySelector<HTMLFormElement>('#modal-item-form');
+      const urlInput = this.root.querySelector<HTMLInputElement>('#detail-anh-url');
+      urlInput?.addEventListener('input', () => {
+        this.updateDetailPreview(urlInput.value);
+      });
+
+      this.root.querySelector('#btn-clear-img')?.addEventListener('click', () => {
+        if (urlInput) urlInput.value = '';
+        if (this.detailItem) this.detailItem.row.anh_url = null;
+        this.updateDetailPreview('');
+      });
+
+      const fileInput = this.root.querySelector<HTMLInputElement>('#detail-img-file');
+      fileInput?.addEventListener('change', async () => {
+        const file = fileInput.files?.[0];
+        if (!file || !this.detailItem) return;
+        const maDoInput = this.root.querySelector<HTMLInputElement>('input[name="ma_do"]');
+        const status = this.root.querySelector<HTMLElement>('#detail-img-status');
+        if (status) status.textContent = '⏳ Đang upload ảnh lên Supabase Storage...';
+        try {
+          const uploadedUrl = await this.service.uploadWardrobeImage(
+            this.detailItem.row.ma_danh_muc,
+            maDoInput?.value.trim() || this.detailItem.row.ma_do,
+            file
+          );
+          if (urlInput) urlInput.value = uploadedUrl;
+          this.detailItem.row.anh_url = uploadedUrl;
+          this.updateDetailPreview(uploadedUrl);
+        } catch (err) {
+          if (status) status.textContent = `⚠️ ${err instanceof Error ? err.message : 'Lỗi upload ảnh'}`;
+        }
+      });
+
+      const form = this.root.querySelector<HTMLFormElement>('#detail-item-form');
       form?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (!this.modalItem) return;
+        if (!this.detailItem) return;
         const fd = new FormData(form);
         const payload: Omit<AdminWardrobeItemRow, 'ngay_tao'> = {
           ma_do: String(fd.get('ma_do') || '').trim(),
-          ma_danh_muc: this.modalItem.row.ma_danh_muc,
+          ma_danh_muc: this.detailItem.row.ma_danh_muc,
           item_index: Number(fd.get('item_index') ?? 0),
           ten: String(fd.get('ten') || '').trim(),
           anh_url: String(fd.get('anh_url') || '').trim() || null,
@@ -635,13 +791,13 @@ export class AdminDashboard {
           thu_tu: Number(fd.get('thu_tu') ?? 0)
         };
         try {
-          await this.service.upsertWardrobeItem(this.modalItem.table, payload);
+          await this.service.upsertWardrobeItem(this.detailItem.table, payload);
           const savedCode = payload.ma_do;
-          this.modalItem = null;
-          this.setToast(`✅ Đã lưu món đồ "${savedCode}" lên Supabase!`);
+          this.detailItem = null;
+          this.setToast(`✅ Đã lưu món đồ "${savedCode}" thành công!`);
           await this.reloadAll();
         } catch (err) {
-          window.alert(err instanceof Error ? err.message : 'Lỗi lưu dữ liệu.');
+          this.setToast(err instanceof Error ? err.message : 'Lỗi lưu dữ liệu.', true);
         }
       });
     }

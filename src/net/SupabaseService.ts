@@ -22,6 +22,14 @@ export interface LeaderboardEntry {
 
 export type WardrobeItemCategory = 'top' | 'bag' | 'hat' | 'hair' | 'eye' | 'bottom' | 'shoes';
 
+export interface WardrobeCategoryRow {
+  ma_danh_muc: WardrobeItemCategory;
+  ten_danh_muc: string;
+  icon: string;
+  thu_tu: number;
+  dang_mo: boolean;
+}
+
 export interface WardrobeCatalogRow {
   ma_do: string;
   ma_danh_muc: WardrobeItemCategory;
@@ -446,6 +454,17 @@ export class SupabaseService {
       .limit(limit);
     if (error || !data) return [];
     return data as LeaderboardEntry[];
+  }
+
+  public async fetchWardrobeCategories(): Promise<WardrobeCategoryRow[]> {
+    if (!this.client) return [];
+    const { data, error } = await this.client
+      .from('wardrobe_categories')
+      .select('ma_danh_muc, ten_danh_muc, icon, thu_tu, dang_mo')
+      .eq('dang_mo', true)
+      .order('thu_tu', { ascending: true });
+    if (error || !data) return [];
+    return data as WardrobeCategoryRow[];
   }
 
   /**

@@ -161,7 +161,12 @@ supabase.onSignedOut = () => {
   ui.showEnvironmentToast('Đã đăng xuất · Chuyển về chế độ khách');
 };
 void supabase.init(mpClient.playerName, controller.saveState);
-// Load dynamic wardrobe catalog from dedicated `public.wardrobe_items` table
+// Load dynamic wardrobe categories & catalog from normalized Supabase tables
+void supabase.fetchWardrobeCategories().then((cats) => {
+  if (cats.length > 0) {
+    wardrobeDrawer.setRemoteCategories(cats);
+  }
+});
 void supabase.fetchWardrobeCatalog().then((rows) => {
   if (rows.length > 0) {
     wardrobeDrawer.setRemoteCatalog(rows);
