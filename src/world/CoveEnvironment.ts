@@ -353,8 +353,8 @@ export class CoveEnvironment {
   }
 
   public setSize(width: number, height: number, _dpr: number): void {
-    const rtW = Math.max(2, Math.floor(width * 0.5));
-    const rtH = Math.max(2, Math.floor(height * 0.5));
+    const rtW = Math.max(2, Math.floor(width * 0.38));
+    const rtH = Math.max(2, Math.floor(height * 0.38));
     this.refractionRT.setSize(rtW, rtH);
   }
 

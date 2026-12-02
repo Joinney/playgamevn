@@ -291,9 +291,9 @@ export class RemotePlayerManager {
       }
     }
 
-    // Frame-rate-independent exponential smoothing (butter-smooth at 60Hz / 120Hz / 144Hz!)
-    const posLerp = 1 - Math.exp(-15.0 * dt);
-    const rotLerp = 1 - Math.exp(-13.5 * dt);
+    // Ultra-crisp frame-rate-independent smoothing for 30Hz realtime network packets
+    const posLerp = 1 - Math.exp(-20.0 * dt);
+    const rotLerp = 1 - Math.exp(-18.0 * dt);
     const nowMs = Date.now();
 
     for (const state of remoteStates.values()) {
@@ -322,8 +322,8 @@ export class RemotePlayerManager {
         ent.lastNetTs = state.updatedAt;
       }
 
-      // Gentle dead-reckoning lead (max 110ms) bridges gaps between 20Hz packets seamlessly
-      const leadSec = THREE.MathUtils.clamp((nowMs - ent.lastNetTs) / 1000, 0, 0.11);
+      // Tight dead-reckoning lead (max 75ms) keeps 30Hz motion crisp with zero rubber-banding overshoot!
+      const leadSec = THREE.MathUtils.clamp((nowMs - ent.lastNetTs) / 1000, 0, 0.075);
       const targetBoatX = state.boatX + ent.velBoatX * leadSec;
       const targetBoatZ = state.boatZ + ent.velBoatZ * leadSec;
       const targetX = state.x + ent.velX * leadSec;
@@ -364,10 +364,21 @@ export class RemotePlayerManager {
       ent.curZ += (targetZ - ent.curZ) * posLerp;
       ent.curYaw += wrapAngle(state.yaw - ent.curYaw) * rotLerp;
 
-      ent.curOarPhase += (state.oarPhase - ent.curOarPhase) * posLerp;
       ent.curOarActivity += (state.oarActivity - ent.curOarActivity) * posLerp;
-      ent.curLocoPhase += (state.locoPhase - ent.curLocoPhase) * posLerp;
       ent.curLocoSpeed += (state.locoSpeed - ent.curLocoSpeed) * posLerp;
+      // Advance limb/oar phase continuously at local 60 FPS and softly phase-lock to network packets (zero limb stutter!)
+      if (state.locomotionMode === 'boating' && ent.curOarActivity > 0.1) {
+        ent.curOarPhase += dt * 3.8 * ent.curOarActivity;
+        ent.curOarPhase += (state.oarPhase - ent.curOarPhase) * (1 - Math.exp(-8.0 * dt));
+      } else {
+        ent.curOarPhase += (state.oarPhase - ent.curOarPhase) * posLerp;
+      }
+      if (ent.curLocoSpeed > 0.1) {
+        ent.curLocoPhase += dt * (state.locomotionMode === 'swimming' ? 4.4 : 7.5) * Math.min(1.4, ent.curLocoSpeed);
+        ent.curLocoPhase += (state.locoPhase - ent.curLocoPhase) * (1 - Math.exp(-8.0 * dt));
+      } else {
+        ent.curLocoPhase += (state.locoPhase - ent.curLocoPhase) * posLerp;
+      }
 
       // Distance-based shadow culling: full crisp shadows nearby, skip shadow pass for far players (> 28m)
       if (localFocusPos) {

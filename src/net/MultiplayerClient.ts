@@ -74,6 +74,7 @@ export class MultiplayerClient {
   private reconnectAttempt = 0;
   private lastSendMs = 0;
   private lastSig = '';
+  private lastEventSig = '';
   private wsEndpoint: string | null = null;
 
   public onStatusChanged?: () => void;
@@ -227,17 +228,36 @@ export class MultiplayerClient {
 
   public publishLocalState(state: Omit<RemotePlayerState, 'id' | 'name' | 'updatedAt'>): void {
     const now = performance.now();
-    // Adaptive sync rate: 20Hz (50ms) when moving/acting for ultra-smooth realtime motion,
-    // dropping to 2Hz (500ms) heartbeat when idle to save bandwidth & CPU!
-    const sig = `${state.mapId}_${state.locomotionMode}_${Math.round(state.boatX * 25)}_${Math.round(state.boatZ * 25)}_${Math.round(state.boatYaw * 25)}_${Math.round(state.x * 25)}_${Math.round(state.y * 25)}_${Math.round(state.z * 25)}_${Math.round(state.yaw * 25)}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${this.playerName}`;
+    // Discrete instant-burst signature (0ms delay when jumping, casting, biting, reeling, switching map/mode/wardrobe!)
+    const eventSig = `${state.mapId}_${state.locomotionMode}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${state.wardrobe.hatIndex ?? 0}_${state.wardrobe.bagIndex ?? 0}_${state.wardrobe.eyeIndex ?? 0}_${this.playerName}`;
+    const isDiscreteEvent = eventSig !== this.lastEventSig;
+
+    // Continuous motion signature: 30Hz (33ms) when moving for ultra-crisp realtime sync, 2.5Hz (400ms) idle heartbeat
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const sig = `${eventSig}_${Math.round(state.boatX * 30)}_${Math.round(state.boatZ * 30)}_${Math.round(state.boatYaw * 30)}_${Math.round(state.x * 30)}_${Math.round(state.y * 30)}_${Math.round(state.z * 30)}_${Math.round(state.yaw * 30)}_${Math.round(state.locoSpeed * 10)}_${Math.round(state.oarActivity * 10)}`;
     const changed = sig !== this.lastSig;
-    const minInterval = changed ? 50 : 500;
+    const minInterval = isDiscreteEvent ? 0 : changed ? 33 : 400;
     if (now - this.lastSendMs < minInterval) return;
+
     this.lastSendMs = now;
     this.lastSig = sig;
+    this.lastEventSig = eventSig;
 
     const fullState: RemotePlayerState = {
       ...state,
+      boatX: r2(state.boatX),
+      boatZ: r2(state.boatZ),
+      boatYaw: r2(state.boatYaw),
+      oarPhase: r2(state.oarPhase),
+      oarActivity: r2(state.oarActivity),
+      x: r2(state.x),
+      y: r2(state.y),
+      z: r2(state.z),
+      yaw: r2(state.yaw),
+      locoSpeed: r2(state.locoSpeed),
+      locoPhase: r2(state.locoPhase),
+      bobberX: r2(state.bobberX),
+      bobberZ: r2(state.bobberZ),
       id: this.selfId,
       name: this.playerName,
       updatedAt: Date.now()

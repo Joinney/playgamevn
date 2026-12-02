@@ -73,7 +73,7 @@ export class CovePostProcessor {
 
     const renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
       type: THREE.HalfFloatType,
-      samples: 2
+      samples: 0
     });
 
     this.composer = new EffectComposer(renderer, renderTarget);
