@@ -3,6 +3,7 @@ import { FishingPhase, LocomotionMode, SkiffColorwayId, WardrobeSelection } from
 
 export interface RemotePlayerState {
   id: string;
+  slot?: number;
   name: string;
   mapId: GameMapId;
   locomotionMode: LocomotionMode;
@@ -38,47 +39,71 @@ export interface MultiplayerChatMessage {
 export type ConnectionMode = 'cloudflare-ws' | 'local-tabs' | 'connecting';
 
 const NAME_STORAGE_KEY = 'sanctuary_cove_player_name_v1';
+const BINARY_STATE_MAGIC = 0x01;
+const BINARY_STATE_BYTES = 60; // 4-byte header + 14 x Float32 (56 bytes)
+
+const LOCO_ENCODE: Record<LocomotionMode, number> = {
+  boating: 0,
+  onFoot: 1,
+  wading: 2,
+  swimming: 3
+};
+const LOCO_DECODE: LocomotionMode[] = ['boating', 'onFoot', 'wading', 'swimming'];
+
+const FISH_ENCODE: Record<FishingPhase, number> = {
+  idle: 0,
+  casting: 1,
+  waiting: 2,
+  bite: 3,
+  reeling: 4,
+  leaping: 5,
+  caught: 6
+};
+const FISH_DECODE: FishingPhase[] = ['idle', 'casting', 'waiting', 'bite', 'reeling', 'leaping', 'caught'];
+
+function generateSessionId(): string {
+  return `p_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 function generateDefaultName(): string {
-  const saved = window.localStorage.getItem(NAME_STORAGE_KEY);
-  if (saved && saved.trim()) return saved.trim().slice(0, 20);
+  const saved = window.localStorage.getItem(NAME_STORAGE_KEY)?.trim();
+  if (saved) return saved.slice(0, 20);
   const num = Math.floor(100 + Math.random() * 900);
   return `Cần Thủ #${num}`;
 }
 
-function generateSessionId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID().slice(0, 12);
-  }
-  return `p_${Math.random().toString(36).slice(2, 10)}`;
-}
-
 /**
- * Realtime Multiplayer Network Client (`src/net/MultiplayerClient.ts`).
- * - Primary transport: Cloudflare Worker + Durable Object WebSocket (`VITE_MULTIPLAYER_WS_URL`).
- * - Instant zero-config fallback: Browser `BroadcastChannel` so opening 2 tabs on localhost
- *   lets you immediately see & test live multiplayer rowing, walking, fishing & chat!
+ * Pure 100% Binary WebSocket Realtime Client (`src/net/MultiplayerClient.ts`).
+ * - ZERO WebRTC P2P / Symmetric NAT conflicts (100% stable Cloudflare Durable Objects APAC WebSocket)
+ * - 60-byte Float32Array Binary motion packets (9x smaller than JSON, zero JSON.parse on server/client!)
+ * - Strict 20Hz (50ms) motion throttle + 0ms instant discrete event burst + anti-bufferbloat guard
+ * - Separate low-frequency JSON `meta` packet sent ONLY when name/wardrobe/boat colorway changes
  */
 export class MultiplayerClient {
   public readonly selfId = generateSessionId();
+  public selfSlot = 0;
   public playerName: string;
   public roomId = 'sanctuary-vn-1';
-  public connectionMode: ConnectionMode = 'local-tabs';
+  public connectionMode: ConnectionMode = 'connecting';
   public pingMs: number | null = null;
   public readonly remotePlayers = new Map<string, RemotePlayerState>();
 
+  private slotToId = new Map<number, string>();
   private ws: WebSocket | null = null;
   private bc: BroadcastChannel | null = null;
-  private peers = new Map<string, { pc: RTCPeerConnection; dc: RTCDataChannel | null }>();
-  public p2pPingMs: number | null = null;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
   private reconnectAttempt = 0;
   private lastSendMs = 0;
-  private lastWsSendMs = 0;
-  private lastSig = '';
+  private lastMotionSig = '';
   private lastEventSig = '';
+  private lastMetaSig = '';
   private wsEndpoint: string | null = null;
+
+  // Reusable 60-byte binary buffer (zero GC allocations per packet!)
+  private txBuf = new ArrayBuffer(BINARY_STATE_BYTES);
+  private txBytes = new Uint8Array(this.txBuf);
+  private txFloats = new Float32Array(this.txBuf, 4, 14);
 
   public onStatusChanged?: () => void;
   public onChatMessage?: (msg: MultiplayerChatMessage) => void;
@@ -100,14 +125,18 @@ export class MultiplayerClient {
     if (baseWs) {
       this.wsEndpoint = baseWs.replace(/\/+$/, '');
       this.connectWebSocket();
-      // Also open same-browser BroadcastChannel for instant <1ms sync between local tabs!
-      this.connectLocalBroadcastChannel(false);
     } else {
-      this.connectLocalBroadcastChannel(true);
+      this.connectLocalBroadcastChannel();
     }
 
     window.addEventListener('beforeunload', () => {
-      this.broadcastLocal({ type: 'leave', playerId: this.selfId });
+      if (this.bc) {
+        try {
+          this.bc.postMessage(JSON.stringify({ type: 'leave', playerId: this.selfId }));
+        } catch {
+          // ignore
+        }
+      }
       try {
         this.ws?.close();
       } catch {
@@ -121,6 +150,7 @@ export class MultiplayerClient {
     if (!clean) return;
     this.playerName = clean;
     window.localStorage.setItem(NAME_STORAGE_KEY, clean);
+    this.lastMetaSig = ''; // Force immediate metadata sync
     this.onStatusChanged?.();
   }
 
@@ -138,18 +168,23 @@ export class MultiplayerClient {
 
     try {
       const ws = new WebSocket(wsUrl);
+      ws.binaryType = 'arraybuffer';
       this.ws = ws;
 
       ws.addEventListener('open', () => {
         this.reconnectAttempt = 0;
         this.connectionMode = 'cloudflare-ws';
+        this.lastMetaSig = ''; // Immediately publish wardrobe & name on connect
         this.startPingLoop();
         this.onStatusChanged?.();
       });
 
       ws.addEventListener('message', (ev) => {
-        if (typeof ev.data !== 'string') return;
-        this.handleIncomingPayload(ev.data);
+        if (ev.data instanceof ArrayBuffer) {
+          this.handleBinaryMotion(ev.data);
+        } else if (typeof ev.data === 'string') {
+          this.handleTextPayload(ev.data);
+        }
       });
 
       ws.addEventListener('close', () => {
@@ -186,24 +221,12 @@ export class MultiplayerClient {
   private startPingLoop(): void {
     this.stopPingLoop();
     const sendPing = () => {
-      if (this.hasOpenP2P()) {
-        for (const p of this.peers.values()) {
-          if (p.dc?.readyState === 'open') {
-            try {
-              p.dc.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
-              return;
-            } catch {
-              // fallback to ws
-            }
-          }
-        }
-      }
-      if (this.ws && this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 1024) {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 512) {
         this.ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
       }
     };
     sendPing();
-    this.pingTimer = window.setInterval(sendPing, 3500);
+    this.pingTimer = window.setInterval(sendPing, 4000);
   }
 
   private stopPingLoop(): void {
@@ -213,221 +236,109 @@ export class MultiplayerClient {
     }
   }
 
-  private connectLocalBroadcastChannel(setMode = true): void {
-    if (setMode) this.connectionMode = 'local-tabs';
+  private connectLocalBroadcastChannel(): void {
+    this.connectionMode = 'local-tabs';
     if (typeof BroadcastChannel === 'undefined') return;
-    if (this.bc) return;
     this.bc = new BroadcastChannel(`sanctuary-cove-mp-${this.roomId}`);
     this.bc.addEventListener('message', (ev) => {
       if (typeof ev.data === 'string') {
-        this.handleIncomingPayload(ev.data, true);
+        this.handleTextPayload(ev.data);
       }
     });
-    if (setMode) this.onStatusChanged?.();
+    this.onStatusChanged?.();
   }
 
-  private hasOpenP2P(): boolean {
-    for (const p of this.peers.values()) {
-      if (p.dc && p.dc.readyState === 'open') return true;
-    }
-    return false;
-  }
+  /**
+   * Publishes local player state:
+   * - Metadata (name, boat colorway, wardrobe) sent via lightweight JSON ONLY when changed!
+   * - Motion (position, yaw, limb/oar phase, flags) packed into a 60-byte Binary Float32Array
+   *   throttled cleanly to 20Hz (50ms) when moving, 0ms instant on discrete actions, and 0.5Hz (2s) idle heartbeat!
+   */
+  public publishLocalState(state: Omit<RemotePlayerState, 'id' | 'name' | 'updatedAt'>): void {
+    const now = performance.now();
 
-  private ensurePeerConnection(peerId: string): void {
-    if (typeof RTCPeerConnection === 'undefined') return;
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    if (this.peers.has(peerId)) return;
-
-    const pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' }
-      ]
-    });
-    const entry: { pc: RTCPeerConnection; dc: RTCDataChannel | null } = { pc, dc: null };
-    this.peers.set(peerId, entry);
-
-    const bindChannel = (dc: RTCDataChannel) => {
-      entry.dc = dc;
-      dc.onmessage = (ev) => {
-        if (typeof ev.data === 'string') {
-          this.handleIncomingPayload(ev.data, true);
-        }
-      };
-      dc.onopen = () => {
-        try {
-          dc.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
-        } catch {
-          // ignore
-        }
-        this.onStatusChanged?.();
-      };
-      dc.onclose = () => {
-        if (entry.dc === dc) entry.dc = null;
-      };
-    };
-
-    pc.onicecandidate = (ev) => {
-      if (ev.candidate && this.ws?.readyState === WebSocket.OPEN) {
-        this.ws.send(
-          JSON.stringify({ type: 'rtc', targetId: peerId, signal: { candidate: ev.candidate } })
-        );
-      }
-    };
-
-    pc.ondatachannel = (ev) => bindChannel(ev.channel);
-
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        this.closePeer(peerId);
-      }
-    };
-
-    // Deterministic initiator: lexicographically smaller ID creates the unreliable UDP DataChannel
-    if (this.selfId < peerId) {
-      const dc = pc.createDataChannel('game-udp', { ordered: false, maxRetransmits: 0 });
-      bindChannel(dc);
-      void pc
-        .createOffer()
-        .then((offer) => pc.setLocalDescription(offer).then(() => offer))
-        .then((offer) => {
-          if (this.ws?.readyState === WebSocket.OPEN) {
-            this.ws.send(JSON.stringify({ type: 'rtc', targetId: peerId, signal: { sdp: offer } }));
+    // 1. Metadata sync (ONLY when name / colorway / wardrobe changes!)
+    const metaSig = `${this.playerName}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${state.wardrobe.hatIndex ?? 0}_${state.wardrobe.bagIndex ?? 0}_${state.wardrobe.eyeIndex ?? 0}`;
+    if (metaSig !== this.lastMetaSig && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.lastMetaSig = metaSig;
+      this.ws.send(
+        JSON.stringify({
+          type: 'meta',
+          meta: {
+            name: this.playerName,
+            colorway: state.colorway,
+            wardrobe: state.wardrobe
           }
         })
-        .catch(() => this.closePeer(peerId));
+      );
     }
-  }
 
-  private async handleRtcSignal(fromId: string, signal: any): Promise<void> {
-    if (!signal || !fromId || fromId === this.selfId) return;
-    if (!this.peers.has(fromId)) {
-      this.ensurePeerConnection(fromId);
-    }
-    const entry = this.peers.get(fromId);
-    if (!entry) return;
-    const { pc } = entry;
-    try {
-      if (signal.sdp) {
-        await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-        if (signal.sdp.type === 'offer') {
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          if (this.ws?.readyState === WebSocket.OPEN) {
-            this.ws.send(
-              JSON.stringify({ type: 'rtc', targetId: fromId, signal: { sdp: answer } })
-            );
-          }
-        }
-      } else if (signal.candidate) {
-        await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
-      }
-    } catch {
-      // ignore transient ICE race errors
-    }
-  }
+    // 2. Binary motion throttle: 20Hz (50ms) active, 0ms discrete jump/cast/mode, 2000ms idle keepalive
+    const eventSig = `${state.mapId}_${state.locomotionMode}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}`;
+    const isDiscreteEvent = eventSig !== this.lastEventSig;
 
-  private closePeer(peerId: string): void {
-    const entry = this.peers.get(peerId);
-    if (!entry) return;
-    try {
-      entry.dc?.close();
-      entry.pc.close();
-    } catch {
-      // ignore
-    }
-    this.peers.delete(peerId);
-    if (!this.hasOpenP2P()) {
-      this.p2pPingMs = null;
-    }
-  }
+    const motionSig = `${eventSig}_${Math.round(state.boatX * 25)}_${Math.round(state.boatZ * 25)}_${Math.round(state.boatYaw * 25)}_${Math.round(state.x * 25)}_${Math.round(state.y * 25)}_${Math.round(state.z * 25)}_${Math.round(state.yaw * 25)}_${Math.round(state.locoSpeed * 10)}_${Math.round(state.oarActivity * 10)}`;
+    const moved = motionSig !== this.lastMotionSig;
+    const minInterval = isDiscreteEvent ? 0 : moved ? 50 : 2000;
+    if (now - this.lastSendMs < minInterval) return;
 
-  private broadcastLocal(obj: Record<string, unknown>): void {
-    if (!this.bc) return;
-    try {
-      this.bc.postMessage(JSON.stringify(obj));
-    } catch {
-      // ignore
-    }
-  }
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      // Strict backpressure guard: never pile up stale frames in TCP buffer!
+      if (!isDiscreteEvent && this.ws.bufferedAmount > 512) return;
 
-  private sendRaw(obj: Record<string, unknown>, isState = false): void {
-    const payload = JSON.stringify(obj);
+      this.lastSendMs = now;
+      this.lastMotionSig = motionSig;
+      this.lastEventSig = eventSig;
 
-    // 1. Same-browser instant local tab sync (<1ms)
-    if (this.bc) {
+      const flags =
+        (state.mapId === 'villa-interior' ? 1 : 0) |
+        ((LOCO_ENCODE[state.locomotionMode] & 3) << 1) |
+        ((state.isSitting ? 1 : 0) << 3) |
+        ((state.isJumping ? 1 : 0) << 4) |
+        ((FISH_ENCODE[state.fishingState] & 7) << 5);
+
+      this.txBytes[0] = BINARY_STATE_MAGIC;
+      this.txBytes[1] = this.selfSlot & 0xff;
+      this.txBytes[2] = flags;
+      this.txBytes[3] = 0;
+
+      const f = this.txFloats;
+      f[0] = state.boatX;
+      f[1] = state.boatZ;
+      f[2] = state.boatYaw;
+      f[3] = state.oarPhase;
+      f[4] = state.oarActivity;
+      f[5] = state.x;
+      f[6] = state.y;
+      f[7] = state.z;
+      f[8] = state.yaw;
+      f[9] = state.locoSpeed;
+      f[10] = state.locoPhase;
+      f[11] = state.bobberX;
+      f[12] = state.bobberZ;
+      f[13] = 0;
+
+      this.ws.send(this.txBuf);
+    } else if (this.bc) {
+      this.lastSendMs = now;
+      this.lastMotionSig = motionSig;
+      this.lastEventSig = eventSig;
       try {
-        this.bc.postMessage(payload);
+        this.bc.postMessage(
+          JSON.stringify({
+            type: 'meta',
+            player: {
+              ...state,
+              id: this.selfId,
+              name: this.playerName,
+              updatedAt: Date.now()
+            }
+          })
+        );
       } catch {
         // ignore
       }
     }
-
-    // 2. Direct WebRTC P2P UDP DataChannel (unreliable, zero TCP head-of-line blocking, ~1-30ms!)
-    let sentP2P = false;
-    for (const p of this.peers.values()) {
-      if (p.dc && p.dc.readyState === 'open' && p.dc.bufferedAmount < 2048) {
-        try {
-          p.dc.send(payload);
-          sentP2P = true;
-        } catch {
-          // ignore
-        }
-      }
-    }
-
-    // 3. Cloudflare WebSocket fallback & room state sync — WITH strict anti-bufferbloat guard!
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      if (isState) {
-        // Never queue state packets if TCP socket buffer is backed up (eliminates 500-1200ms ping spikes!)
-        if (this.ws.bufferedAmount > 1024) return;
-        const now = performance.now();
-        // If P2P UDP is already delivering 50Hz directly, throttle WS backup to 4Hz (250ms) so WS stays ultra-light!
-        const wsMin = sentP2P ? 250 : 40;
-        if (now - this.lastWsSendMs < wsMin) return;
-        this.lastWsSendMs = now;
-      }
-      this.ws.send(payload);
-    }
-  }
-
-  public publishLocalState(state: Omit<RemotePlayerState, 'id' | 'name' | 'updatedAt'>): void {
-    const now = performance.now();
-    // Discrete instant-burst signature (0ms delay when jumping, casting, biting, reeling, switching map/mode/wardrobe!)
-    const eventSig = `${state.mapId}_${state.locomotionMode}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${state.wardrobe.hatIndex ?? 0}_${state.wardrobe.bagIndex ?? 0}_${state.wardrobe.eyeIndex ?? 0}_${this.playerName}`;
-    const isDiscreteEvent = eventSig !== this.lastEventSig;
-
-    // Continuous motion signature: 50Hz (20ms) when moving for true 1:1 realtime sync, 2.5Hz (400ms) idle heartbeat
-    const r2 = (n: number) => Math.round(n * 100) / 100;
-    const sig = `${eventSig}_${Math.round(state.boatX * 40)}_${Math.round(state.boatZ * 40)}_${Math.round(state.boatYaw * 40)}_${Math.round(state.x * 40)}_${Math.round(state.y * 40)}_${Math.round(state.z * 40)}_${Math.round(state.yaw * 40)}_${Math.round(state.locoSpeed * 10)}_${Math.round(state.oarActivity * 10)}`;
-    const changed = sig !== this.lastSig;
-    const minInterval = isDiscreteEvent ? 0 : changed ? 20 : 400;
-    if (now - this.lastSendMs < minInterval) return;
-
-    this.lastSendMs = now;
-    this.lastSig = sig;
-    this.lastEventSig = eventSig;
-
-    const fullState: RemotePlayerState = {
-      ...state,
-      boatX: r2(state.boatX),
-      boatZ: r2(state.boatZ),
-      boatYaw: r2(state.boatYaw),
-      oarPhase: r2(state.oarPhase),
-      oarActivity: r2(state.oarActivity),
-      x: r2(state.x),
-      y: r2(state.y),
-      z: r2(state.z),
-      yaw: r2(state.yaw),
-      locoSpeed: r2(state.locoSpeed),
-      locoPhase: r2(state.locoPhase),
-      bobberX: r2(state.bobberX),
-      bobberZ: r2(state.bobberZ),
-      id: this.selfId,
-      name: this.playerName,
-      updatedAt: Date.now()
-    };
-    this.sendRaw({ type: 'state', state: fullState }, true);
   }
 
   public sendChat(text: string): void {
@@ -441,17 +352,20 @@ export class MultiplayerClient {
     };
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: 'chat', text: clean }));
-    } else {
-      // Local fallback echoes to self + other tabs
+    } else if (this.bc) {
       this.onChatMessage?.(msg);
-      this.broadcastLocal({ type: 'chat', ...msg });
+      try {
+        this.bc.postMessage(JSON.stringify({ type: 'chat', ...msg }));
+      } catch {
+        // ignore
+      }
     }
   }
 
   public publishCatch(fishName: string, lengthCm: number): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: 'catch', fishName, lengthCm }));
-    } else {
+    } else if (this.bc) {
       const msg: MultiplayerChatMessage = {
         playerId: this.selfId,
         name: this.playerName,
@@ -460,25 +374,29 @@ export class MultiplayerClient {
         isSystem: true
       };
       this.onChatMessage?.(msg);
-      this.broadcastLocal({
-        type: 'catch',
-        playerId: this.selfId,
-        name: this.playerName,
-        fishName,
-        lengthCm,
-        ts: msg.ts
-      });
+      try {
+        this.bc.postMessage(
+          JSON.stringify({
+            type: 'catch',
+            playerId: this.selfId,
+            name: this.playerName,
+            fishName,
+            lengthCm,
+            ts: msg.ts
+          })
+        );
+      } catch {
+        // ignore
+      }
     }
   }
 
-  /**
-   * Prunes disconnected/stale remote players whose tabs were force-closed.
-   */
   public pruneStalePlayers(): void {
     const now = Date.now();
     let changed = false;
     for (const [id, p] of this.remotePlayers.entries()) {
-      if (now - p.updatedAt > 9000) {
+      if (now - p.updatedAt > 12000) {
+        if (p.slot !== undefined) this.slotToId.delete(p.slot);
         this.remotePlayers.delete(id);
         this.onPlayerLeave?.(id);
         changed = true;
@@ -489,7 +407,80 @@ export class MultiplayerClient {
     }
   }
 
-  private handleIncomingPayload(raw: string, fromDirectP2P = false): void {
+  private handleBinaryMotion(buf: ArrayBuffer): void {
+    if (buf.byteLength !== BINARY_STATE_BYTES) return;
+    const bytes = new Uint8Array(buf);
+    if (bytes[0] !== BINARY_STATE_MAGIC) return;
+
+    const slot = bytes[1];
+    if (slot === this.selfSlot) return;
+
+    let playerId = this.slotToId.get(slot);
+    if (!playerId) {
+      // Fallback placeholder until `meta` arrives
+      playerId = `slot_${slot}`;
+      this.slotToId.set(slot, playerId);
+    }
+
+    const flags = bytes[2];
+    const f = new Float32Array(buf, 4, 14);
+    const existing = this.remotePlayers.get(playerId);
+    const isNew = !existing;
+
+    const target: RemotePlayerState = existing ?? {
+      id: playerId,
+      slot,
+      name: 'Cần Thủ',
+      mapId: 'outdoor-cove',
+      locomotionMode: 'boating',
+      boatX: f[0],
+      boatZ: f[1],
+      boatYaw: f[2],
+      oarPhase: f[3],
+      oarActivity: f[4],
+      x: f[5],
+      y: f[6],
+      z: f[7],
+      yaw: f[8],
+      locoSpeed: f[9],
+      locoPhase: f[10],
+      isSitting: false,
+      isJumping: false,
+      fishingState: 'idle',
+      bobberX: f[11],
+      bobberZ: f[12],
+      colorway: 'classic-cedar',
+      wardrobe: { hairIndex: 6, topIndex: 0, bottomIndex: 0, shoesIndex: 0, hatIndex: 0, bagIndex: 0, eyeIndex: 0 },
+      updatedAt: Date.now()
+    };
+
+    target.mapId = (flags & 1) === 1 ? 'villa-interior' : 'outdoor-cove';
+    target.locomotionMode = LOCO_DECODE[(flags >> 1) & 3] ?? 'boating';
+    target.isSitting = ((flags >> 3) & 1) === 1;
+    target.isJumping = ((flags >> 4) & 1) === 1;
+    target.fishingState = FISH_DECODE[(flags >> 5) & 7] ?? 'idle';
+    target.boatX = f[0];
+    target.boatZ = f[1];
+    target.boatYaw = f[2];
+    target.oarPhase = f[3];
+    target.oarActivity = f[4];
+    target.x = f[5];
+    target.y = f[6];
+    target.z = f[7];
+    target.yaw = f[8];
+    target.locoSpeed = f[9];
+    target.locoPhase = f[10];
+    target.bobberX = f[11];
+    target.bobberZ = f[12];
+    target.updatedAt = Date.now();
+
+    if (isNew) {
+      this.remotePlayers.set(playerId, target);
+      this.onStatusChanged?.();
+    }
+  }
+
+  private handleTextPayload(raw: string): void {
     let data: Record<string, unknown>;
     try {
       data = JSON.parse(raw) as Record<string, unknown>;
@@ -498,42 +489,45 @@ export class MultiplayerClient {
     }
 
     const type = data.type;
-    if (type === 'rtc' && typeof data.fromId === 'string') {
-      void this.handleRtcSignal(data.fromId, data.signal);
-      return;
-    }
-    if (type === 'ping' && fromDirectP2P && typeof data.ts === 'number') {
-      // Echo direct P2P UDP ping immediately for live P2P RTT readout
-      for (const p of this.peers.values()) {
-        if (p.dc?.readyState === 'open') {
-          try {
-            p.dc.send(JSON.stringify({ type: 'pong', ts: data.ts, p2p: true }));
-          } catch {
-            // ignore
-          }
-        }
-      }
-      return;
-    }
     if (type === 'welcome' && Array.isArray(data.players)) {
+      if (typeof data.selfSlot === 'number') {
+        this.selfSlot = data.selfSlot;
+      }
       for (const p of data.players as RemotePlayerState[]) {
         if (p?.id && p.id !== this.selfId) {
+          if (typeof p.slot === 'number') {
+            this.slotToId.set(p.slot, p.id);
+          }
           this.remotePlayers.set(p.id, { ...p, updatedAt: Date.now() });
-          this.ensurePeerConnection(p.id);
         }
       }
       this.onStatusChanged?.();
-    } else if (type === 'state' && data.state && typeof data.state === 'object') {
-      const st = data.state as RemotePlayerState;
-      if (!st.id || st.id === this.selfId) return;
-      const isNew = !this.remotePlayers.has(st.id);
-      this.remotePlayers.set(st.id, { ...st, updatedAt: Date.now() });
-      if (isNew) {
-        this.ensurePeerConnection(st.id);
+    } else if (type === 'meta' && data.player && typeof data.player === 'object') {
+      const incoming = data.player as RemotePlayerState;
+      if (!incoming.id || incoming.id === this.selfId) return;
+      if (typeof incoming.slot === 'number') {
+        const oldTempId = `slot_${incoming.slot}`;
+        if (this.remotePlayers.has(oldTempId) && oldTempId !== incoming.id) {
+          this.remotePlayers.delete(oldTempId);
+          this.onPlayerLeave?.(oldTempId);
+        }
+        this.slotToId.set(incoming.slot, incoming.id);
+      }
+      const existing = this.remotePlayers.get(incoming.id);
+      if (existing) {
+        existing.name = incoming.name;
+        existing.colorway = incoming.colorway;
+        existing.wardrobe = incoming.wardrobe;
+        existing.slot = incoming.slot;
+        existing.updatedAt = Date.now();
+      } else {
+        this.remotePlayers.set(incoming.id, { ...incoming, updatedAt: Date.now() });
         this.onStatusChanged?.();
       }
     } else if (type === 'leave' && typeof data.playerId === 'string') {
-      this.closePeer(data.playerId);
+      if (typeof data.slot === 'number') {
+        this.slotToId.delete(data.slot);
+      }
       if (this.remotePlayers.delete(data.playerId)) {
         this.onPlayerLeave?.(data.playerId);
         this.onStatusChanged?.();
@@ -548,12 +542,7 @@ export class MultiplayerClient {
     } else if (type === 'pong' && typeof data.ts === 'number') {
       const rtt = Math.max(1, Math.round(performance.now() - data.ts));
       if (rtt < 5000) {
-        if (data.p2p) {
-          this.p2pPingMs = rtt;
-          this.pingMs = rtt;
-        } else if (!this.hasOpenP2P()) {
-          this.pingMs = this.pingMs === null ? rtt : Math.round(this.pingMs * 0.65 + rtt * 0.35);
-        }
+        this.pingMs = this.pingMs === null ? rtt : Math.round(this.pingMs * 0.65 + rtt * 0.35);
         this.onStatusChanged?.();
       }
     } else if (type === 'catch' && typeof data.fishName === 'string') {

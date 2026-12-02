@@ -17,19 +17,20 @@ interface RemoteAvatarEntity {
   lastName: string;
   lastColorway: SkiffColorwayId;
   lastWardrobeKey: string;
-  // Interpolated render state
-  curBoatX: number;
-  curBoatZ: number;
-  curBoatYaw: number;
-  curX: number;
-  curY: number;
-  curZ: number;
-  curYaw: number;
+  // Pre-allocated Three.js Vector3 & Quaternion buffers for silky 60 FPS lerp/slerp interpolation (0 GC!)
+  curBoatPos: THREE.Vector3;
+  targetBoatPos: THREE.Vector3;
+  curBoatQuat: THREE.Quaternion;
+  targetBoatQuat: THREE.Quaternion;
+  curPos: THREE.Vector3;
+  targetPos: THREE.Vector3;
+  curQuat: THREE.Quaternion;
+  targetQuat: THREE.Quaternion;
   curOarPhase: number;
   curOarActivity: number;
   curLocoPhase: number;
   curLocoSpeed: number;
-  // Velocity dead-reckoning for silky-smooth 60FPS glide across network jitter
+  // Velocity dead-reckoning for smooth 60FPS glide across 20Hz binary packets
   lastNetBoatX: number;
   lastNetBoatZ: number;
   lastNetX: number;
@@ -47,12 +48,8 @@ interface RemoteAvatarEntity {
   refractionSavedVisible?: { root: boolean; boat: boolean; name: boolean; chat: boolean };
 }
 
-function wrapAngle(a: number): number {
-  let r = a;
-  while (r > Math.PI) r -= Math.PI * 2;
-  while (r < -Math.PI) r += Math.PI * 2;
-  return r;
-}
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
+const TEMP_EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 
 function makeTextPillTexture(
   text: string,
@@ -242,13 +239,14 @@ export class RemotePlayerManager {
       lastName: state.name,
       lastColorway: state.colorway,
       lastWardrobeKey: this.wardrobeKey(state.wardrobe),
-      curBoatX: state.boatX,
-      curBoatZ: state.boatZ,
-      curBoatYaw: state.boatYaw,
-      curX: state.x,
-      curY: state.y,
-      curZ: state.z,
-      curYaw: state.yaw,
+      curBoatPos: new THREE.Vector3(state.boatX, 0, state.boatZ),
+      targetBoatPos: new THREE.Vector3(state.boatX, 0, state.boatZ),
+      curBoatQuat: new THREE.Quaternion().setFromAxisAngle(UP_AXIS, state.boatYaw),
+      targetBoatQuat: new THREE.Quaternion().setFromAxisAngle(UP_AXIS, state.boatYaw),
+      curPos: new THREE.Vector3(state.x, state.y, state.z),
+      targetPos: new THREE.Vector3(state.x, state.y, state.z),
+      curQuat: new THREE.Quaternion().setFromAxisAngle(UP_AXIS, state.yaw),
+      targetQuat: new THREE.Quaternion().setFromAxisAngle(UP_AXIS, state.yaw),
       curOarPhase: state.oarPhase,
       curOarActivity: state.oarActivity,
       curLocoPhase: state.locoPhase,
@@ -291,9 +289,9 @@ export class RemotePlayerManager {
       }
     }
 
-    // True 1:1 realtime tracking for 50Hz APAC WebSocket packets
-    const posLerp = 1 - Math.exp(-32.0 * dt);
-    const rotLerp = 1 - Math.exp(-28.0 * dt);
+    // Silky 60 FPS frame-rate-independent Three.js Vector3.lerp & Quaternion.slerp for 20Hz binary packets
+    const posAlpha = 1 - Math.exp(-16.0 * dt);
+    const rotAlpha = 1 - Math.exp(-15.0 * dt);
     const nowMs = Date.now();
 
     for (const state of remoteStates.values()) {
@@ -322,12 +320,20 @@ export class RemotePlayerManager {
         ent.lastNetTs = state.updatedAt;
       }
 
-      // Micro dead-reckoning lead (max 45ms) bridges 20ms packets with zero overshoot when stopping
-      const leadSec = THREE.MathUtils.clamp((nowMs - ent.lastNetTs) / 1000, 0, 0.045);
-      const targetBoatX = state.boatX + ent.velBoatX * leadSec;
-      const targetBoatZ = state.boatZ + ent.velBoatZ * leadSec;
-      const targetX = state.x + ent.velX * leadSec;
-      const targetZ = state.z + ent.velZ * leadSec;
+      // Gentle dead-reckoning lead (max 55ms) bridges 50ms (20Hz) binary packets smoothly with zero jitter
+      const leadSec = THREE.MathUtils.clamp((nowMs - ent.lastNetTs) / 1000, 0, 0.055);
+      ent.targetBoatPos.set(
+        state.boatX + ent.velBoatX * leadSec,
+        0,
+        state.boatZ + ent.velBoatZ * leadSec
+      );
+      ent.targetPos.set(
+        state.x + ent.velX * leadSec,
+        state.y,
+        state.z + ent.velZ * leadSec
+      );
+      ent.targetBoatQuat.setFromAxisAngle(UP_AXIS, state.boatYaw);
+      ent.targetQuat.setFromAxisAngle(UP_AXIS, state.yaw);
 
       if (ent.lastName !== state.name) {
         const { texture, aspect } = makeTextPillTexture(
@@ -355,35 +361,37 @@ export class RemotePlayerManager {
       }
 
       // Exponentially smooth boat, character & animation phases at full frame rate
-      ent.curBoatX += (targetBoatX - ent.curBoatX) * posLerp;
-      ent.curBoatZ += (targetBoatZ - ent.curBoatZ) * posLerp;
-      ent.curBoatYaw += wrapAngle(state.boatYaw - ent.curBoatYaw) * rotLerp;
+      // True Three.js Vector3.lerp & Quaternion.slerp interpolation every 60 FPS frame!
+      ent.curBoatPos.lerp(ent.targetBoatPos, posAlpha);
+      ent.curBoatQuat.slerp(ent.targetBoatQuat, rotAlpha);
+      ent.curPos.lerp(ent.targetPos, posAlpha);
+      ent.curQuat.slerp(ent.targetQuat, rotAlpha);
 
-      ent.curX += (targetX - ent.curX) * posLerp;
-      ent.curY += (state.y - ent.curY) * posLerp;
-      ent.curZ += (targetZ - ent.curZ) * posLerp;
-      ent.curYaw += wrapAngle(state.yaw - ent.curYaw) * rotLerp;
+      TEMP_EULER.setFromQuaternion(ent.curBoatQuat, 'YXZ');
+      const curBoatYaw = TEMP_EULER.y;
+      TEMP_EULER.setFromQuaternion(ent.curQuat, 'YXZ');
+      const curYaw = TEMP_EULER.y;
 
-      ent.curOarActivity += (state.oarActivity - ent.curOarActivity) * posLerp;
-      ent.curLocoSpeed += (state.locoSpeed - ent.curLocoSpeed) * posLerp;
+      ent.curOarActivity += (state.oarActivity - ent.curOarActivity) * posAlpha;
+      ent.curLocoSpeed += (state.locoSpeed - ent.curLocoSpeed) * posAlpha;
       // Advance limb/oar phase continuously at local 60 FPS and softly phase-lock to network packets (zero limb stutter!)
       if (state.locomotionMode === 'boating' && ent.curOarActivity > 0.1) {
         ent.curOarPhase += dt * 3.8 * ent.curOarActivity;
         ent.curOarPhase += (state.oarPhase - ent.curOarPhase) * (1 - Math.exp(-8.0 * dt));
       } else {
-        ent.curOarPhase += (state.oarPhase - ent.curOarPhase) * posLerp;
+        ent.curOarPhase += (state.oarPhase - ent.curOarPhase) * posAlpha;
       }
       if (ent.curLocoSpeed > 0.1) {
         ent.curLocoPhase += dt * (state.locomotionMode === 'swimming' ? 4.4 : 7.5) * Math.min(1.4, ent.curLocoSpeed);
         ent.curLocoPhase += (state.locoPhase - ent.curLocoPhase) * (1 - Math.exp(-8.0 * dt));
       } else {
-        ent.curLocoPhase += (state.locoPhase - ent.curLocoPhase) * posLerp;
+        ent.curLocoPhase += (state.locoPhase - ent.curLocoPhase) * posAlpha;
       }
 
       // Distance-based shadow culling: full crisp shadows nearby, skip shadow pass for far players (> 28m)
       if (localFocusPos) {
-        const rx = state.locomotionMode === 'boating' ? ent.curBoatX : ent.curX;
-        const rz = state.locomotionMode === 'boating' ? ent.curBoatZ : ent.curZ;
+        const rx = state.locomotionMode === 'boating' ? ent.curBoatPos.x : ent.curPos.x;
+        const rz = state.locomotionMode === 'boating' ? ent.curBoatPos.z : ent.curPos.z;
         const wantShadow = Math.hypot(rx - localFocusPos.x, rz - localFocusPos.z) < 28;
         if (wantShadow !== ent.shadowEnabled) {
           ent.shadowEnabled = wantShadow;
@@ -397,15 +405,15 @@ export class RemotePlayerManager {
 
       const sk = ent.skiff;
       sk.boatGroup.visible = localMapId === 'outdoor-cove';
-      sk.boatGroup.position.x = ent.curBoatX;
-      sk.boatGroup.position.z = ent.curBoatZ;
-      sk.boatGroup.rotation.y = ent.curBoatYaw;
+      sk.boatGroup.position.x = ent.curBoatPos.x;
+      sk.boatGroup.position.z = ent.curBoatPos.z;
+      sk.boatGroup.rotation.y = curBoatYaw;
 
       if (sk.locomotionMode !== state.locomotionMode) {
-        sk.setLocomotionMode(state.locomotionMode, ent.curX, ent.curY, ent.curZ, ent.curYaw);
+        sk.setLocomotionMode(state.locomotionMode, ent.curPos.x, ent.curPos.y, ent.curPos.z, curYaw);
       } else {
-        sk.playerWorldPos.set(ent.curX, ent.curY, ent.curZ);
-        sk.playerYaw = ent.curYaw;
+        sk.playerWorldPos.copy(ent.curPos);
+        sk.playerYaw = curYaw;
       }
 
       sk.oarPhase = ent.curOarPhase;
@@ -422,9 +430,9 @@ export class RemotePlayerManager {
       if (localMapId === 'outdoor-cove' && (this.vfx || this.waveSim)) {
         // 1. Water-entry plunge splash when remote player dives/jumps into lake
         if (state.locomotionMode === 'swimming' && ent.prevMode !== 'swimming') {
-          this.vfx?.spawnSplashShards(ent.curX, ent.curZ, 12, 1.4, 3.0, 0.9);
-          this.vfx?.spawnDashedRing(ent.curX, ent.curZ, 0.32, 2.3, 1.4, 0.9, 16);
-          this.waveSim?.addWorldImpulse(ent.curX, ent.curZ, 0.95, -0.5);
+          this.vfx?.spawnSplashShards(ent.curPos.x, ent.curPos.z, 12, 1.4, 3.0, 0.9);
+          this.vfx?.spawnDashedRing(ent.curPos.x, ent.curPos.z, 0.32, 2.3, 1.4, 0.9, 16);
+          this.waveSim?.addWorldImpulse(ent.curPos.x, ent.curPos.z, 0.95, -0.5);
         }
 
         // 2. Bobber splash when remote player casts or hooks a fish
@@ -443,21 +451,21 @@ export class RemotePlayerManager {
           if (state.locomotionMode === 'swimming') {
             const moving = ent.curLocoSpeed > 0.12;
             ent.rippleTimer = moving ? 0.24 : 0.48;
-            this.waveSim?.addWorldImpulse(ent.curX, ent.curZ, moving ? 0.65 : 0.45, moving ? -0.26 : -0.14);
-            this.vfx?.spawnDashedRing(ent.curX, ent.curZ, 0.28, moving ? 1.55 : 1.15, 1.1, 0.65, 12);
+            this.waveSim?.addWorldImpulse(ent.curPos.x, ent.curPos.z, moving ? 0.65 : 0.45, moving ? -0.26 : -0.14);
+            this.vfx?.spawnDashedRing(ent.curPos.x, ent.curPos.z, 0.28, moving ? 1.55 : 1.15, 1.1, 0.65, 12);
             if (moving && ent.curLocoSpeed > 0.5) {
-              this.vfx?.spawnSplashShards(ent.curX, ent.curZ, 4, 0.8, 1.7, 0.55);
+              this.vfx?.spawnSplashShards(ent.curPos.x, ent.curPos.z, 4, 0.8, 1.7, 0.55);
             }
           } else if (state.locomotionMode === 'wading' && ent.curLocoSpeed > 0.1) {
             ent.rippleTimer = 0.30;
-            this.waveSim?.addWorldImpulse(ent.curX, ent.curZ, 0.48, -0.18);
-            this.vfx?.spawnDashedRing(ent.curX, ent.curZ, 0.22, 1.15, 0.95, 0.55, 10);
+            this.waveSim?.addWorldImpulse(ent.curPos.x, ent.curPos.z, 0.48, -0.18);
+            this.vfx?.spawnDashedRing(ent.curPos.x, ent.curPos.z, 0.22, 1.15, 0.95, 0.55, 10);
           } else if (state.locomotionMode === 'boating') {
             const boatSpeed = Math.hypot(ent.velBoatX, ent.velBoatZ);
             if (boatSpeed > 0.35 || ent.curOarActivity > 0.2) {
               ent.rippleTimer = 0.28;
-              const sternX = ent.curBoatX - Math.sin(ent.curBoatYaw) * 0.9;
-              const sternZ = ent.curBoatZ - Math.cos(ent.curBoatYaw) * 0.9;
+              const sternX = ent.curBoatPos.x - Math.sin(curBoatYaw) * 0.9;
+              const sternZ = ent.curBoatPos.z - Math.cos(curBoatYaw) * 0.9;
               this.waveSim?.addWorldImpulse(sternX, sternZ, 0.85, -0.24);
               this.vfx?.spawnDashedRing(sternX, sternZ, 0.45, 2.0, 1.25, 0.55, 14);
             } else {
@@ -490,11 +498,11 @@ export class RemotePlayerManager {
       );
 
       // Position floating name tag & chat bubble cleanly above the remote player's head
-      const labelX = state.locomotionMode === 'boating' ? ent.curBoatX : ent.curX;
+      const labelX = state.locomotionMode === 'boating' ? ent.curBoatPos.x : ent.curPos.x;
       const labelY =
-        (state.locomotionMode === 'boating' ? 2.15 : ent.curY + 2.02) +
+        (state.locomotionMode === 'boating' ? 2.15 : ent.curPos.y + 2.02) +
         (state.isSitting ? -0.35 : 0);
-      const labelZ = state.locomotionMode === 'boating' ? ent.curBoatZ : ent.curZ;
+      const labelZ = state.locomotionMode === 'boating' ? ent.curBoatPos.z : ent.curPos.z;
       ent.nameSprite.position.set(labelX, labelY, labelZ);
 
       if (ent.chatSprite.visible) {
