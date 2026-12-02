@@ -76,9 +76,11 @@ export class OutfitDesignerStudio {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
+  private turntableGroup: THREE.Group | null = null;
   private player: MessengerSkinnedPlayer | null = null;
   private rafId: number | null = null;
   private rotY = 0.25;
+  private targetRotY = 0.25;
   private zoomDist = 3.8;
   private dragging = false;
   private lastX = 0;
@@ -119,6 +121,7 @@ export class OutfitDesignerStudio {
     }
     this.scene = null;
     this.camera = null;
+    this.turntableGroup = null;
     this.player = null;
   }
 
@@ -315,20 +318,23 @@ export class OutfitDesignerStudio {
     rim.position.set(-2.8, 2.2, -2.5);
     scene.add(rim);
 
-    // Subtle turntable disc
+    // Turntable group (isolated from player.update()'s internal root.rotation reset!)
+    const turntableGroup = new THREE.Group();
     const disc = new THREE.Mesh(
       new THREE.CylinderGeometry(0.68, 0.74, 0.06, 36),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.2 })
     );
     disc.position.y = -0.03;
-    scene.add(disc);
+    turntableGroup.add(disc);
 
     const player = new MessengerSkinnedPlayer();
-    scene.add(player.root);
+    turntableGroup.add(player.root);
+    scene.add(turntableGroup);
 
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
+    this.turntableGroup = turntableGroup;
     this.player = player;
 
     void player.load().then(() => {
@@ -337,21 +343,33 @@ export class OutfitDesignerStudio {
       }
     });
 
+    canvas.style.touchAction = 'none';
     canvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
       this.dragging = true;
       this.lastX = e.clientX;
+      canvas.setPointerCapture(e.pointerId);
       canvas.style.cursor = 'grabbing';
     });
-    window.addEventListener('pointerup', () => {
-      this.dragging = false;
-      canvas.style.cursor = 'grab';
-    });
-    window.addEventListener('pointermove', (e) => {
+    canvas.addEventListener('pointermove', (e) => {
       if (!this.dragging) return;
       const dx = e.clientX - this.lastX;
       this.lastX = e.clientX;
-      this.rotY += dx * 0.012;
+      this.targetRotY += dx * 0.014;
+      this.rotY = this.targetRotY;
     });
+    const endDrag = (e: PointerEvent) => {
+      if (!this.dragging) return;
+      this.dragging = false;
+      try {
+        canvas.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore if already released
+      }
+      canvas.style.cursor = 'grab';
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
     canvas.addEventListener(
       'wheel',
       (e) => {
@@ -369,8 +387,11 @@ export class OutfitDesignerStudio {
       lastTime = now;
 
       if (this.player) {
-        this.player.root.rotation.y = this.rotY;
         this.player.update(dt, 'onFoot', 0, false, 0, 0);
+      }
+      if (this.turntableGroup) {
+        this.rotY += (this.targetRotY - this.rotY) * Math.min(1, dt * 12);
+        this.turntableGroup.rotation.y = this.rotY;
       }
       if (this.camera) {
         this.camera.position.set(0, 1.02, this.zoomDist);
@@ -471,10 +492,10 @@ export class OutfitDesignerStudio {
     });
 
     container.querySelector('#des-rot-front')?.addEventListener('click', () => {
-      this.rotY = 0;
+      this.targetRotY = 0;
     });
     container.querySelector('#des-rot-back')?.addEventListener('click', () => {
-      this.rotY = Math.PI;
+      this.targetRotY = Math.PI;
     });
 
     // Export .json file
