@@ -1341,25 +1341,41 @@ export class MessengerSkinnedPlayer {
         this.currentActionName = '';
         }
 
+        // Dynamic braced athletic fishing stance: drops center of gravity & braces knees when pulling back against a fish!
+        const bracePull = THREE.MathUtils.clamp(-torsoPitch * 2.2, 0, 1);
+        this.root.position.set(0, -0.045 * bracePull, -0.03 * bracePull);
+
         if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
         if (this.restQuaternions[0]) this.bones[0].quaternion.copy(this.restQuaternions[0]);
 
         this.bones[1].rotation.set(torsoPitch * 0.45, torsoYaw * 0.40, 0);
         this.bones[2].rotation.set(torsoPitch * 0.35, torsoYaw * 0.35, 0);
         this.bones[3].rotation.set(torsoPitch * 0.20, torsoYaw * 0.25, 0);
-        this.bones[4].rotation.set(-torsoPitch * 0.20, 0, 0);
-        this.bones[5].rotation.set(-torsoPitch * 0.20, 0, 0);
+        this.bones[4].rotation.set(-torsoPitch * 0.25, -torsoYaw * 0.15, 0);
+        this.bones[5].rotation.set(-torsoPitch * 0.25, -torsoYaw * 0.15, 0);
 
-        // Athletic standing stance for fishing:
+        // Athletic standing stance for fishing (braces harder during heavy fish pull):
         if (this.restQuaternions[14] && this.restQuaternions[18]) {
-          const qHipR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.15);
-          const qHipL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.05);
+          const qHipR = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(1, 0, 0),
+            -0.16 - bracePull * 0.22
+          );
+          const qHipL = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(1, 0, 0),
+            0.08 - bracePull * 0.14
+          );
           this.bones[14].quaternion.copy(this.restQuaternions[14]).multiply(qHipR);
           this.bones[18].quaternion.copy(this.restQuaternions[18]).multiply(qHipL);
         }
         if (this.restQuaternions[15] && this.restQuaternions[19]) {
-          const qKneeR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.25);
-          const qKneeL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.05);
+          const qKneeR = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(1, 0, 0),
+            0.24 + bracePull * 0.34
+          );
+          const qKneeL = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(1, 0, 0),
+            0.04 + bracePull * 0.26
+          );
           this.bones[15].quaternion.copy(this.restQuaternions[15]).multiply(qKneeR);
           this.bones[19].quaternion.copy(this.restQuaternions[19]).multiply(qKneeL);
         }

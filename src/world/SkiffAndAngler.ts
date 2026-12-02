@@ -2001,61 +2001,80 @@ export class SkiffAndAngler {
       let castTwist = 0;
       let castSweepPitch = 0;
       let castBodyPitch = 0;
+      let castHandLiftY = 0;
+      let castHandBackZ = 0;
       if (fishingState === 'casting') {
-        if (this.castWhipProgress < 0.3) {
-          const w = this.castWhipProgress / 0.3;
+        if (this.castWhipProgress < 0.34) {
+          // Dramatic overhead wind-up behind right shoulder
+          const w = this.castWhipProgress / 0.34;
           const ease = Math.sin(w * Math.PI * 0.5);
-          castSweepPitch = -ease * 0.85;
-          castBodyPitch = -ease * 0.24;
-          castTwist = -ease * 0.22;
+          castSweepPitch = -ease * 1.05;
+          castBodyPitch = -ease * 0.32;
+          castTwist = -ease * 0.36;
+          castHandLiftY = ease * 0.32;
+          castHandBackZ = -ease * 0.16;
         } else {
-          const f = (this.castWhipProgress - 0.3) / 0.7;
-          castSweepPitch = -0.85 * Math.pow(1 - f, 2.2) + Math.sin(f * Math.PI) * 0.36;
-          castBodyPitch = -0.24 * (1 - f) + Math.sin(f * Math.PI) * 0.22;
-          castTwist = -0.22 * (1 - f) + Math.sin(f * Math.PI * 0.5) * 0.10;
+          // Crisp forward whip & follow-through toward the lake
+          const f = (this.castWhipProgress - 0.34) / 0.66;
+          const decay = Math.pow(1 - f, 2.0);
+          const follow = Math.sin(f * Math.PI);
+          castSweepPitch = -1.05 * decay + follow * 0.44;
+          castBodyPitch = -0.32 * decay + follow * 0.26;
+          castTwist = -0.36 * decay + Math.sin(f * Math.PI * 0.5) * 0.16;
+          castHandLiftY = 0.32 * decay - follow * 0.04;
+          castHandBackZ = -0.16 * decay + follow * 0.12;
         }
       }
 
       let targetBodyPitch = 0.04;
+      let targetBodyYaw = castTwist;
       if (fishingState === 'casting') {
         targetBodyPitch = castBodyPitch;
+      } else if (fishingState === 'waiting') {
+        targetBodyPitch = 0.05 + Math.sin(elapsed * 2.1) * 0.025;
       } else if (fishingState === 'bite') {
-        targetBodyPitch = 0.14;
+        targetBodyPitch = 0.18 + Math.sin(elapsed * 14.0) * 0.03;
       } else if (fishingState === 'reeling') {
         targetBodyPitch =
-          -(0.14 + pumpWave * 0.22) * Math.max(0.5, rodBend) + this.fishSurgeIntensity * 0.16;
+          -(0.18 + pumpWave * 0.24) * Math.max(0.55, rodBend) + this.fishSurgeIntensity * 0.18;
+        targetBodyYaw = Math.sin(elapsed * 3.6) * 0.14 * Math.max(0.4, rodBend);
       }
 
       rig.lumbarSpine.rotation.x += (targetBodyPitch * 0.55 - rig.lumbarSpine.rotation.x) * spineRate;
       rig.chestGroup.rotation.x +=
         (targetBodyPitch * 0.45 + breath - rig.chestGroup.rotation.x) * spineRate;
-      rig.lumbarSpine.rotation.y = 0.04 + castTwist * 0.5;
-      rig.chestGroup.rotation.y = 0.04 + castTwist * 0.5;
+      rig.lumbarSpine.rotation.y = 0.04 + targetBodyYaw * 0.5;
+      rig.chestGroup.rotation.y = 0.04 + targetBodyYaw * 0.5;
 
       const activeSpinPitch = rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
       rig.neckGroup.rotation.set(-activeSpinPitch * 0.22 + 0.02, 0, 0);
       rig.headGroup.rotation.set(-activeSpinPitch * 0.25 + 0.03, 0, 0);
 
+      const waitSwayY = fishingState === 'waiting' ? Math.sin(elapsed * 2.1) * 0.018 : 0;
       const pumpLiftY =
-        fishingState === 'reeling' ? pumpWave * 0.13 - this.fishSurgeIntensity * 0.07 : 0;
+        fishingState === 'reeling' ? pumpWave * 0.15 - this.fishSurgeIntensity * 0.08 : 0;
       const pumpPullZ =
-        fishingState === 'reeling' ? -pumpWave * 0.07 + this.fishSurgeIntensity * 0.06 : 0;
+        fishingState === 'reeling' ? -pumpWave * 0.09 + this.fishSurgeIntensity * 0.07 : 0;
 
       const leftForeGrip = new THREE.Vector3(
         -0.02,
-        0.20 + pumpLiftY - castSweepPitch * 0.13,
-        0.37 + pumpPullZ
+        0.20 + waitSwayY + pumpLiftY + castHandLiftY - castSweepPitch * 0.06,
+        0.37 + pumpPullZ + castHandBackZ
       );
       let rightHandTarget: THREE.Vector3;
       if (fishingState === 'reeling') {
-        const crankR = 0.062;
+        const crankR = 0.082;
         rightHandTarget = new THREE.Vector3(
-          0.09,
-          0.15 + pumpLiftY * 0.8 + Math.sin(this.reelCrankAngle) * crankR,
-          0.30 + pumpPullZ + Math.cos(this.reelCrankAngle) * crankR
+          0.11,
+          0.16 + pumpLiftY * 0.85 + Math.sin(this.reelCrankAngle) * crankR,
+          0.31 + pumpPullZ + Math.cos(this.reelCrankAngle) * crankR
         );
       } else {
-        rightHandTarget = new THREE.Vector3(0.04, 0.14 - castSweepPitch * 0.08, 0.27);
+        rightHandTarget = new THREE.Vector3(
+          0.05,
+          0.15 + waitSwayY + castHandLiftY * 0.9 - castSweepPitch * 0.04,
+          0.27 + castHandBackZ
+        );
       }
 
       this.solveArmIK(rig.leftShoulder, rig.leftForearm, leftForeGrip, -1);
@@ -2075,8 +2094,15 @@ export class SkiffAndAngler {
       this.anglerPivot.updateMatrixWorld(true);
       this.dynamicRodLeftGripWorld.copy(this.anglerPivot.localToWorld(leftForeGrip.clone()));
       this.dynamicRodRightGripWorld.copy(this.anglerPivot.localToWorld(rightHandTarget.clone()));
-      this.currentTorsoYaw = castTwist;
-      this.currentTorsoPitch = castBodyPitch;
+      this.currentTorsoYaw += (targetBodyYaw - this.currentTorsoYaw) * Math.min(1, dt * 10);
+      this.currentTorsoPitch += (targetBodyPitch - this.currentTorsoPitch) * Math.min(1, dt * 10);
+
+      const fishExpr: 'idle' | 'happy' | 'focused' | 'surprised' =
+        fishingState === 'bite'
+          ? 'surprised'
+          : fishingState === 'reeling' || fishingState === 'casting'
+            ? 'focused'
+            : 'idle';
 
       this.messengerPlayer.update(
         dt,
@@ -2089,7 +2115,9 @@ export class SkiffAndAngler {
         this.dynamicRodLeftGripWorld,
         true,
         this.currentTorsoYaw,
-        this.currentTorsoPitch
+        this.currentTorsoPitch,
+        0,
+        fishExpr
       );
 
       this.bobberGroup.visible = true;
