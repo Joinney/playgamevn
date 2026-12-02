@@ -248,6 +248,12 @@ mapManager.registerMap({
 mapManager.registerMap({
   id: 'villa-interior',
   onEnter: () => {
+    // Explicitly hide all outdoor cove objects so booting straight into villa-interior NEVER overlaps the lake!
+    env.group.visible = false;
+    env.setOutdoorLightsVisible(false);
+    skiff.boatGroup.visible = false;
+    wildlife.group.visible = false;
+    vfx.group.visible = false;
     villaInterior.setActive(true);
     remotePlayers.group.visible = false;
     (scene.background as THREE.Color).copy(indoorBgColor);
