@@ -508,23 +508,22 @@ uniform float uUseStar;`
     diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, rag);
   }
 
-  // 3. Smooth twin athletic stripes following the top ridge of the shoulder
-  if (uUseStripes > 0.5 && ax > 0.088 && ax < 0.215 && abs(rp.z) < 0.028) {
+  // 3. Smooth twin athletic stripes centered along the true top ridge of the shoulder (rp.z ≈ -0.022)
+  if (uUseStripes > 0.5 && ax > 0.088 && ax < 0.215) {
+    float sz = abs(rp.z + 0.022);
     float ridgeY = 1.298 - (ax - 0.088) * 0.72;
-    if (rp.y > ridgeY - 0.022) {
-      float az = abs(rp.z);
-      float s1 = smoothstep(0.003, 0.005, az) * (1.0 - smoothstep(0.010, 0.012, az));
-      float s2 = smoothstep(0.016, 0.018, az) * (1.0 - smoothstep(0.023, 0.025, az));
+    if (sz < 0.028 && rp.y > ridgeY - 0.022) {
+      float s1 = smoothstep(0.003, 0.005, sz) * (1.0 - smoothstep(0.010, 0.012, sz));
+      float s2 = smoothstep(0.016, 0.018, sz) * (1.0 - smoothstep(0.023, 0.025, sz));
       diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, max(s1, s2));
     }
   }
 
-  // 4. Crisp 5-point geometric star emblem on outer sleeve cap (true polygon SDF)
-  if (uUseStar > 0.5 && ax > 0.185 && ax < 0.285 && rp.y > 1.10 && rp.y < 1.20 && abs(rp.z) < 0.055) {
-    vec2 sp = vec2(rp.z / 0.032, (rp.y - 1.148) / 0.032);
+  // 4. Crisp 5-point geometric star centered on the outer middle of the sleeve (rp.z ≈ -0.026, rp.y ≈ 1.192)
+  if (uUseStar > 0.5 && ax > 0.185 && ax < 0.29 && rp.y > 1.145 && rp.y < 1.24 && abs(rp.z + 0.026) < 0.05) {
+    vec2 sp = vec2((rp.z + 0.026) / 0.032, (rp.y - 1.192) / 0.032);
     float a5 = mod(atan(sp.x, sp.y) + 3.14159265, 1.25663706) - 0.62831853;
     vec2 q = length(sp) * vec2(abs(sin(a5)), cos(a5));
-    // Sharp 5-point star half-edge line from outer tip (0, 1.0) to inner valley (0.24, 0.33)
     float edge = dot(q - vec2(0.0, 1.0), normalize(vec2(0.67, 0.24)));
     float starMask = 1.0 - smoothstep(-0.04, 0.04, edge);
     diffuseColor.rgb = mix(diffuseColor.rgb, uStripeColor, starMask);
