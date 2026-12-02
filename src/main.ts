@@ -221,13 +221,20 @@ mapManager.registerMap({
   },
   onPreRender: (r, s, c, dt) => {
     waveSim.step(r, dt);
-    // Hide above-water boat, skinned character & remote players during underwater refraction pass!
+    // Keep swimming/wading character visible in the underwater refraction pass so underwater body, arms & kicking legs render clearly through the lake water!
+    const isInWater = skiff.locomotionMode === 'swimming' || skiff.locomotionMode === 'wading';
     const skiffWasVisible = skiff.worldGroup.visible;
+    const boatWasVisible = skiff.boatGroup.visible;
     const remoteWasVisible = remotePlayers.group.visible;
-    skiff.worldGroup.visible = false;
+    if (isInWater) {
+      skiff.boatGroup.visible = false;
+    } else {
+      skiff.worldGroup.visible = false;
+    }
     remotePlayers.group.visible = false;
     env.renderRefractionPass(r, s, c);
     skiff.worldGroup.visible = skiffWasVisible;
+    skiff.boatGroup.visible = boatWasVisible;
     remotePlayers.group.visible = remoteWasVisible;
   }
 });
