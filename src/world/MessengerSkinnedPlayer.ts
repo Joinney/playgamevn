@@ -1607,7 +1607,8 @@ export class MessengerSkinnedPlayer {
         this.afkTimer = 0;
 
         this.sitElapsed += dt;
-        const s = sitBlend * sitBlend * (3 - 2 * sitBlend);
+        // Quintic smootherstep for silky-smooth, unhurried ease-in & ease-out!
+        const s = sitBlend * sitBlend * sitBlend * (sitBlend * (sitBlend * 6 - 15) + 10);
         const breath = Math.sin(this.sitElapsed * 1.8);
         const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.16 * s;
 
