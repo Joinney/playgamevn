@@ -1596,10 +1596,10 @@ export class MessengerSkinnedPlayer {
         // RELAXED LAKESIDE LEGS-FORWARD SIT (`phím F — ngồi duỗi chân chống tay ngắm hồ`):
         // - Keeps hip flexion safely at -1.44 rad (~82 deg) so skirts & shorts drape 100% smoothly with ZERO mesh tearing!
         // - Pelvis sits flush on the ground/rock (`y = -0.74`), legs extend comfortably forward,
-        // COZY LAP-RESTING SIT-DOWN & STAND-UP (ZERO IK roll flips, ZERO arm-flaring, ZERO snap!):
-        //   1. Advance live `idle` animation so we always blend directly from the exact relaxed standing pose.
-        //   2. Apply small, clean Euler deltas (hands resting softly on knees/lap, legs comfortably bent)
-        //      and SLERP directly from live `idle` <-> seated pose using quintic smootherstep `s`!
+        // COZY HANDS-ON-LAP SIT-DOWN & STAND-UP (ZERO T-pose, ZERO arm-flare, shortest-path SLERP!):
+        //   1. Advance live `idle` animation so we always start from the exact relaxed standing pose.
+        //   2. Solve clean 2-bone IK to place both hands gently on the thighs/lap (`z = +0.25`),
+        //      and shortest-path SLERP every bone between live `idle` <-> seated pose!
         this.afkTimer = 0;
         this.fadeToAction('idle', 0.18);
         if (this.mixer) {
@@ -1614,46 +1614,72 @@ export class MessengerSkinnedPlayer {
         const pelvisRestY = this.restPositions[0]?.y ?? 0.92;
         const sitDropY = -(pelvisRestY - 0.14) * this.root.scale.y;
 
-        // Helper: smoothly blend a bone from its current live `idle` quaternion toward (restQuat * deltaEuler)
-        const blendBone = (idx: number, rx: number, ry: number, rz: number) => {
+        // Snapshot live `idle` bone quaternions & pelvis position
+        const idleQuats = this.bones.map((b) => b.quaternion.clone());
+        const idlePelvisPos = this.bones[0] ? this.bones[0].position.clone() : new THREE.Vector3();
+
+        // Reset all bones to clean restPose before building target seated pose
+        for (let i = 0; i < this.bones.length; i++) {
+          if (this.restPositions[i]) this.bones[i].position.copy(this.restPositions[i]);
+          if (this.restQuaternions[i]) this.bones[i].quaternion.copy(this.restQuaternions[i]);
+        }
+
+        // Helper: compute target seated quaternion by rotating from restQuat, then shortest-path SLERP from live `idle`
+        const slerpFromIdle = (idx: number, targetQ: THREE.Quaternion) => {
+          const b = this.bones[idx];
+          const idleQ = idleQuats[idx];
+          if (!b || !idleQ) return;
+          if (idleQ.dot(targetQ) < 0) {
+            targetQ.set(-targetQ.x, -targetQ.y, -targetQ.z, -targetQ.w);
+          }
+          b.quaternion.copy(idleQ).slerp(targetQ, s);
+        };
+
+        const setBoneDeltaFromRest = (idx: number, rx: number, ry: number, rz: number) => {
           const b = this.bones[idx];
           const rq = this.restQuaternions[idx];
           if (!b || !rq) return;
-          const targetQ = rq.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ')));
-          b.quaternion.slerp(targetQ, s);
+          b.quaternion.copy(rq).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ')));
         };
 
-        // Torso & head: calm upright-relaxed posture with gentle breathing & lakeside look-around
-        blendBone(0, 0.04, 0, 0);
-        blendBone(1, 0.05 + breath * 0.012, 0, 0);
-        blendBone(2, 0.04 + breath * 0.010, gazeYaw * 0.25, 0);
-        blendBone(3, 0.02, gazeYaw * 0.25, 0);
-        blendBone(4, 0.03, gazeYaw * 0.45, 0);
-        blendBone(5, 0.04 - breath * 0.01, gazeYaw * 0.55, 0);
+        // 1. Set seated torso, head & legs in full seated pose first (so shoulder world positions are exact for IK)
+        setBoneDeltaFromRest(0, 0.04, 0, 0);
+        setBoneDeltaFromRest(1, 0.05 + breath * 0.012, 0, 0);
+        setBoneDeltaFromRest(2, 0.04 + breath * 0.010, gazeYaw * 0.25, 0);
+        setBoneDeltaFromRest(3, 0.02, gazeYaw * 0.25, 0);
+        setBoneDeltaFromRest(4, 0.03, gazeYaw * 0.45, 0);
+        setBoneDeltaFromRest(5, 0.04 - breath * 0.01, gazeYaw * 0.55, 0);
 
-        // Arms: smooth direct rotation from sides -> hands resting gently on lap/knees (ZERO IK twist!)
-        ([1, -1] as const).forEach((side) => {
-          const shoulderIdx = side > 0 ? 7 : 11;
-          const elbowIdx = side > 0 ? 8 : 12;
-          const wristIdx = side > 0 ? 9 : 13;
-          // Gentle forward reach + soft inward tuck so hands rest cleanly over thighs/knees
-          blendBone(shoulderIdx, -0.48, side * 0.08, -side * 0.14);
-          blendBone(elbowIdx, -0.62, 0, side * 0.18);
-          blendBone(wristIdx, 0.18, 0, -side * 0.08);
-        });
-
-        // Legs: natural knees-bent cozy lakeside sit (feet stay cleanly on the ground!)
         ([1, -1] as const).forEach((side) => {
           const hipIdx = side > 0 ? 14 : 18;
           const kneeIdx = side > 0 ? 15 : 19;
           const ankleIdx = side > 0 ? 16 : 20;
-          blendBone(hipIdx, side > 0 ? -1.56 : -1.52, 0, -side * 0.12);
-          blendBone(kneeIdx, side > 0 ? 1.04 : 0.96, 0, 0);
-          blendBone(ankleIdx, -0.22, 0, 0);
+          setBoneDeltaFromRest(hipIdx, side > 0 ? -1.56 : -1.52, 0, -side * 0.12);
+          setBoneDeltaFromRest(kneeIdx, side > 0 ? 1.04 : 0.96, 0, 0);
+          setBoneDeltaFromRest(ankleIdx, -0.22, 0, 0);
         });
 
+        // 2. Solve clean 2-bone IK so both hands rest naturally IN FRONT on the thighs/lap (NOT sticking out!)
+        this.root.position.set(0, sitDropY, 0.03);
+        this.root.rotation.set(-0.04, 0, 0);
+        this.root.updateMatrixWorld(true);
+        ([1, -1] as const).forEach((side) => {
+          const shoulder = side > 0 ? this.bones[7] : this.bones[11];
+          const elbow = side > 0 ? this.bones[8] : this.bones[12];
+          const wrist = side > 0 ? this.bones[9] : this.bones[13];
+          const handLocal = new THREE.Vector3(side * 0.19, pelvisRestY + 0.04, 0.25);
+          const handWorld = this.root.localToWorld(handLocal);
+          const lapPole = new THREE.Vector3(side * 0.35, -0.55, -0.75);
+          this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, lapPole, 0.03);
+          wrist.rotation.set(0.18, 0, -side * 0.12);
+        });
+
+        // 3. Shortest-path SLERP every bone from live `idle` -> target seated pose by `s`!
+        for (let i = 0; i < this.bones.length; i++) {
+          slerpFromIdle(i, this.bones[i].quaternion.clone());
+        }
         if (this.bones[0] && this.restPositions[0]) {
-          this.bones[0].position.lerp(this.restPositions[0], s);
+          this.bones[0].position.copy(idlePelvisPos).lerp(this.restPositions[0], s);
         }
 
         this.root.position.set(0, sitDropY * s, 0.03 * s);
