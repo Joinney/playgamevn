@@ -227,9 +227,7 @@ mapManager.registerMap({
   },
   onPreRender: (r, s, c, dt) => {
     waveSim.step(r, dt);
-    // Stagger heavy underwater refraction pass onto EVEN frames (30Hz) while shadow map runs on ODD frames!
-    // Cuts peak GPU frame time in HALF with zero visual flicker!
-    if (frameCounter % 2 !== 0 && frameCounter > 2) return;
+    // Render 0.38x underwater refraction pass EVERY frame so camera zoom/orbit NEVER causes 30Hz alignment flicker!
     // Keep swimming/wading local AND remote characters visible in the underwater refraction pass
     // so underwater bodies, arms & kicking legs render clearly through the lake water for everyone!
     const isInWater = skiff.locomotionMode === 'swimming' || skiff.locomotionMode === 'wading';
