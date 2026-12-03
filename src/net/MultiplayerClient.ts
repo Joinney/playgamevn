@@ -80,8 +80,6 @@ function generateSessionId(): string {
 }
 
 function generateDefaultName(): string {
-  const saved = window.localStorage.getItem(NAME_STORAGE_KEY)?.trim();
-  if (saved) return saved.slice(0, 20);
   const num = Math.floor(100 + Math.random() * 900);
   return `Cần Thủ #${num}`;
 }
@@ -163,7 +161,6 @@ export class MultiplayerClient {
     const clean = nextName.trim().slice(0, 20);
     if (!clean) return;
     this.playerName = clean;
-    window.localStorage.setItem(NAME_STORAGE_KEY, clean);
     this.lastMetaSig = ''; // Force immediate metadata sync
     this.onStatusChanged?.();
   }

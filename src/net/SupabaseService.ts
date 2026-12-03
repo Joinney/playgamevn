@@ -101,7 +101,10 @@ export class SupabaseService {
   public onSignedOut?: () => void;
 
   constructor() {
-    this.localAvatarUrl = window.localStorage.getItem(LOCAL_AVATAR_KEY);
+    // Strictly NEVER persist auth tokens, names, outfits, or save states in localStorage!
+    // Purge any legacy tokens/data on every boot so every visit starts completely clean.
+    this.purgeAllLocalStorage();
+    this.localAvatarUrl = null;
 
     const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
     const anonKey = (
@@ -111,10 +114,35 @@ export class SupabaseService {
     if (url && anonKey) {
       this.client = createClient(url, anonKey, {
         auth: {
-          persistSession: true,
-          autoRefreshToken: true
+          persistSession: false,
+          autoRefreshToken: true,
+          detectSessionInUrl: false
         }
       });
+    }
+  }
+
+  public purgeAllLocalStorage(): void {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (
+          k &&
+          (k.startsWith('sb-') ||
+            k.startsWith('supabase.') ||
+            k.startsWith('sanctuary_cove') ||
+            k.startsWith('wardrobe_') ||
+            k === LOCAL_AVATAR_KEY)
+        ) {
+          keysToRemove.push(k);
+        }
+      }
+      for (const k of keysToRemove) {
+        window.localStorage.removeItem(k);
+      }
+    } catch {
+      // ignore storage access errors
     }
   }
 
@@ -123,23 +151,10 @@ export class SupabaseService {
   }
 
   /**
-   * Synchronous check on boot: returns true if a Supabase auth session token is already
-   * stored in localStorage so signed-in users start directly inside their private home
-   * on frame 0 with ZERO outdoor lake flash!
+   * Sessions are strictly in-memory only (NEVER stored in localStorage),
+   * so every fresh load starts unauthenticated as a clean guest.
    */
   public hasStoredSession(): boolean {
-    if (!this.client) return false;
-    try {
-      for (let i = 0; i < window.localStorage.length; i++) {
-        const k = window.localStorage.key(i);
-        if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
-          const raw = window.localStorage.getItem(k);
-          if (raw && raw.includes('access_token')) return true;
-        }
-      }
-    } catch {
-      // ignore storage access errors
-    }
     return false;
   }
 
@@ -328,18 +343,19 @@ export class SupabaseService {
   }
 
   public async signOut(): Promise<void> {
-    if (!this.client) return;
     this.cancelPendingSave();
-    await this.client.auth.signOut();
+    if (this.client) {
+      try {
+        await this.client.auth.signOut();
+      } catch {
+        // ignore network signOut errors and still wipe local session
+      }
+    }
     this.user = null;
     this.profile = null;
     this.cloudHydratedUserId = null;
     this.localAvatarUrl = null;
-    try {
-      window.localStorage.removeItem(LOCAL_AVATAR_KEY);
-    } catch {
-      // ignore storage errors
-    }
+    this.purgeAllLocalStorage();
     this.onSignedOut?.();
     this.onAuthOrProfileChanged?.();
   }
@@ -365,13 +381,8 @@ export class SupabaseService {
 
       if (!this.client || !this.user) {
         this.localAvatarUrl = dataUrl;
-        try {
-          window.localStorage.setItem(LOCAL_AVATAR_KEY, dataUrl);
-        } catch {
-          // ignore storage quota errors
-        }
         this.onAuthOrProfileChanged?.();
-        return { ok: true, url: dataUrl, message: 'Đã cập nhật ảnh đại diện (lưu cục bộ trên máy).' };
+        return { ok: true, url: dataUrl, message: 'Đã cập nhật ảnh đại diện tạm thời (đăng nhập để lưu vĩnh viễn).' };
       }
 
       let finalUrl = dataUrl;

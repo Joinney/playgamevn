@@ -1482,38 +1482,10 @@ export function loadSaveState(): SaveState {
     },
     muted: false
   };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<SaveState>;
-    const w = parsed.wardrobe;
-    const isV3 = localStorage.getItem('wardrobe_v3') === '1';
-    return {
-      totalCaught: typeof parsed.totalCaught === 'number' ? parsed.totalCaught : 0,
-      records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
-      equippedLure: parsed.equippedLure ?? 'cork-bobber',
-      equippedColorway: parsed.equippedColorway ?? 'classic-cedar',
-      wardrobe: {
-        hairIndex: typeof w?.hairIndex === 'number' && isV3 ? Math.max(0, w.hairIndex) : 6,
-        topIndex: typeof w?.topIndex === 'number' ? Math.max(0, w.topIndex) : 0,
-        bottomIndex: typeof w?.bottomIndex === 'number' ? Math.max(0, w.bottomIndex) : 0,
-        shoesIndex: typeof w?.shoesIndex === 'number' ? Math.max(0, w.shoesIndex) : 0,
-        hatIndex: typeof w?.hatIndex === 'number' ? Math.max(0, w.hatIndex) : 0,
-        bagIndex: typeof w?.bagIndex === 'number' ? Math.max(0, w.bagIndex) : 0,
-        eyeIndex: typeof w?.eyeIndex === 'number' ? Math.max(0, w.eyeIndex) : 0
-      },
-      muted: Boolean(parsed.muted)
-    };
-  } catch {
-    return fallback;
-  }
+  // Never read or persist game saves in localStorage — cloud accounts load strictly from Supabase!
+  return fallback;
 }
 
-export function persistSaveState(state: SaveState): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    localStorage.setItem('wardrobe_v3', '1');
-  } catch {
-    // ignore storage quota errors
-  }
+export function persistSaveState(_state: SaveState): void {
+  // Intentionally disabled: zero localStorage persistence. Signed-in accounts sync to Supabase.
 }
