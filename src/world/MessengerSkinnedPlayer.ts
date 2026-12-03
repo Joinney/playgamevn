@@ -1614,7 +1614,7 @@ export class MessengerSkinnedPlayer {
         const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.15 * s;
 
         const pelvisRestY = this.restPositions[0]?.y ?? 0.92;
-        const sitDropY = -(pelvisRestY - 0.16) * this.root.scale.y;
+        const sitDropY = -(pelvisRestY - 0.13) * this.root.scale.y;
 
         // Snapshot live `idle` bone quaternions & pelvis position
         const idleQuats = this.bones.map((b) => b.quaternion.clone());
@@ -1645,19 +1645,14 @@ export class MessengerSkinnedPlayer {
         slerpFromIdle(4, targetFromRest(4, 0.05, gazeYaw * 0.45, 0));
         slerpFromIdle(5, targetFromRest(5, 0.06 - breath * 0.01, gazeYaw * 0.55, 0));
 
-        // 2. Legs: stylish casual asymmetric lakeside sit (left leg relaxed forward, right knee raised slightly,
-        //    BOTH shoes 100% visible resting cleanly ON TOP of the ground — NEVER buried underground!)
+        // 2. Legs: relaxed legs-forward sit with gentle asymmetric knee bend -> shoes rest cleanly ON ground!
         ([1, -1] as const).forEach((side) => {
           const hipIdx = side > 0 ? 14 : 18;
           const kneeIdx = side > 0 ? 15 : 19;
           const ankleIdx = side > 0 ? 16 : 20;
-          const hipFlex = side > 0 ? -2.06 : -1.82;
-          const hipSplay = side > 0 ? -0.22 : 0.16;
-          const kneeFlex = side > 0 ? 0.64 : 0.18;
-          const ankleFlex = side > 0 ? -0.26 : -0.18;
-          slerpFromIdle(hipIdx, targetFromRest(hipIdx, hipFlex, 0, hipSplay));
-          slerpFromIdle(kneeIdx, targetFromRest(kneeIdx, kneeFlex, 0, 0));
-          slerpFromIdle(ankleIdx, targetFromRest(ankleIdx, ankleFlex, 0, 0));
+          slerpFromIdle(hipIdx, targetFromRest(hipIdx, side > 0 ? -1.64 : -1.56, 0, -side * 0.15));
+          slerpFromIdle(kneeIdx, targetFromRest(kneeIdx, side > 0 ? 0.34 : 0.24, 0, 0));
+          slerpFromIdle(ankleIdx, targetFromRest(ankleIdx, -0.14, 0, 0));
         });
 
         // 3. Arms & wrists: apply clean forward/outward swing in root space directly onto live `idle`
@@ -1665,6 +1660,24 @@ export class MessengerSkinnedPlayer {
         this.root.position.set(0, sitDropY * s, 0.03 * s);
         this.root.rotation.set(-0.08 * s, 0, 0);
         this.root.updateMatrixWorld(true);
+
+        // Dynamic foot ground-clearance clamp: guarantee shoes NEVER sink below y = 0!
+        if (s > 0.01 && this.root.parent) {
+          const footBones = [this.bones[16], this.bones[17], this.bones[20], this.bones[21]].filter(Boolean);
+          let minFootLocalY = Infinity;
+          const tmpV = new THREE.Vector3();
+          for (const fb of footBones) {
+            fb.getWorldPosition(tmpV);
+            this.root.parent.worldToLocal(tmpV);
+            if (tmpV.y < minFootLocalY) minFootLocalY = tmpV.y;
+          }
+          const minAllowedY = 0.055 * s;
+          if (minFootLocalY < minAllowedY) {
+            this.root.position.y += minAllowedY - minFootLocalY;
+            this.root.updateMatrixWorld(true);
+          }
+        }
+
         const qRootInv = this.root.getWorldQuaternion(new THREE.Quaternion()).invert();
 
         ([1, -1] as const).forEach((side) => {
@@ -1697,13 +1710,11 @@ export class MessengerSkinnedPlayer {
           const qElbowBend = new THREE.Quaternion().setFromAxisAngle(rootXInShoulder, -0.58 * s);
           elbow.quaternion.copy(idleQuats[elbowIdx]).premultiply(qElbowBend);
 
-          // Keep wrist relaxed with palms facing naturally downward onto the thighs
+          // Keep wrist relaxed from live `idle` with a subtle inward curl toward the thigh
           wrist.quaternion.copy(idleQuats[wristIdx]);
           if (this.restQuaternions[wristIdx]) {
-            const qPalmDown = new THREE.Quaternion().setFromEuler(
-              new THREE.Euler(0.18 * s, -side * 0.32 * s, -side * 0.14 * s, 'XYZ')
-            );
-            wrist.quaternion.multiply(qPalmDown);
+            const qRelax = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -side * 0.08 * s);
+            wrist.quaternion.multiply(qRelax);
           }
         });
 
