@@ -550,11 +550,14 @@ if (supabase.hasStoredSession()) {
 } else {
   mapManager.switchMap('outdoor-cove', false);
 }
+let frameCounter = 0;
+
 function animate(): void {
   requestAnimationFrame(animate);
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.05);
   const elapsed = clock.elapsedTime;
+  frameCounter++;
 
   const anyModalBlocking =
     ui.isJournalOpen() ||
