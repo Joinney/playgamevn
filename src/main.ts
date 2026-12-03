@@ -24,7 +24,7 @@ import { WildlifeAndFish } from './world/WildlifeAndFish';
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
-const MAX_DPR = 1.0;
+const MAX_DPR = 1.5;
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
@@ -518,12 +518,10 @@ canvas.addEventListener('touchend', () => {
   activePinchDist = 0;
 });
 
-let activeDprScale = 1.0;
-
 function applyViewportResolution(): void {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const dpr = Math.max(0.75, Math.min(window.devicePixelRatio, MAX_DPR) * activeDprScale);
+  const dpr = Math.max(1.0, Math.min(window.devicePixelRatio, MAX_DPR));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(dpr);
@@ -552,34 +550,11 @@ if (supabase.hasStoredSession()) {
 } else {
   mapManager.switchMap('outdoor-cove', false);
 }
-let perfFrameCount = 0;
-let perfTimeAccum = 0;
-let frameCounter = 0;
-
 function animate(): void {
   requestAnimationFrame(animate);
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.05);
   const elapsed = clock.elapsedTime;
-  frameCounter++;
-
-  // Gentle Dynamic Resolution Governor (keeps postProcessor & vivid turquoise water 100% consistent!)
-  if (rawDt < 0.25) {
-    perfFrameCount++;
-    perfTimeAccum += rawDt;
-    if (perfTimeAccum >= 1.5) {
-      const avgFps = perfFrameCount / perfTimeAccum;
-      perfFrameCount = 0;
-      perfTimeAccum = 0;
-      if (avgFps < 42 && activeDprScale > 0.78) {
-        activeDprScale = Math.max(0.78, activeDprScale - 0.1);
-        applyViewportResolution();
-      } else if (avgFps > 56 && activeDprScale < 1.0) {
-        activeDprScale = Math.min(1.0, activeDprScale + 0.06);
-        applyViewportResolution();
-      }
-    }
-  }
 
   const anyModalBlocking =
     ui.isJournalOpen() ||
