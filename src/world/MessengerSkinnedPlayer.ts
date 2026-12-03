@@ -1603,13 +1603,14 @@ export class MessengerSkinnedPlayer {
         //   3. Arms & wrists rotate cleanly from live `idle` around character-root X/Z axes so there is
         //      ZERO `solveTwoBoneIK` 180° singularity and ZERO twisted wrists!
         this.afkTimer = 0;
-        this.fadeToAction('idle', 0.18);
-        if (this.mixer) {
-          this.mixer.update(dt);
-        }
-
         this.sitElapsed += dt;
         const s = sitBlend * sitBlend * sitBlend * (sitBlend * (sitBlend * 6 - 15) + 10);
+
+        this.fadeToAction('idle', 0.18);
+        if (this.mixer) {
+          // Smoothly freeze the standing `idle` arm sway as s -> 1 so hands stay calm & steady while seated!
+          this.mixer.update(dt * (1 - s));
+        }
         const breath = Math.sin(this.sitElapsed * 1.8);
         const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.15 * s;
 
