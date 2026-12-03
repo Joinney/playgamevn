@@ -1702,8 +1702,8 @@ export class MessengerSkinnedPlayer {
             const qParentInv = qParentInRoot.clone().invert();
             const rootX = new THREE.Vector3(1, 0, 0).applyQuaternion(qParentInv).normalize();
             const rootZ = new THREE.Vector3(0, 0, 1).applyQuaternion(qParentInv).normalize();
-            const qFwd = new THREE.Quaternion().setFromAxisAngle(rootX, -0.34);
-            const qOut = new THREE.Quaternion().setFromAxisAngle(rootZ, -side * 0.14);
+            const qFwd = new THREE.Quaternion().setFromAxisAngle(rootX, -0.38);
+            const qOut = new THREE.Quaternion().setFromAxisAngle(rootZ, -side * 0.20);
             targetShoulderQ.premultiply(qOut).premultiply(qFwd);
           }
           slerpFromIdle(shoulderIdx, targetShoulderQ);
@@ -1711,7 +1711,7 @@ export class MessengerSkinnedPlayer {
           shoulder.updateMatrixWorld(true);
           const qShoulderInRoot = shoulder.getWorldQuaternion(new THREE.Quaternion()).premultiply(qRootInv);
           const rootXInShoulder = new THREE.Vector3(1, 0, 0).applyQuaternion(qShoulderInRoot.invert()).normalize();
-          const qElbowBend = new THREE.Quaternion().setFromAxisAngle(rootXInShoulder, -0.58);
+          const qElbowBend = new THREE.Quaternion().setFromAxisAngle(rootXInShoulder, -0.74);
           const targetElbowQ = refArmQuats[elbowIdx].clone().premultiply(qElbowBend);
           slerpFromIdle(elbowIdx, targetElbowQ);
 
