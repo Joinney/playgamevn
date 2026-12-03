@@ -1592,7 +1592,9 @@ export class MessengerSkinnedPlayer {
         // RELAXED LAKESIDE LEGS-FORWARD SIT (`phím F — ngồi duỗi chân chống tay ngắm hồ`):
         // - Keeps hip flexion safely at -1.44 rad (~82 deg) so skirts & shorts drape 100% smoothly with ZERO mesh tearing!
         // - Pelvis sits flush on the ground/rock (`y = -0.74`), legs extend comfortably forward,
-        //   and both hands plant cleanly on the surface beside/behind the hips while leaning back slightly!
+        // NATURAL 2-PHASE SIT-DOWN & STAND-UP KINEMATICS:
+        //   Phase A (s: 0.0 -> 0.55): Balanced squat/crouch (torso leans forward, knees bend deeply, feet stay planted!)
+        //   Phase B (s: 0.55 -> 1.0): Pelvis settles onto ground, legs extend comfortably, palms plant cleanly on ground!
         if (this.mixer) {
           this.mixer.stopAllAction();
           this.currentAction = null;
@@ -1602,76 +1604,79 @@ export class MessengerSkinnedPlayer {
         this.sitElapsed += dt;
         const s = sitBlend * sitBlend * (3 - 2 * sitBlend);
         const breath = Math.sin(this.sitElapsed * 1.8);
-        const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.18 * s;
+        const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.16 * s;
+
+        // Smooth bell curve peaking at s = 0.5 (crouch / stand-up push phase)
+        const crouchPeak = Math.sin(s * Math.PI);
+        const settleT = THREE.MathUtils.smoothstep(s, 0.42, 1.0);
 
         // Dynamically drop pelvis right down onto the ground (`0.12m` seat thickness above y=0)
         const pelvisRestY = this.restPositions[0]?.y ?? 0.92;
         const sitDropY = -(pelvisRestY - 0.12) * this.root.scale.y;
-        this.root.position.set(0, sitDropY * s, 0.04 * s);
-        this.root.rotation.set((-0.14 + breath * 0.012) * s, 0, 0);
+        const currentRootY = sitDropY * s;
+        // Lean slightly forward during crouch/stand-up push (`+0.24`), then relax back (`-0.10`) once seated
+        const rootPitch = crouchPeak * 0.24 + (-0.10 + breath * 0.012) * settleT;
+        this.root.position.set(0, currentRootY, 0.04 * settleT - 0.03 * crouchPeak);
+        this.root.rotation.set(rootPitch, 0, 0);
 
-        if (this.restPositions[0]) this.bones[0].position.copy(this.restPositions[0]);
-        if (this.restQuaternions[0]) {
-          const qPelv = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.06 * s);
-          this.bones[0].quaternion.copy(this.restQuaternions[0]).multiply(qPelv);
+        // Reset all bones (including any extra prop/bag bones >= 22) to rest pose before applying deltas
+        for (let i = 0; i < this.bones.length; i++) {
+          if (this.restPositions[i]) this.bones[i].position.copy(this.restPositions[i]);
+          if (this.restQuaternions[i]) this.bones[i].quaternion.copy(this.restQuaternions[i]);
         }
 
-        // Relaxed slight lean-back with gentle breathing & calm lakeside head look-around
-        this.bones[1].rotation.set((0.04 + breath * 0.012) * s, 0, 0);
-        this.bones[2].rotation.set((0.04 + breath * 0.010) * s, gazeYaw * 0.25, 0);
-        this.bones[3].rotation.set(0.03 * s, gazeYaw * 0.25, 0);
-        this.bones[4].rotation.set(0.06 * s, gazeYaw * 0.45, 0);
-        this.bones[5].rotation.set((0.08 - breath * 0.01) * s, gazeYaw * 0.55, 0);
+        const applyBoneDelta = (idx: number, rx: number, ry: number, rz: number) => {
+          const b = this.bones[idx];
+          const rq = this.restQuaternions[idx];
+          if (!b || !rq) return;
+          const qDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ'));
+          b.quaternion.copy(rq).multiply(qDelta);
+        };
 
-        if (this.restQuaternions[6]) this.bones[6].quaternion.copy(this.restQuaternions[6]);
-        if (this.restQuaternions[10]) this.bones[10].quaternion.copy(this.restQuaternions[10]);
+        applyBoneDelta(0, -0.05 * settleT + 0.08 * crouchPeak, 0, 0);
+        // Preserve restQuaternions on spine/neck/head so attached backpacks/bags NEVER flip or detach!
+        applyBoneDelta(1, (0.04 + breath * 0.012) * settleT + 0.06 * crouchPeak, 0, 0);
+        applyBoneDelta(2, (0.04 + breath * 0.010) * settleT + 0.05 * crouchPeak, gazeYaw * 0.25, 0);
+        applyBoneDelta(3, 0.03 * settleT, gazeYaw * 0.25, 0);
+        applyBoneDelta(4, 0.05 * settleT - 0.06 * crouchPeak, gazeYaw * 0.45, 0);
+        applyBoneDelta(5, (0.07 - breath * 0.01) * settleT - 0.08 * crouchPeak, gazeYaw * 0.55, 0);
 
-        // Legs sit comfortably on the ground with knees gently bent up (sweet spot: zero skirt distortion!)
+        // Legs: deep knee-bent crouch during transition (keeps feet grounded!), relaxing forward once seated
         ([1, -1] as const).forEach((side) => {
           const hipIdx = side > 0 ? 14 : 18;
           const kneeIdx = side > 0 ? 15 : 19;
           const ankleIdx = side > 0 ? 16 : 20;
-          const toeIdx = side > 0 ? 17 : 21;
 
-          const hipFlex = (side > 0 ? -1.72 : -1.66) * s;
-          const hipSplay = -side * 0.17 * s;
-          const kneeFlex = (side > 0 ? 0.72 : 0.56) * s;
-          const ankleFlex = (side > 0 ? -0.18 : -0.12) * s;
+          const seatedHip = side > 0 ? -1.68 : -1.62;
+          const seatedKnee = side > 0 ? 0.68 : 0.54;
+          const hipFlex = seatedHip * settleT + -1.12 * crouchPeak * (1 - settleT * 0.6);
+          const hipSplay = -side * (0.14 * settleT + 0.06 * crouchPeak);
+          const kneeFlex = seatedKnee * settleT + 1.28 * crouchPeak * (1 - settleT * 0.55);
+          const ankleFlex = -0.15 * settleT - 0.34 * crouchPeak * (1 - settleT * 0.6);
 
-          if (this.restQuaternions[hipIdx]) {
-            const qHip = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipFlex, 0, hipSplay, 'XYZ'));
-            this.bones[hipIdx].quaternion.copy(this.restQuaternions[hipIdx]).multiply(qHip);
-          }
-          if (this.restQuaternions[kneeIdx]) {
-            const qKnee = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), kneeFlex);
-            this.bones[kneeIdx].quaternion.copy(this.restQuaternions[kneeIdx]).multiply(qKnee);
-          }
-          if (this.restQuaternions[ankleIdx]) {
-            const qAnkle = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), ankleFlex);
-            this.bones[ankleIdx].quaternion.copy(this.restQuaternions[ankleIdx]).multiply(qAnkle);
-          }
-          if (this.restQuaternions[toeIdx]) {
-            this.bones[toeIdx].quaternion.copy(this.restQuaternions[toeIdx]);
-          }
+          applyBoneDelta(hipIdx, hipFlex, 0, hipSplay);
+          applyBoneDelta(kneeIdx, kneeFlex, 0, 0);
+          applyBoneDelta(ankleIdx, ankleFlex, 0, 0);
         });
 
-        // Both palms plant directly onto the ground surface (`world y = 0.03m`) beside/behind the hips!
+        // Both palms: swing forward for balance during crouch/stand-up, then plant cleanly on ground (`world y = 0.03m`)
         this.root.updateMatrixWorld(true);
-        const groundPalmLocalY = (-sitDropY + 0.03) / Math.max(0.01, this.root.scale.y);
+        const safeScaleY = Math.max(0.01, this.root.scale.y);
+        const groundPalmLocalY = (-currentRootY + 0.03) / safeScaleY;
         ([1, -1] as const).forEach((side) => {
           const shoulder = side > 0 ? this.bones[7] : this.bones[11];
           const elbow = side > 0 ? this.bones[8] : this.bones[12];
           const wrist = side > 0 ? this.bones[9] : this.bones[13];
 
           const handLocal = new THREE.Vector3(
-            THREE.MathUtils.lerp(side * 0.21, side * 0.30, s),
-            THREE.MathUtils.lerp(0.78, groundPalmLocalY, s),
-            THREE.MathUtils.lerp(0.04, -0.14, s)
+            THREE.MathUtils.lerp(side * 0.21, side * 0.29, settleT) + side * 0.04 * crouchPeak,
+            THREE.MathUtils.lerp(0.78, groundPalmLocalY, settleT) + 0.05 * crouchPeak * (1 - settleT),
+            THREE.MathUtils.lerp(0.04, -0.13, settleT) + 0.16 * crouchPeak * (1 - settleT)
           );
           const handWorld = this.root.localToWorld(handLocal);
           const sitPole = new THREE.Vector3(side * 0.55, -0.25, -0.75);
           this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, sitPole, 0.03);
-          wrist.rotation.set(-0.78 * s, 0, side * 0.14 * s);
+          wrist.rotation.set(-0.72 * settleT - 0.22 * crouchPeak, 0, side * 0.12 * settleT);
         });
       } else if (isJumping) {
         this.fadeToAction('air', 0.12);
