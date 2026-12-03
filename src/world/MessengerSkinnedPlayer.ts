@@ -1659,26 +1659,21 @@ export class MessengerSkinnedPlayer {
           applyBoneDelta(ankleIdx, -0.15, 0, 0);
         });
 
-        // Compute exact seated palms resting cleanly on the ground (`world y = 0.03m`)
-        this.root.updateMatrixWorld(true);
-        const safeScaleY = Math.max(0.01, this.root.scale.y);
-        const groundPalmLocalY = (-seatedRootY + 0.03) / safeScaleY;
-        ([1, -1] as const).forEach((side) => {
-          const shoulder = side > 0 ? this.bones[7] : this.bones[11];
-          const elbow = side > 0 ? this.bones[8] : this.bones[12];
-          const wrist = side > 0 ? this.bones[9] : this.bones[13];
-
-          const handLocal = new THREE.Vector3(side * 0.29, groundPalmLocalY, -0.13);
-          const handWorld = this.root.localToWorld(handLocal);
-          const sitPole = new THREE.Vector3(side * 0.55, -0.25, -0.75);
-          this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, sitPole, 0.03);
-          wrist.rotation.set(-0.72, 0, side * 0.12);
-        });
+        // Relaxed seated arms posed with clean bone deltas (ZERO Matrix4.lookAt 180-deg twist flips during SLERP!)
+        applyBoneDelta(7, 0.34, 0, -0.16);
+        applyBoneDelta(8, -0.24, 0, 0);
+        applyBoneDelta(9, -0.45, 0, 0.08);
+        applyBoneDelta(11, 0.34, 0, 0.16);
+        applyBoneDelta(12, -0.24, 0, 0);
+        applyBoneDelta(13, -0.45, 0, -0.08);
 
         // Now smoothly SLERP every bone from LIVE `idle` -> target seated pose by `s`,
-        // with a gentle knee-bend / torso-lean crouch arc peaking at s=0.5!
+        // ensuring shortest-path quaternion hemisphere (`dot < 0` negate) for zero flips!
         for (let i = 0; i < this.bones.length; i++) {
           const sitQuat = this.bones[i].quaternion.clone();
+          if (idleQuats[i].dot(sitQuat) < 0) {
+            sitQuat.set(-sitQuat.x, -sitQuat.y, -sitQuat.z, -sitQuat.w);
+          }
           this.bones[i].quaternion.copy(idleQuats[i]).slerp(sitQuat, s);
         }
         if (this.bones[0] && this.restPositions[0]) {
