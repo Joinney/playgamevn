@@ -148,6 +148,7 @@ export class MessengerSkinnedPlayer {
   public bones: THREE.Bone[] = [];
   public restPositions: THREE.Vector3[] = [];
   public restQuaternions: THREE.Quaternion[] = [];
+  private staticIdleQuats: THREE.Quaternion[] = [];
   public mixer!: THREE.AnimationMixer;
   public actions: Record<string, THREE.AnimationAction> = {};
   public isReady = false;
@@ -491,6 +492,8 @@ export class MessengerSkinnedPlayer {
         this.currentAction = this.actions['idle'];
         this.currentActionName = 'idle';
         this.currentAction.play();
+        this.mixer.update(0.001);
+        this.staticIdleQuats = this.bones.map((b) => b.quaternion.clone());
       }
     }
 
@@ -1603,14 +1606,13 @@ export class MessengerSkinnedPlayer {
         //   3. Arms & wrists rotate cleanly from live `idle` around character-root X/Z axes so there is
         //      ZERO `solveTwoBoneIK` 180° singularity and ZERO twisted wrists!
         this.afkTimer = 0;
-        this.sitElapsed += dt;
-        const s = sitBlend * sitBlend * sitBlend * (sitBlend * (sitBlend * 6 - 15) + 10);
-
         this.fadeToAction('idle', 0.18);
         if (this.mixer) {
-          // Smoothly freeze the standing `idle` arm sway as s -> 1 so hands stay calm & steady while seated!
-          this.mixer.update(dt * (1 - s));
+          this.mixer.update(dt);
         }
+
+        this.sitElapsed += dt;
+        const s = sitBlend * sitBlend * sitBlend * (sitBlend * (sitBlend * 6 - 15) + 10);
         const breath = Math.sin(this.sitElapsed * 1.8);
         const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.15 * s;
 
@@ -1638,13 +1640,13 @@ export class MessengerSkinnedPlayer {
           return rq.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ')));
         };
 
-        // 1. Torso & head: calm upright-relaxed posture with gentle breathing & lakeside look-around
+        // 1. Torso & head: calm upright-relaxed posture (keep gazeYaw ONLY on neck/head so chest & shoulders stay steady!)
         slerpFromIdle(0, targetFromRest(0, -0.04, 0, 0));
         slerpFromIdle(1, targetFromRest(1, 0.04 + breath * 0.012, 0, 0));
-        slerpFromIdle(2, targetFromRest(2, 0.04 + breath * 0.010, gazeYaw * 0.25, 0));
-        slerpFromIdle(3, targetFromRest(3, 0.03, gazeYaw * 0.25, 0));
-        slerpFromIdle(4, targetFromRest(4, 0.05, gazeYaw * 0.45, 0));
-        slerpFromIdle(5, targetFromRest(5, 0.06 - breath * 0.01, gazeYaw * 0.55, 0));
+        slerpFromIdle(2, targetFromRest(2, 0.04 + breath * 0.010, 0, 0));
+        slerpFromIdle(3, targetFromRest(3, 0.03, 0, 0));
+        slerpFromIdle(4, targetFromRest(4, 0.05, gazeYaw * 0.55, 0));
+        slerpFromIdle(5, targetFromRest(5, 0.06 - breath * 0.01, gazeYaw * 0.75, 0));
 
         // 2. Legs: relaxed legs-forward sit with gentle asymmetric knee bend -> shoes rest cleanly ON ground!
         ([1, -1] as const).forEach((side) => {
@@ -1656,8 +1658,8 @@ export class MessengerSkinnedPlayer {
           slerpFromIdle(ankleIdx, targetFromRest(ankleIdx, -0.14, 0, 0));
         });
 
-        // 3. Arms & wrists: apply clean forward/outward swing in root space directly onto live `idle`
-        //    so palms & wrists keep their 100% natural anatomical orientation (ZERO twist!)
+        // 3. Arms & wrists: compute rock-steady seated arm target from staticIdleQuats (ZERO idle/AFK waving!)
+        //    and SLERP smoothly from live `idle` -> static seated pose!
         this.root.position.set(0, sitDropY * s, 0.03 * s);
         this.root.rotation.set(-0.08 * s, 0, 0);
         this.root.updateMatrixWorld(true);
@@ -1680,6 +1682,7 @@ export class MessengerSkinnedPlayer {
         }
 
         const qRootInv = this.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+        const refArmQuats = this.staticIdleQuats.length >= 14 ? this.staticIdleQuats : idleQuats;
 
         ([1, -1] as const).forEach((side) => {
           const shoulderIdx = side > 0 ? 7 : 11;
@@ -1691,7 +1694,7 @@ export class MessengerSkinnedPlayer {
           const wrist = this.bones[wristIdx];
           if (!shoulder || !elbow || !wrist) return;
 
-          // Swing shoulder gently forward (-X) and slightly outward (+Z*side) in root space
+          const targetShoulderQ = refArmQuats[shoulderIdx].clone();
           const clavParent = shoulder.parent;
           if (clavParent) {
             clavParent.updateMatrixWorld(true);
@@ -1699,24 +1702,25 @@ export class MessengerSkinnedPlayer {
             const qParentInv = qParentInRoot.clone().invert();
             const rootX = new THREE.Vector3(1, 0, 0).applyQuaternion(qParentInv).normalize();
             const rootZ = new THREE.Vector3(0, 0, 1).applyQuaternion(qParentInv).normalize();
-            const qFwd = new THREE.Quaternion().setFromAxisAngle(rootX, -0.34 * s);
-            const qOut = new THREE.Quaternion().setFromAxisAngle(rootZ, -side * 0.14 * s);
-            shoulder.quaternion.copy(idleQuats[shoulderIdx]).premultiply(qOut).premultiply(qFwd);
+            const qFwd = new THREE.Quaternion().setFromAxisAngle(rootX, -0.34);
+            const qOut = new THREE.Quaternion().setFromAxisAngle(rootZ, -side * 0.14);
+            targetShoulderQ.premultiply(qOut).premultiply(qFwd);
           }
+          slerpFromIdle(shoulderIdx, targetShoulderQ);
 
-          // Bend elbow gently forward around root +X so hands rest naturally beside/on thighs
           shoulder.updateMatrixWorld(true);
           const qShoulderInRoot = shoulder.getWorldQuaternion(new THREE.Quaternion()).premultiply(qRootInv);
           const rootXInShoulder = new THREE.Vector3(1, 0, 0).applyQuaternion(qShoulderInRoot.invert()).normalize();
-          const qElbowBend = new THREE.Quaternion().setFromAxisAngle(rootXInShoulder, -0.58 * s);
-          elbow.quaternion.copy(idleQuats[elbowIdx]).premultiply(qElbowBend);
+          const qElbowBend = new THREE.Quaternion().setFromAxisAngle(rootXInShoulder, -0.58);
+          const targetElbowQ = refArmQuats[elbowIdx].clone().premultiply(qElbowBend);
+          slerpFromIdle(elbowIdx, targetElbowQ);
 
-          // Keep wrist relaxed from live `idle` with a subtle inward curl toward the thigh
-          wrist.quaternion.copy(idleQuats[wristIdx]);
+          const targetWristQ = refArmQuats[wristIdx].clone();
           if (this.restQuaternions[wristIdx]) {
-            const qRelax = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -side * 0.08 * s);
-            wrist.quaternion.multiply(qRelax);
+            const qRelax = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -side * 0.08);
+            targetWristQ.multiply(qRelax);
           }
+          slerpFromIdle(wristIdx, targetWristQ);
         });
 
         if (this.bones[0] && this.restPositions[0]) {
