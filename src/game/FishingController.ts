@@ -846,11 +846,10 @@ export class FishingController {
     ) {
       this.isSitting = false;
     }
-    const targetSit = this.isSitting ? 1 : 0;
-    const sitRate = this.isSitting ? 3.5 : 4.2;
-    this.skiff.sitBlend += (targetSit - this.skiff.sitBlend) * Math.min(1, dt * sitRate);
-    if (Math.abs(targetSit - this.skiff.sitBlend) < 0.008) {
-      this.skiff.sitBlend = targetSit;
+    if (this.isSitting) {
+      this.skiff.sitBlend = Math.min(1, this.skiff.sitBlend + dt * 2.5);
+    } else {
+      this.skiff.sitBlend = Math.max(0, this.skiff.sitBlend - dt * 3.2);
     }
 
     if (

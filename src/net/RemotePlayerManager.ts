@@ -423,8 +423,11 @@ export class RemotePlayerManager {
       sk.waterDepth =
         state.locomotionMode === 'swimming' ? 0.9 : state.locomotionMode === 'wading' ? 0.35 : 0;
       sk.isJumping = state.isJumping;
-      const targetSit = state.isSitting ? 1 : 0;
-      sk.sitBlend += (targetSit - sk.sitBlend) * Math.min(1, dt * 6);
+      if (state.isSitting) {
+        sk.sitBlend = Math.min(1, sk.sitBlend + dt * 2.5);
+      } else {
+        sk.sitBlend = Math.max(0, sk.sitBlend - dt * 3.2);
+      }
 
       // Emit real-time water waves, wake rings & splashes for ALL remote player water activities!
       if (localMapId === 'outdoor-cove' && (this.vfx || this.waveSim)) {

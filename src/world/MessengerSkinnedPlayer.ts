@@ -1094,6 +1094,7 @@ export class MessengerSkinnedPlayer {
           this.currentAction = null;
           this.currentActionName = '';
         }
+        this.afkTimer = 0;
 
         const m = THREE.MathUtils.clamp(mantleProgress, 0, 1);
         let pitch = 0;
@@ -1250,6 +1251,7 @@ export class MessengerSkinnedPlayer {
           this.currentAction = null;
           this.currentActionName = '';
         }
+        this.afkTimer = 0;
 
         const cSin = Math.sin(climbPhase);
         const cCos = Math.cos(climbPhase);
@@ -1434,6 +1436,7 @@ export class MessengerSkinnedPlayer {
           this.currentAction = null;
           this.currentActionName = '';
         }
+        this.afkTimer = 0;
 
         const ft = Math.max(0, fallTime - 0.12);
         const blend = Math.min(1, ft / 0.12);
@@ -1520,6 +1523,7 @@ export class MessengerSkinnedPlayer {
           this.currentAction = null;
           this.currentActionName = '';
         }
+        this.afkTimer = 0;
 
         const lr = THREE.MathUtils.clamp(landRecoveryProgress, 0, 1);
         let c = 0;
@@ -1600,6 +1604,7 @@ export class MessengerSkinnedPlayer {
           this.currentAction = null;
           this.currentActionName = '';
         }
+        this.afkTimer = 0;
 
         this.sitElapsed += dt;
         const s = sitBlend * sitBlend * (3 - 2 * sitBlend);
