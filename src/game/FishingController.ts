@@ -847,9 +847,9 @@ export class FishingController {
       this.isSitting = false;
     }
     if (this.isSitting) {
-      this.skiff.sitBlend = Math.min(1, this.skiff.sitBlend + dt * 1.15);
+      this.skiff.sitBlend = Math.min(1, this.skiff.sitBlend + dt * 1.0);
     } else {
-      this.skiff.sitBlend = Math.max(0, this.skiff.sitBlend - dt * 1.35);
+      this.skiff.sitBlend = Math.max(0, this.skiff.sitBlend - dt * 1.05);
     }
 
     if (

@@ -1611,10 +1611,11 @@ export class MessengerSkinnedPlayer {
         }
 
         this.sitElapsed += dt;
-        const s = sitBlend * sitBlend * sitBlend * (sitBlend * (sitBlend * 6 - 15) + 10);
+        // Smooth cosine ease-in-out (gentle, unhurried, zero mid-motion speed spike!)
+        const s = 0.5 - 0.5 * Math.cos(Math.PI * THREE.MathUtils.clamp(sitBlend, 0, 1));
         const breath = Math.sin(this.sitElapsed * 1.8);
-        const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.16 * s;
-        const crouchPeak = Math.sin(s * Math.PI);
+        const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.14 * s;
+        const midArc = Math.sin(s * Math.PI);
 
         // Snapshot live `idle` bone transforms BEFORE computing the seated target pose
         const idleQuats = this.bones.map((b) => b.quaternion.clone());
@@ -1659,40 +1660,42 @@ export class MessengerSkinnedPlayer {
           applyBoneDelta(ankleIdx, -0.15, 0, 0);
         });
 
-        // Relaxed seated arms posed with clean bone deltas (ZERO Matrix4.lookAt 180-deg twist flips during SLERP!)
-        applyBoneDelta(7, 0.34, 0, -0.16);
-        applyBoneDelta(8, -0.24, 0, 0);
-        applyBoneDelta(9, -0.45, 0, 0.08);
-        applyBoneDelta(11, 0.34, 0, 0.16);
-        applyBoneDelta(12, -0.24, 0, 0);
-        applyBoneDelta(13, -0.45, 0, -0.08);
+        // Compute exact seated palms resting cleanly on the ground (`world y = 0.03m`)
+        this.root.updateMatrixWorld(true);
+        const safeScaleY = Math.max(0.01, this.root.scale.y);
+        const groundPalmLocalY = (-seatedRootY + 0.03) / safeScaleY;
+        ([1, -1] as const).forEach((side) => {
+          const shoulder = side > 0 ? this.bones[7] : this.bones[11];
+          const elbow = side > 0 ? this.bones[8] : this.bones[12];
+          const wrist = side > 0 ? this.bones[9] : this.bones[13];
 
-        // Now smoothly SLERP every bone from LIVE `idle` -> target seated pose by `s`,
-        // ensuring shortest-path quaternion hemisphere (`dot < 0` negate) for zero flips!
+          const handLocal = new THREE.Vector3(side * 0.29, groundPalmLocalY, -0.13);
+          const handWorld = this.root.localToWorld(handLocal);
+          const sitPole = new THREE.Vector3(side * 0.55, -0.25, -0.75);
+          this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, sitPole, 0.03);
+          wrist.rotation.set(-0.72, 0, side * 0.12);
+        });
+
+        // Now smoothly SLERP every bone from LIVE `idle` -> target seated pose by `s`
         for (let i = 0; i < this.bones.length; i++) {
           const sitQuat = this.bones[i].quaternion.clone();
-          if (idleQuats[i].dot(sitQuat) < 0) {
-            sitQuat.set(-sitQuat.x, -sitQuat.y, -sitQuat.z, -sitQuat.w);
-          }
           this.bones[i].quaternion.copy(idleQuats[i]).slerp(sitQuat, s);
         }
         if (this.bones[0] && this.restPositions[0]) {
           this.bones[0].position.copy(idlePelvisPos).lerp(this.restPositions[0], s);
         }
 
-        // Subtle knee-bend & forward balance lean during the mid-transition crouch (`s ≈ 0.5`)
-        if (crouchPeak > 0.005) {
-          const qKneeBoost = new THREE.Quaternion().setFromAxisAngle(
-            new THREE.Vector3(1, 0, 0),
-            0.62 * crouchPeak
-          );
-          if (this.bones[15]) this.bones[15].quaternion.multiply(qKneeBoost);
-          if (this.bones[19]) this.bones[19].quaternion.multiply(qKneeBoost);
+        // Gentle outward shoulder clearance mid-transition so hands glide cleanly past hips without clipping
+        if (midArc > 0.005) {
+          const qOutR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.14 * midArc);
+          const qOutL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.14 * midArc);
+          if (this.bones[7]) this.bones[7].quaternion.multiply(qOutR);
+          if (this.bones[11]) this.bones[11].quaternion.multiply(qOutL);
         }
 
-        // Final interpolated root height & gentle forward lean while rising/lowering
-        this.root.position.set(0, sitDropY * s, 0.04 * s - 0.02 * crouchPeak);
-        this.root.rotation.set(seatedRootPitch * s + 0.16 * crouchPeak, 0, 0);
+        // Final interpolated root height & gentle torso angle (pure monotonic curve, ZERO snap/jerk!)
+        this.root.position.set(0, sitDropY * s, 0.04 * s);
+        this.root.rotation.set(seatedRootPitch * s, 0, 0);
       } else if (isJumping) {
         this.fadeToAction('air', 0.12);
         this.afkTimer = 0;

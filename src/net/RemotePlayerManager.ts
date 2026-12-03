@@ -424,9 +424,9 @@ export class RemotePlayerManager {
         state.locomotionMode === 'swimming' ? 0.9 : state.locomotionMode === 'wading' ? 0.35 : 0;
       sk.isJumping = state.isJumping;
       if (state.isSitting) {
-        sk.sitBlend = Math.min(1, sk.sitBlend + dt * 1.15);
+        sk.sitBlend = Math.min(1, sk.sitBlend + dt * 1.0);
       } else {
-        sk.sitBlend = Math.max(0, sk.sitBlend - dt * 1.35);
+        sk.sitBlend = Math.max(0, sk.sitBlend - dt * 1.05);
       }
 
       // Emit real-time water waves, wake rings & splashes for ALL remote player water activities!
