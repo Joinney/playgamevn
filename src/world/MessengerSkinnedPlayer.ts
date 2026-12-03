@@ -1596,106 +1596,68 @@ export class MessengerSkinnedPlayer {
         // RELAXED LAKESIDE LEGS-FORWARD SIT (`phím F — ngồi duỗi chân chống tay ngắm hồ`):
         // - Keeps hip flexion safely at -1.44 rad (~82 deg) so skirts & shorts drape 100% smoothly with ZERO mesh tearing!
         // - Pelvis sits flush on the ground/rock (`y = -0.74`), legs extend comfortably forward,
-        // PRO ANIMATION-BLENDED SIT-DOWN & STAND-UP (ZERO stiff A-pose freeze or stuck bones!):
-        //   1. Reset ALL bones to restPose FIRST so bones without `idle` tracks NEVER carry over seated rotations!
-        //   2. Advance live `idle` animation so every tracked bone gets its exact relaxed standing pose.
-        //   3. Snapshot pure live `idle`, compute seated pose, and SLERP directly between them!
+        // COZY LAP-RESTING SIT-DOWN & STAND-UP (ZERO IK roll flips, ZERO arm-flaring, ZERO snap!):
+        //   1. Advance live `idle` animation so we always blend directly from the exact relaxed standing pose.
+        //   2. Apply small, clean Euler deltas (hands resting softly on knees/lap, legs comfortably bent)
+        //      and SLERP directly from live `idle` <-> seated pose using quintic smootherstep `s`!
         this.afkTimer = 0;
-        for (let i = 0; i < this.bones.length; i++) {
-          if (this.restPositions[i]) this.bones[i].position.copy(this.restPositions[i]);
-          if (this.restQuaternions[i]) this.bones[i].quaternion.copy(this.restQuaternions[i]);
-        }
         this.fadeToAction('idle', 0.18);
         if (this.mixer) {
           this.mixer.update(dt);
         }
 
         this.sitElapsed += dt;
-        // Smooth cosine ease-in-out (gentle, unhurried, zero mid-motion speed spike!)
-        const s = 0.5 - 0.5 * Math.cos(Math.PI * THREE.MathUtils.clamp(sitBlend, 0, 1));
+        const s = sitBlend * sitBlend * sitBlend * (sitBlend * (sitBlend * 6 - 15) + 10);
         const breath = Math.sin(this.sitElapsed * 1.8);
-        const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.14 * s;
-        const midArc = Math.sin(s * Math.PI);
+        const gazeYaw = Math.sin(this.sitElapsed * 0.65) * 0.15 * s;
 
-        // Snapshot live `idle` bone transforms BEFORE computing the seated target pose
-        const idleQuats = this.bones.map((b) => b.quaternion.clone());
-        const idlePelvisPos = this.bones[0] ? this.bones[0].position.clone() : new THREE.Vector3();
-
-        // Compute full seated target pose (with slight forward crouch dip at s=0.5)
         const pelvisRestY = this.restPositions[0]?.y ?? 0.92;
-        const sitDropY = -(pelvisRestY - 0.12) * this.root.scale.y;
-        const seatedRootY = sitDropY;
-        const seatedRootPitch = -0.10 + breath * 0.012;
+        const sitDropY = -(pelvisRestY - 0.14) * this.root.scale.y;
 
-        // Temporarily place root at full seated position so 2-bone hand IK computes exact ground palm placement
-        this.root.position.set(0, seatedRootY, 0.04);
-        this.root.rotation.set(seatedRootPitch, 0, 0);
-
-        for (let i = 0; i < this.bones.length; i++) {
-          if (this.restPositions[i]) this.bones[i].position.copy(this.restPositions[i]);
-          if (this.restQuaternions[i]) this.bones[i].quaternion.copy(this.restQuaternions[i]);
-        }
-
-        const applyBoneDelta = (idx: number, rx: number, ry: number, rz: number) => {
+        // Helper: smoothly blend a bone from its current live `idle` quaternion toward (restQuat * deltaEuler)
+        const blendBone = (idx: number, rx: number, ry: number, rz: number) => {
           const b = this.bones[idx];
           const rq = this.restQuaternions[idx];
           if (!b || !rq) return;
-          const qDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ'));
-          b.quaternion.copy(rq).multiply(qDelta);
+          const targetQ = rq.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ')));
+          b.quaternion.slerp(targetQ, s);
         };
 
-        applyBoneDelta(0, -0.05, 0, 0);
-        applyBoneDelta(1, 0.04 + breath * 0.012, 0, 0);
-        applyBoneDelta(2, 0.04 + breath * 0.010, gazeYaw * 0.25, 0);
-        applyBoneDelta(3, 0.03, gazeYaw * 0.25, 0);
-        applyBoneDelta(4, 0.05, gazeYaw * 0.45, 0);
-        applyBoneDelta(5, 0.07 - breath * 0.01, gazeYaw * 0.55, 0);
+        // Torso & head: calm upright-relaxed posture with gentle breathing & lakeside look-around
+        blendBone(0, 0.04, 0, 0);
+        blendBone(1, 0.05 + breath * 0.012, 0, 0);
+        blendBone(2, 0.04 + breath * 0.010, gazeYaw * 0.25, 0);
+        blendBone(3, 0.02, gazeYaw * 0.25, 0);
+        blendBone(4, 0.03, gazeYaw * 0.45, 0);
+        blendBone(5, 0.04 - breath * 0.01, gazeYaw * 0.55, 0);
 
+        // Arms: smooth direct rotation from sides -> hands resting gently on lap/knees (ZERO IK twist!)
+        ([1, -1] as const).forEach((side) => {
+          const shoulderIdx = side > 0 ? 7 : 11;
+          const elbowIdx = side > 0 ? 8 : 12;
+          const wristIdx = side > 0 ? 9 : 13;
+          // Gentle forward reach + soft inward tuck so hands rest cleanly over thighs/knees
+          blendBone(shoulderIdx, -0.48, side * 0.08, -side * 0.14);
+          blendBone(elbowIdx, -0.62, 0, side * 0.18);
+          blendBone(wristIdx, 0.18, 0, -side * 0.08);
+        });
+
+        // Legs: natural knees-bent cozy lakeside sit (feet stay cleanly on the ground!)
         ([1, -1] as const).forEach((side) => {
           const hipIdx = side > 0 ? 14 : 18;
           const kneeIdx = side > 0 ? 15 : 19;
           const ankleIdx = side > 0 ? 16 : 20;
-          applyBoneDelta(hipIdx, side > 0 ? -1.68 : -1.62, 0, -side * 0.14);
-          applyBoneDelta(kneeIdx, side > 0 ? 0.68 : 0.54, 0, 0);
-          applyBoneDelta(ankleIdx, -0.15, 0, 0);
+          blendBone(hipIdx, side > 0 ? -1.56 : -1.52, 0, -side * 0.12);
+          blendBone(kneeIdx, side > 0 ? 1.04 : 0.96, 0, 0);
+          blendBone(ankleIdx, -0.22, 0, 0);
         });
 
-        // Compute exact seated palms resting cleanly on the ground (`world y = 0.03m`)
-        this.root.updateMatrixWorld(true);
-        const safeScaleY = Math.max(0.01, this.root.scale.y);
-        const groundPalmLocalY = (-seatedRootY + 0.03) / safeScaleY;
-        ([1, -1] as const).forEach((side) => {
-          const shoulder = side > 0 ? this.bones[7] : this.bones[11];
-          const elbow = side > 0 ? this.bones[8] : this.bones[12];
-          const wrist = side > 0 ? this.bones[9] : this.bones[13];
-
-          const handLocal = new THREE.Vector3(side * 0.29, groundPalmLocalY, -0.13);
-          const handWorld = this.root.localToWorld(handLocal);
-          const sitPole = new THREE.Vector3(side * 0.55, -0.25, -0.75);
-          this.solveTwoBoneIK(shoulder, elbow, wrist, handWorld, sitPole, 0.03);
-          wrist.rotation.set(-0.72, 0, side * 0.12);
-        });
-
-        // Now smoothly SLERP every bone from LIVE `idle` -> target seated pose by `s`
-        for (let i = 0; i < this.bones.length; i++) {
-          const sitQuat = this.bones[i].quaternion.clone();
-          this.bones[i].quaternion.copy(idleQuats[i]).slerp(sitQuat, s);
-        }
         if (this.bones[0] && this.restPositions[0]) {
-          this.bones[0].position.copy(idlePelvisPos).lerp(this.restPositions[0], s);
+          this.bones[0].position.lerp(this.restPositions[0], s);
         }
 
-        // Gentle outward shoulder clearance mid-transition so hands glide cleanly past hips without clipping
-        if (midArc > 0.005) {
-          const qOutR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.14 * midArc);
-          const qOutL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.14 * midArc);
-          if (this.bones[7]) this.bones[7].quaternion.multiply(qOutR);
-          if (this.bones[11]) this.bones[11].quaternion.multiply(qOutL);
-        }
-
-        // Final interpolated root height & gentle torso angle (pure monotonic curve, ZERO snap/jerk!)
-        this.root.position.set(0, sitDropY * s, 0.04 * s);
-        this.root.rotation.set(seatedRootPitch * s, 0, 0);
+        this.root.position.set(0, sitDropY * s, 0.03 * s);
+        this.root.rotation.set(-0.04 * s, 0, 0);
       } else if (isJumping) {
         this.fadeToAction('air', 0.12);
         this.afkTimer = 0;
@@ -1729,11 +1691,6 @@ export class MessengerSkinnedPlayer {
       }
 
       if (!isFishing && !isClimbing && !isMantling && !isHighFalling && !isLandRecovering && !isSitting && this.mixer) {
-        // Reset untracked bones to restPose before mixer.update so no procedural bone rotation ever lingers!
-        for (let i = 0; i < this.bones.length; i++) {
-          if (this.restPositions[i]) this.bones[i].position.copy(this.restPositions[i]);
-          if (this.restQuaternions[i]) this.bones[i].quaternion.copy(this.restQuaternions[i]);
-        }
         this.mixer.update(dt);
       }
     }
