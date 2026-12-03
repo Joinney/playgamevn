@@ -557,7 +557,6 @@ if (supabase.hasStoredSession()) {
 let perfFrameCount = 0;
 let perfTimeAccum = 0;
 let frameCounter = 0;
-let fastDirectRender = false;
 
 function animate(): void {
   requestAnimationFrame(animate);
@@ -566,21 +565,18 @@ function animate(): void {
   const elapsed = clock.elapsedTime;
   frameCounter++;
 
-  // Automatic Dynamic Resolution Governor: keeps integrated/laptop GPUs silky smooth at 60 FPS!
+  // Gentle Dynamic Resolution Governor (keeps postProcessor & vivid turquoise water 100% consistent!)
   if (rawDt < 0.25) {
     perfFrameCount++;
     perfTimeAccum += rawDt;
-    if (perfTimeAccum >= 1.2) {
+    if (perfTimeAccum >= 1.5) {
       const avgFps = perfFrameCount / perfTimeAccum;
       perfFrameCount = 0;
       perfTimeAccum = 0;
-      if (avgFps < 50) {
-        fastDirectRender = true;
-        if (activeDprScale > 0.72) {
-          activeDprScale = Math.max(0.72, activeDprScale - 0.12);
-          applyViewportResolution();
-        }
-      } else if (avgFps > 58 && activeDprScale < 1.0) {
+      if (avgFps < 42 && activeDprScale > 0.78) {
+        activeDprScale = Math.max(0.78, activeDprScale - 0.1);
+        applyViewportResolution();
+      } else if (avgFps > 56 && activeDprScale < 1.0) {
         activeDprScale = Math.min(1.0, activeDprScale + 0.06);
         applyViewportResolution();
       }
@@ -764,12 +760,8 @@ function animate(): void {
   // 2. Update shadow map ONCE cleanly for the main scene (AFTER pre-render passes!)
   renderer.shadowMap.needsUpdate = true;
 
-  // 3. Render Main Scene (auto-switches to ultra-fast direct render if GPU frame time exceeds 21ms!)
-  if (fastDirectRender) {
-    renderer.render(scene, camera);
-  } else {
-    postProcessor.render();
-  }
+  // 3. Always render through PostProcessor so water color/tone-mapping never flips dark!
+  postProcessor.render();
 }
 
 animate();

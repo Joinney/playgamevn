@@ -215,8 +215,8 @@ export class CoveEnvironment {
     this.scene.add(this.group);
     this.group.add(this.aboveWaterGroup);
 
-    const rtW = Math.max(2, Math.floor(window.innerWidth * 0.5));
-    const rtH = Math.max(2, Math.floor(window.innerHeight * 0.5));
+    const rtW = Math.max(2, Math.floor(window.innerWidth * 0.38));
+    const rtH = Math.max(2, Math.floor(window.innerHeight * 0.38));
     const depthTex = new THREE.DepthTexture(rtW, rtH);
     depthTex.type = THREE.UnsignedIntType;
     depthTex.format = THREE.DepthFormat;
@@ -355,7 +355,10 @@ export class CoveEnvironment {
   public setSize(width: number, height: number, _dpr: number): void {
     const rtW = Math.max(2, Math.floor(width * 0.38));
     const rtH = Math.max(2, Math.floor(height * 0.38));
+    if (this.refractionRT.width === rtW && this.refractionRT.height === rtH) return;
     this.refractionRT.setSize(rtW, rtH);
+    this.waterUniforms.uRefractionMap.value = this.refractionRT.texture;
+    this.waterUniforms.uDepthMap.value = this.refractionRT.depthTexture;
   }
 
   public setOutdoorLightsVisible(visible: boolean): void {
