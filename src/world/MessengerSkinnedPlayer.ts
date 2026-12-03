@@ -1596,12 +1596,15 @@ export class MessengerSkinnedPlayer {
         // RELAXED LAKESIDE LEGS-FORWARD SIT (`phím F — ngồi duỗi chân chống tay ngắm hồ`):
         // - Keeps hip flexion safely at -1.44 rad (~82 deg) so skirts & shorts drape 100% smoothly with ZERO mesh tearing!
         // - Pelvis sits flush on the ground/rock (`y = -0.74`), legs extend comfortably forward,
-        // PRO ANIMATION-BLENDED SIT-DOWN & STAND-UP (ZERO stiff A-pose freeze or snap!):
-        //   1. Keep the live GLB `idle` animation running so we know the EXACT relaxed standing pose on every frame.
-        //   2. Compute the target seated pose (with grounded palms IK) and SLERP directly between
-        //      live `idle` <-> seated pose using quintic smootherstep `s`!
-        //   At s=0, every bone is 100% identical to live `idle` -> seamless butter-smooth stand-up!
+        // PRO ANIMATION-BLENDED SIT-DOWN & STAND-UP (ZERO stiff A-pose freeze or stuck bones!):
+        //   1. Reset ALL bones to restPose FIRST so bones without `idle` tracks NEVER carry over seated rotations!
+        //   2. Advance live `idle` animation so every tracked bone gets its exact relaxed standing pose.
+        //   3. Snapshot pure live `idle`, compute seated pose, and SLERP directly between them!
         this.afkTimer = 0;
+        for (let i = 0; i < this.bones.length; i++) {
+          if (this.restPositions[i]) this.bones[i].position.copy(this.restPositions[i]);
+          if (this.restQuaternions[i]) this.bones[i].quaternion.copy(this.restQuaternions[i]);
+        }
         this.fadeToAction('idle', 0.18);
         if (this.mixer) {
           this.mixer.update(dt);
@@ -1728,6 +1731,11 @@ export class MessengerSkinnedPlayer {
       }
 
       if (!isFishing && !isClimbing && !isMantling && !isHighFalling && !isLandRecovering && !isSitting && this.mixer) {
+        // Reset untracked bones to restPose before mixer.update so no procedural bone rotation ever lingers!
+        for (let i = 0; i < this.bones.length; i++) {
+          if (this.restPositions[i]) this.bones[i].position.copy(this.restPositions[i]);
+          if (this.restQuaternions[i]) this.bones[i].quaternion.copy(this.restQuaternions[i]);
+        }
         this.mixer.update(dt);
       }
     }
