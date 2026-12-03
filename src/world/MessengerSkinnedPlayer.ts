@@ -1642,16 +1642,16 @@ export class MessengerSkinnedPlayer {
         slerpFromIdle(4, targetFromRest(4, 0.05, gazeYaw * 0.45, 0));
         slerpFromIdle(5, targetFromRest(5, 0.06 - breath * 0.01, gazeYaw * 0.55, 0));
 
-        // 2. Legs: Right knee raised up comfortably (foot flat on ground), Left leg relaxed forward (heel on ground)
-        slerpFromIdle(14, targetFromRest(14, -2.02, 0, -0.18)); // Right hip
-        slerpFromIdle(15, targetFromRest(15, 1.34, 0, 0));     // Right knee bent up
-        slerpFromIdle(16, targetFromRest(16, 0.46, 0, 0));     // Right ankle flat on ground
+        // 2. Legs: Right knee bent comfortably with foot flat on ground, Left leg resting naturally on ground
+        slerpFromIdle(14, targetFromRest(14, -1.94, 0, -0.16)); // Right hip
+        slerpFromIdle(15, targetFromRest(15, 1.44, 0, 0));     // Right knee bent up
+        slerpFromIdle(16, targetFromRest(16, 0.42, 0, 0));     // Right ankle flat on ground
 
-        slerpFromIdle(18, targetFromRest(18, -1.78, 0, 0.16));  // Left hip relaxed forward
-        slerpFromIdle(19, targetFromRest(19, 0.26, 0, 0));     // Left knee gentle bend
+        slerpFromIdle(18, targetFromRest(18, -1.64, 0, 0.14));  // Left hip relaxed forward
+        slerpFromIdle(19, targetFromRest(19, 0.36, 0, 0));     // Left knee gentle bend (heel rests on ground!)
         slerpFromIdle(20, targetFromRest(20, -0.18, 0, 0));    // Left ankle relaxed
 
-        // 3. Arms & wrists: apply clean forward/outward swing in root space directly onto live `idle`
+        // 3. Arms & wrists: subtle relaxed forward rest beside thighs (NEVER lifted up to chin!)
         this.root.position.set(0, sitDropY * s, 0.03 * s);
         this.root.rotation.set(-0.08 * s, 0, 0);
         this.root.updateMatrixWorld(true);
@@ -1674,23 +1674,22 @@ export class MessengerSkinnedPlayer {
             const qParentInv = qParentInRoot.clone().invert();
             const rootX = new THREE.Vector3(1, 0, 0).applyQuaternion(qParentInv).normalize();
             const rootZ = new THREE.Vector3(0, 0, 1).applyQuaternion(qParentInv).normalize();
-            // Right arm rests slightly higher toward the raised right knee; left arm rests beside thigh
-            const fwdAngle = side > 0 ? -0.44 * s : -0.32 * s;
+            const fwdAngle = side > 0 ? -0.22 * s : -0.18 * s;
             const qFwd = new THREE.Quaternion().setFromAxisAngle(rootX, fwdAngle);
-            const qOut = new THREE.Quaternion().setFromAxisAngle(rootZ, -side * 0.15 * s);
+            const qOut = new THREE.Quaternion().setFromAxisAngle(rootZ, -side * 0.14 * s);
             shoulder.quaternion.copy(idleQuats[shoulderIdx]).premultiply(qOut).premultiply(qFwd);
           }
 
           shoulder.updateMatrixWorld(true);
           const qShoulderInRoot = shoulder.getWorldQuaternion(new THREE.Quaternion()).premultiply(qRootInv);
           const rootXInShoulder = new THREE.Vector3(1, 0, 0).applyQuaternion(qShoulderInRoot.invert()).normalize();
-          const elbowAngle = side > 0 ? -0.68 * s : -0.52 * s;
+          const elbowAngle = side > 0 ? -0.34 * s : -0.28 * s;
           const qElbowBend = new THREE.Quaternion().setFromAxisAngle(rootXInShoulder, elbowAngle);
           elbow.quaternion.copy(idleQuats[elbowIdx]).premultiply(qElbowBend);
 
           wrist.quaternion.copy(idleQuats[wristIdx]);
           if (this.restQuaternions[wristIdx]) {
-            const qRelax = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), side * 0.10 * s);
+            const qRelax = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), side * 0.08 * s);
             wrist.quaternion.multiply(qRelax);
           }
         });
