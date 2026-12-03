@@ -757,11 +757,12 @@ function animate(): void {
   camera.position.lerp(desiredCamPos, Math.min(1, dt * (wardrobeCamBlend > 0.05 ? 9.5 : 5.8)));
   camera.lookAt(finalLookPos);
 
-  // Stagger Shadow Map onto ODD frames (30Hz) so it NEVER collides with the even-frame underwater refraction pass!
-  if (frameCounter % 2 === 1 || frameCounter <= 2) {
-    renderer.shadowMap.needsUpdate = true;
-  }
+  // 1. Pre-render passes (wave simulation & 30Hz underwater refraction) with shadowMap.needsUpdate = false
+  // so neither waveSim nor refractionPass can steal/corrupt the main shadow map!
   mapManager.preRenderActive(renderer, scene, camera, dt);
+
+  // 2. Update shadow map ONCE cleanly for the main scene (AFTER pre-render passes!)
+  renderer.shadowMap.needsUpdate = true;
 
   // 3. Render Main Scene (auto-switches to ultra-fast direct render if GPU frame time exceeds 21ms!)
   if (fastDirectRender) {
