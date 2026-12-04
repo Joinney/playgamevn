@@ -28,6 +28,7 @@ import {
   VillageHousePlot,
   buildVietnameseVillageAndPark
 } from './VietnameseVillageAndPark';
+import { buildCityAndFarmExpansion } from './CityAndFarmExpansion';
 
 interface ObstacleCircle {
   x: number;
@@ -343,6 +344,17 @@ export class CoveEnvironment {
     this.checkVillaDoorway = village.isAtVillaDoorway;
     this.fetchVillaExitSpawn = village.getVillaExitSpawn;
 
+    // West City Boulevard & North Farm Zone branching cleanly off the 360-degree lakeside promenade!
+    const cityAndFarm = buildCityAndFarmExpansion(
+      (x, z) => this.getBedHeight(x, z),
+      (ang, extraOut) => this.getShoreWorldPoint(ang, extraOut)
+    );
+    this.aboveWaterGroup.add(cityAndFarm.group);
+    this.batchStaticMeshes(cityAndFarm.group);
+    this.villageBoxColliders.push(...cityAndFarm.boxColliders);
+    this.villageCircleColliders.push(...cityAndFarm.circleColliders);
+    this.villageWindowMaterials.push(...cityAndFarm.windowMaterials);
+
     this.waterMesh = this.createWaterMesh();
     this.group.add(this.waterMesh);
 
@@ -595,7 +607,15 @@ export class CoveEnvironment {
 
         const dWfAng = Math.abs(Math.atan2(Math.sin(ang + 0.64), Math.cos(ang + 0.64)));
         const wfDetour = 1.0 - THREE.MathUtils.smoothstep(dWfAng, 0.26, 0.56);
-        const promOuterEdge = 9.8 + wfDetour * 5.4;
+
+        // Flat graded avenues extending outward to West City Gateway (ang ~ 3.10) & North Farm Zone (ang ~ 4.32)
+        const dCityAng = Math.abs(Math.atan2(Math.sin(ang - 3.10), Math.cos(ang - 3.10)));
+        const cityBlend = 1.0 - THREE.MathUtils.smoothstep(dCityAng, 0.22, 0.44);
+        const dFarmAng = Math.abs(Math.atan2(Math.sin(ang - 4.32), Math.cos(ang - 4.32)));
+        const farmBlend = 1.0 - THREE.MathUtils.smoothstep(dFarmAng, 0.24, 0.46);
+        const corridorExpand = Math.max(cityBlend, farmBlend) * 26.5;
+
+        const promOuterEdge = 9.8 + wfDetour * 5.4 + corridorExpand;
 
         const southBlend =
           ang > 0.14 && ang < 2.78
@@ -1142,12 +1162,21 @@ export class CoveEnvironment {
       }
     }
 
-    // 4. Expanded Walkable Perimeter (supports walking all 360 degrees around the lakeside promenade!):
+    // 4. Expanded Walkable Perimeter (360-degree lakeside promenade + South Village + West City + North Farm!):
     const ang = Math.atan2(rz, rx);
     const southExpansion = THREE.MathUtils.smoothstep(rz, 4.0, 20.0) * 18.5;
     const neWaterfallExpansion =
       THREE.MathUtils.smoothstep(rx, 14.0, 26.0) * THREE.MathUtils.smoothstep(-rz, 10.0, 22.0) * 7.5;
-    const maxR = this.getShoreRadius(ang) + 12.5 + southExpansion + neWaterfallExpansion;
+    const dCityAng = Math.abs(Math.atan2(Math.sin(ang - 3.10), Math.cos(ang - 3.10)));
+    const cityExpansion = (1.0 - THREE.MathUtils.smoothstep(dCityAng, 0.20, 0.42)) * 22.5;
+    const dFarmAng = Math.abs(Math.atan2(Math.sin(ang - 4.32), Math.cos(ang - 4.32)));
+    const farmExpansion = (1.0 - THREE.MathUtils.smoothstep(dFarmAng, 0.22, 0.44)) * 22.5;
+    const maxR =
+      this.getShoreRadius(ang) +
+      12.5 +
+      southExpansion +
+      neWaterfallExpansion +
+      Math.max(cityExpansion, farmExpansion);
     const ellipDist = Math.hypot(rx * 0.92, rz * 0.96);
     if (ellipDist > maxR) {
       const scale = maxR / ellipDist;
@@ -1494,6 +1523,10 @@ export class CoveEnvironment {
       // Leave clear canyon opening around NE waterfall (`ang ~ 5.64 / -0.64`)
       const dWf = Math.abs(Math.atan2(Math.sin(ang + 0.64), Math.cos(ang + 0.64)));
       if (dWf < 0.26) continue;
+      // Leave clear corridors for West City Boulevard (`ang ~ 3.10`) and North Farm Road (`ang ~ 4.32`)!
+      const dCity = Math.abs(Math.atan2(Math.sin(ang - 3.10), Math.cos(ang - 3.10)));
+      const dFarm = Math.abs(Math.atan2(Math.sin(ang - 4.32), Math.cos(ang - 4.32)));
+      if (dCity < 0.34 || dFarm < 0.36) continue;
       // Keep the South/SW/SE Vietnamese village, park & villa peninsula clear of random forest trees
       if (ang > 0.34 && ang < 2.52) continue;
 
