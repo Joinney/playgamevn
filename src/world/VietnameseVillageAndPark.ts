@@ -385,23 +385,24 @@ export function buildVietnameseVillageAndPark(
     radius: number,
     useTerracotta: boolean,
     yOverride?: number,
-    layerOffset = 0.025
+    layerOffset = 0.020
   ) => {
     const yTop = (yOverride !== undefined ? yOverride : getGroundY(x, z)) + 0.055 + layerOffset;
     const h = 1.2;
     const slab = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius, radius + 0.14, h, 20),
+      new THREE.CylinderGeometry(radius, radius + 0.12, h, 24),
       useTerracotta ? terracottaPathMat : sidewalkPathMat
     );
     slab.position.set(x, yTop - h * 0.5, z);
     slab.receiveShadow = true;
     group.add(slab);
 
+    // Outer stone foundation collar sits slightly BELOW the tile surface (-0.018m) so it NEVER draws a ring line across the tiles!
     const rim = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius + 0.14, radius + 0.22, h - 0.03, 20),
+      new THREE.CylinderGeometry(radius + 0.14, radius + 0.22, h - 0.02, 24),
       curbMat
     );
-    rim.position.set(x, yTop - 0.015 - (h - 0.03) * 0.5, z);
+    rim.position.set(x, yTop - 0.018 - (h - 0.02) * 0.5, z);
     rim.receiveShadow = true;
     group.add(rim);
   };
@@ -913,81 +914,86 @@ export function buildVietnameseVillageAndPark(
   buildTiledPath(promenadePoints, 3.4, false, true, 0.0);
 
   // Seamless junction medallions along the Promenade at every staircase landing
-  for (const jAng of [0.44, 0.72, 0.84, 1.50, 2.08, 2.26]) {
+  for (const jAng of [0.44, 0.84, 0.98, 1.50, 2.08, 2.26]) {
     const [jx, jz] = getShorePoint(jAng, 6.4);
-    addJunctionPlaza(jx, jz, 2.15, false, undefined, 0.022);
+    addJunctionPlaza(jx, jz, 2.05, false, undefined, 0.016);
   }
 
   // 3 Sculpted Stone Beach Staircases descending from Lower Promenade (y=1.15m) -> Sandy Beach (y=0.08m)
-  for (const beachAng of [0.72, 1.50, 2.16]) {
+  // Positioned cleanly in open shore gaps (well clear of the SE campsite at ang ~0.68!)
+  for (const beachAng of [0.98, 1.50, 2.16]) {
     const topPt = getShorePoint(beachAng, 4.7);
     const botPt = getShorePoint(beachAng, 1.3);
     buildStoneStaircase(topPt, botPt, 2.4, 6);
   }
 
   // =========================================================================
-  // 2. TERRACED STONE RETAINING WALL & 3 SCULPTED STONE STAIRCASES
+  // 2. TERRACED STONE RETAINING WALL & 4 SCULPTED STONE STAIRCASES
   //    Clean architectural handling of Lower Promenade (y=1.15m) -> Upper Terrace (y=1.68m)!
   // =========================================================================
-  // Retaining wall segments between the staircase openings (0.44, 0.84, 1.50, 2.08)
   buildTerraceRetainingWall(0.50, 0.78, 10.6);
   buildTerraceRetainingWall(0.90, 1.44, 10.6);
   buildTerraceRetainingWall(1.56, 2.02, 10.6);
   buildTerraceRetainingWall(2.14, 2.26, 10.6);
 
-  // 4 Terraced Stone Staircases connecting Lower Promenade (6.4m, y=1.15) -> Upper Terrace (13.2m, y=1.68)
   const terraceStairAngles = [0.44, 0.84, 1.50, 2.08];
   for (const sAng of terraceStairAngles) {
-    // Flat entry walkway from Promenade (6.4m) to base of stairs (8.8m)
-    buildTiledPath([getShorePoint(sAng, 6.4), getShorePoint(sAng, 9.0)], 2.6, false, false, 0.014);
+    // Flush walkway from Promenade (6.4m) to base of stairs (9.0m)
+    buildTiledPath([getShorePoint(sAng, 6.4), getShorePoint(sAng, 9.1)], 2.6, false, false, 0.008);
     // Grounded 5-step stone staircase climbing the embankment (9.0m -> 12.8m)
     buildStoneStaircase(getShorePoint(sAng, 9.0), getShorePoint(sAng, 12.8), 2.6, 5);
-    // Upper landing medallion at top of stairs (13.0m)
-    const [ux, uz] = getShorePoint(sAng, 13.0);
-    addJunctionPlaza(ux, uz, 1.9, sAng >= 1.2, undefined, 0.024);
+    // Clean upper landing pad right behind the top step (13.3m)
+    const [ux, uz] = getShorePoint(sAng, 13.3);
+    addJunctionPlaza(ux, uz, 1.75, sAng >= 1.2, undefined, 0.014);
   }
 
   // =========================================================================
   // 3. UPPER LAKESIDE PARK PLAZA & WALKABLE DOUBLE-TIER HEXAGONAL PAVILION (y = 1.68m)
+  //    Centered cleanly at extra = 19.6m (radius 7.2m -> front rim at 12.4m, well BEHIND the 10.6m retaining wall!)
   // =========================================================================
-  const [parkCenterX, parkCenterZ] = getShorePoint(0.66, 16.8);
+  const [parkCenterX, parkCenterZ] = getShorePoint(0.64, 19.6);
   const parkY = getGroundY(parkCenterX, parkCenterZ);
+  const parkRadius = 7.2;
 
-  // Deep grounded circular park plaza terrace (-1.4m skirt, NEVER floating!)
+  // Helper: computes the exact point on the Park Plaza perimeter toward (tx, tz) so incoming paths
+  // stop cleanly AT the plaza edge and NEVER draw curbs across the middle of the plaza!
+  const getParkRimPoint = (tx: number, tz: number, inset = 0.45): [number, number] => {
+    const dx = tx - parkCenterX;
+    const dz = tz - parkCenterZ;
+    const len = Math.hypot(dx, dz) || 1;
+    const r = parkRadius - inset;
+    return [parkCenterX + (dx / len) * r, parkCenterZ + (dz / len) * r];
+  };
+
+  // Connect East Staircase (0.44) & Park Staircase (0.84) smoothly to the OUTER RIM of Park Plaza!
+  const eastTop = getShorePoint(0.44, 13.3);
+  const eastMid = getShorePoint(0.49, 16.5);
+  buildTiledPath([eastTop, eastMid, getParkRimPoint(eastMid[0], eastMid[1])], 2.6, false, true, 0.0);
+
+  const westParkTop = getShorePoint(0.84, 13.3);
+  const westParkMid = getShorePoint(0.79, 16.5);
+  buildTiledPath([westParkTop, westParkMid, getParkRimPoint(westParkMid[0], westParkMid[1])], 2.6, false, true, 0.0);
+
+  // Deep grounded circular park plaza terrace — sits +0.025m ABOVE incoming path edges so ZERO curb lines cross inside!
   const plazaTex = createVietnameseSidewalkTexture();
   plazaTex.repeat.set(7, 7);
-  const plazaSlabH = 1.50;
+  const plazaSlabH = 1.55;
+  const plazaTopY = parkY + 0.095;
   const plazaSlab = new THREE.Mesh(
-    new THREE.CylinderGeometry(7.6, 8.0, plazaSlabH, 28),
+    new THREE.CylinderGeometry(parkRadius, parkRadius + 0.35, plazaSlabH, 32),
     new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.84 })
   );
-  plazaSlab.position.set(parkCenterX, parkY + 0.08 - plazaSlabH * 0.5, parkCenterZ);
+  plazaSlab.position.set(parkCenterX, plazaTopY - plazaSlabH * 0.5, parkCenterZ);
   plazaSlab.receiveShadow = true;
   group.add(plazaSlab);
 
   const plazaRim = new THREE.Mesh(
-    new THREE.CylinderGeometry(7.95, 8.2, plazaSlabH - 0.04, 28),
+    new THREE.CylinderGeometry(parkRadius + 0.32, parkRadius + 0.50, plazaSlabH - 0.04, 32),
     curbMat
   );
-  plazaRim.position.set(parkCenterX, parkY + 0.05 - (plazaSlabH - 0.04) * 0.5, parkCenterZ);
+  plazaRim.position.set(parkCenterX, plazaTopY - 0.022 - (plazaSlabH - 0.04) * 0.5, parkCenterZ);
   plazaRim.receiveShadow = true;
   group.add(plazaRim);
-
-  // Connect East Staircase (0.44) & Park Staircase (0.84) smoothly into Park Plaza!
-  buildTiledPath(
-    [getShorePoint(0.44, 13.0), getShorePoint(0.52, 15.8), [parkCenterX, parkCenterZ]],
-    2.6,
-    false,
-    true,
-    0.015
-  );
-  buildTiledPath(
-    [getShorePoint(0.84, 13.0), getShorePoint(0.76, 15.2), [parkCenterX, parkCenterZ]],
-    2.6,
-    false,
-    true,
-    0.015
-  );
 
   // Traditional Double-Tier Hexagonal Vietnamese Pavilion (`chòi lục giác ven hồ` — walkable!)
   const pavGroup = new THREE.Group();
@@ -1038,22 +1044,22 @@ export function buildVietnameseVillageAndPark(
     [1.42, 8.3, true],
     [1.64, 8.3, false],
     [2.00, 8.3, true],
-    [0.66, 24.4, true]
+    [0.64, 27.4, true]
   ] as [number, number, boolean][]) {
     const [lx, lz] = getShorePoint(a, extra);
     addStreetLamp(lx, lz, lit);
   }
 
-  // Park benches around outer rim of Park Plaza
-  for (const pbAng of [0.58, 0.74]) {
-    const [pbx, pbz] = getShorePoint(pbAng, 22.8);
+  // Park benches around outer rim of Park Plaza (extra = 25.5m, cleanly behind the 19.6m plaza)
+  for (const pbAng of [0.57, 0.71]) {
+    const [pbx, pbz] = getShorePoint(pbAng, 25.6);
     addParkBench(pbx, pbz, Math.atan2(parkCenterX - pbx, parkCenterZ - pbz));
   }
 
   // Shady flamboyant (`cây phượng đỏ`) & lush green park trees (well clear of paths & houses)
   const treeSpecs: [number, number, number, boolean][] = [
-    [0.44, 21.5, 1.28, true],
-    [0.84, 23.2, 1.32, false],
+    [0.42, 23.2, 1.28, true],
+    [0.86, 25.2, 1.32, false],
     [0.34, 12.2, 1.16, true],
     [1.02, 14.2, 1.15, false],
     [2.20, 11.4, 1.20, true],
@@ -1066,26 +1072,27 @@ export function buildVietnameseVillageAndPark(
 
   // =========================================================================
   // 4. UPPER VILLAGE MAIN TERRACOTTA ALLEY (y = 1.68m, extra = 17.4m)
-  //    100% Continuous, Closed Loop: West Stair (2.08) -> Center (1.50) -> Park Plaza (0.66)!
+  //    100% Continuous, Closed Loop: West Stair (2.08) -> Center (1.50) -> Park Plaza Rim!
   // =========================================================================
+  const laneEntryNearPark = getShorePoint(0.94, 18.0);
   const villageMainLane: [number, number][] = [
-    getShorePoint(2.08, 13.0),
+    getShorePoint(2.08, 13.3),
     getShorePoint(2.04, 17.2),
     getShorePoint(1.80, 17.5),
     getShorePoint(1.50, 17.5),
     getShorePoint(1.22, 17.5),
-    getShorePoint(0.96, 17.2),
-    [parkCenterX, parkCenterZ]
+    laneEntryNearPark,
+    getParkRimPoint(laneEntryNearPark[0], laneEntryNearPark[1])
   ];
-  buildTiledPath(villageMainLane, 3.2, true, true, 0.018);
+  buildTiledPath(villageMainLane, 3.2, true, true, 0.008);
 
-  // Connect Central Staircase (1.50, 13.0) straight into Village Center Junction (1.50, 17.5)!
+  // Connect Central Staircase (1.50, 13.3) straight into Village Center Junction (1.50, 17.5)!
   buildTiledPath(
-    [getShorePoint(1.50, 13.0), getShorePoint(1.50, 17.5)],
+    [getShorePoint(1.50, 13.3), getShorePoint(1.50, 17.5)],
     2.6,
     true,
     false,
-    0.022
+    0.012
   );
   const [vcx, vcz] = getShorePoint(1.50, 17.5);
   addJunctionPlaza(vcx, vcz, 2.35, true, undefined, 0.028);
