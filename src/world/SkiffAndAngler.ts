@@ -1579,12 +1579,12 @@ export class SkiffAndAngler {
     const bladeDig = strokeCos < 0 ? -Math.pow(-strokeCos, 0.72) : Math.pow(strokeCos, 0.85);
 
     // Realistic Rowing Stroke Amplitudes:
-    // Ergonomic sweep (~22 deg) and dipping keeps oars in water during drive, feathering cleanly
-    // during recovery, while keeping handle grips perfectly within the character's arm reach!
+    // Baseline 0.265 rad dips blades right onto the water surface at rest (y ~ 0.02m);
+    // during power drive (bladeDig < 0) blades plunge 0.22m deep underwater, lifting cleanly on recovery!
     const rowSweepL = strokeSin * 0.38 * this.oarActivity * this.leftOarEffort;
     const rowSweepR = -strokeSin * 0.38 * this.oarActivity * this.rightOarEffort;
-    const rowDipL = 0.08 + bladeDig * 0.14 * this.oarActivity * this.leftOarEffort;
-    const rowDipR = -0.08 - bladeDig * 0.14 * this.oarActivity * this.rightOarEffort;
+    const rowDipL = 0.265 - bladeDig * 0.11 * this.oarActivity * this.leftOarEffort;
+    const rowDipR = -0.265 + bladeDig * 0.11 * this.oarActivity * this.rightOarEffort;
 
     const tuckSweepL = -1.32;
     const tuckSweepR = 1.32;
