@@ -998,13 +998,13 @@ export function createWavyHairTexture(): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, '#5a3a24');
-  grad.addColorStop(0.14, '#7d5438');
-  grad.addColorStop(0.24, '#a67956'); // silky warm crown highlight band (angel ring)
-  grad.addColorStop(0.36, '#7a5034');
-  grad.addColorStop(0.68, '#6a442b');
-  grad.addColorStop(0.88, '#5a3822');
-  grad.addColorStop(1.0, '#452917');
+  grad.addColorStop(0.0, '#724b31');
+  grad.addColorStop(0.15, '#7e5539');
+  grad.addColorStop(0.26, '#9c704e'); // silky warm crown highlight band (angel ring)
+  grad.addColorStop(0.40, '#784e33');
+  grad.addColorStop(0.70, '#6c462c');
+  grad.addColorStop(0.90, '#5e3b24');
+  grad.addColorStop(1.0, '#4f301c');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
@@ -1729,7 +1729,12 @@ export function buildBunFreeHair5BaseGeometry(
         const b = baseVertIdx + (k + 1) * ringStride + j;
         const c = baseVertIdx + (k + 1) * ringStride + (j + 1);
         const d = baseVertIdx + k * ringStride + (j + 1);
-        curIndices.push(a, b, d, b, c, d);
+        // Ensure outward-facing normals on BOTH left (+1) and right (-1) cheeks for 100% matched toon lighting!
+        if (side > 0) {
+          curIndices.push(a, d, b, b, d, c);
+        } else {
+          curIndices.push(a, b, d, b, c, d);
+        }
       }
     }
   }
@@ -1798,7 +1803,8 @@ export function buildBunFreeHair5BaseGeometry(
         const b = domeBaseIdx + (r + 1) * domeStride + s;
         const c = domeBaseIdx + (r + 1) * domeStride + (s + 1);
         const d = domeBaseIdx + r * domeStride + (s + 1);
-        curIndices.push(a, b, d, b, c, d);
+        // Outward-facing CCW winding (+dir) so crown dome receives identical sunlight/color as surrounding hair!
+        curIndices.push(a, d, b, b, d, c);
       }
     }
   }
