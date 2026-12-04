@@ -178,16 +178,16 @@ export function createBackwardRedCapGroup(
   capGroup.position.set(0, -r * 0.015, -r * 0.095);
   capGroup.rotation.x = -0.14;
 
-  const crownGeo = new THREE.SphereGeometry(r * 0.94, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
-  crownGeo.scale(0.98, 0.86, 0.96);
+  const crownGeo = new THREE.SphereGeometry(r * 1.04, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  crownGeo.scale(1.0, 0.88, 0.98);
   const crown = new THREE.Mesh(crownGeo, capCrownMat);
   crown.castShadow = true;
   crown.receiveShadow = true;
   capGroup.add(crown);
 
-  const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.07, 12, 8), capRedDarkMat);
+  const topBtn = new THREE.Mesh(new THREE.SphereGeometry(r * 0.072, 12, 8), capRedDarkMat);
   topBtn.scale.set(1, 0.48, 1);
-  topBtn.position.set(0, r * 0.81, 0);
+  topBtn.position.set(0, r * 0.91, 0);
   capGroup.add(topBtn);
 
   const brimShape = new THREE.Shape();
@@ -219,7 +219,7 @@ export function createBackwardRedCapGroup(
   brimGeo.computeVertexNormals();
 
   const brim = new THREE.Mesh(brimGeo, capRedMat);
-  brim.position.set(0, -r * 0.064, -r * 0.45);
+  brim.position.set(0, -r * 0.055, -r * 0.50);
   brim.rotation.x = 0.0;
   brim.castShadow = true;
   brim.receiveShadow = true;
@@ -913,19 +913,19 @@ export function createAnglerBucketHatGroup(
   hat.position.set(0, r * 0.22, -r * 0.04);
   hat.rotation.x = -0.08;
 
-  // Tapered flat-top bucket crown
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r * 0.98, r * 0.72, 24), canvasMat);
+  // Tapered flat-top bucket crown (sized cleanly outside hair crown)
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r * 1.06, r * 0.74, 24), canvasMat);
   crown.position.y = r * 0.30;
   crown.castShadow = true;
   hat.add(crown);
 
   // Decorative olive-green ribbon band
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.955, r * 0.995, r * 0.14, 24), bandMat);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.035, r * 1.075, r * 0.14, 24), bandMat);
   band.position.y = r * 0.02;
   hat.add(band);
 
   // Sloped 360-deg floppy angler brim
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.98, r * 1.44, r * 0.18, 28, 1, true), canvasMat);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.05, r * 1.50, r * 0.18, 28, 1, true), canvasMat);
   brim.position.y = -r * 0.08;
   brim.castShadow = true;
   hat.add(brim);
@@ -1111,6 +1111,7 @@ export interface HairPhysicsUniforms {
   uHairSpeed: { value: number };
   uHairAir: { value: number };
   uHairHeadY: { value: number };
+  /** 0 = no hat, 1 = backward cap, 2 = bucket hat (compresses upper hair cleanly under hat shell!) */
   uHairHatFit: { value: number };
 }
 
@@ -1160,24 +1161,31 @@ export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
-      // 0. Hat-tuck compression: when wearing any hat, smoothly tuck the upper crown & rear-brim hair
-      //    inside the cap dome so ZERO hair pokes through the hat crown or backward visor!
-      if (uHairHatFit > 0.01) {
-        float capCrownZone = smoothstep(uHairHeadY - 0.055, uHairHeadY + 0.015, position.y);
-        float capTuck = capCrownZone * uHairHatFit;
-        transformed.x *= mix(1.0, 0.78, capTuck);
-        transformed.z = mix(transformed.z, transformed.z * 0.78 + 0.008, capTuck);
-        transformed.y -= 0.014 * capTuck;
-
-        // Tuck upper-back hair neatly UNDER the rear cap visor / bucket rim
-        float rearVisorBand =
-          smoothstep(uHairHeadY - 0.12, uHairHeadY - 0.04, position.y) *
-          (1.0 - smoothstep(uHairHeadY + 0.01, uHairHeadY + 0.06, position.y)) *
-          smoothstep(0.01, 0.07, -position.z);
-        transformed.z += 0.036 * rearVisorBand * uHairHatFit;
-        transformed.x *= mix(1.0, 0.90, rearVisorBand * uHairHatFit);
+      // 0. Hat-Hair Layering Compression: when wearing any hat (Hat > Hair), smoothly compress the
+      //    upper hair crown & back brim zone INSIDE the hat shell so ZERO hair pokes through the hat!
+      if (uHairHatFit > 0.5) {
+        vec3 hatC = vec3(0.0, uHairHeadY - 0.004, -0.012);
+        vec3 relH = transformed - hatC;
+        float aboveRim = smoothstep(-0.042, 0.018, relH.y);
+        if (aboveRim > 0.001) {
+          float radXZ = length(relH.xz);
+          float maxXZ = mix(0.118, 0.112, clamp(relH.y / 0.12, 0.0, 1.0));
+          if (radXZ > maxXZ && radXZ > 0.0001) {
+            float targetXZ = mix(radXZ, maxXZ, aboveRim);
+            transformed.xz = hatC.xz + relH.xz * (targetXZ / radXZ);
+          }
+          if (relH.y > 0.088) {
+            transformed.y = mix(transformed.y, hatC.y + 0.088, aboveRim);
+          }
+        }
+        // Tuck back hair cleanly underneath the backward cap brim (uHairHatFit == 1.0)
+        if (uHairHatFit < 1.5 && relH.z < -0.02) {
+          float brimBand = smoothstep(-0.085, -0.025, relH.y) * (1.0 - smoothstep(0.020, 0.065, relH.y));
+          if (brimBand > 0.001 && transformed.z < -0.114) {
+            transformed.z = mix(transformed.z, -0.114, brimBand);
+          }
+        }
       }
-
       // 1. Main back & side wavy curtain physics (0 at crown/bangs, 1 toward lower wavy tips)
       float sideLockMask = smoothstep(0.025, 0.065, position.z) * smoothstep(0.045, 0.085, abs(position.x));
       float hairDrop = clamp((uHairHeadY - 0.02 - position.y) / 0.40, 0.0, 1.0);

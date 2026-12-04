@@ -225,6 +225,7 @@ export class MessengerSkinnedPlayer {
   private customLongWavyHair: THREE.Group | null = null;
   private longWavyBaseMesh: THREE.SkinnedMesh | null = null;
   private hairPhysicsUniforms: HairPhysicsUniforms | null = null;
+  private hairHatFitUniform = { value: 0 };
   private hairPhysicsSpeed = 0;
   private hairPhysicsAir = 0;
   private customBackpack: { group: THREE.Group; setStyle: (bagIndex: number) => void } | null = null;
@@ -358,6 +359,42 @@ export class MessengerSkinnedPlayer {
     const topLayerMat = makeLayerMat(GarmentLayer.Top);
     const bagLayerMat = makeLayerMat(GarmentLayer.Bag);
     const hairLayerMat = makeLayerMat(GarmentLayer.Hair);
+    hairLayerMat.customProgramCacheKey = () => 'hair-layer-hat-fit';
+    hairLayerMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uHairHatFit = this.hairHatFitUniform;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uHairHatFit;`
+      );
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed += objectNormal * 0.0026;
+        if (uHairHatFit > 0.5) {
+          vec3 hatC = vec3(0.0, 1.536, -0.012);
+          vec3 relH = transformed - hatC;
+          float aboveRim = smoothstep(-0.042, 0.018, relH.y);
+          if (aboveRim > 0.001) {
+            float radXZ = length(relH.xz);
+            float maxXZ = mix(0.118, 0.112, clamp(relH.y / 0.12, 0.0, 1.0));
+            if (radXZ > maxXZ && radXZ > 0.0001) {
+              float targetXZ = mix(radXZ, maxXZ, aboveRim);
+              transformed.xz = hatC.xz + relH.xz * (targetXZ / radXZ);
+            }
+            if (relH.y > 0.088) {
+              transformed.y = mix(transformed.y, hatC.y + 0.088, aboveRim);
+            }
+          }
+          if (uHairHatFit < 1.5 && relH.z < -0.02) {
+            float brimBand = smoothstep(-0.085, -0.025, relH.y) * (1.0 - smoothstep(0.020, 0.065, relH.y));
+            if (brimBand > 0.001 && transformed.z < -0.114) {
+              transformed.z = mix(transformed.z, -0.114, brimBand);
+            }
+          }
+        }`
+      );
+    };
 
     // 3. Helper to create and bind a SkinnedMesh sharing this exact skeleton.
     //    CRITICAL: Always pass identity `new THREE.Matrix4()` as bindMatrix so Three.js NEVER
@@ -710,6 +747,11 @@ export class MessengerSkinnedPlayer {
     }
 
     // 3. Hair (Tóc) — supports built-in hair (0..5), trimmed boy hair (6), long wavy chestnut hair (7), AND custom JSON hair!
+    const hatFitMode = wearingBackwardCap ? 1 : wearingBucketHat ? 2 : 0;
+    this.hairHatFitUniform.value = hatFitMode;
+    if (this.hairPhysicsUniforms) {
+      this.hairPhysicsUniforms.uHairHatFit.value = hatFitMode;
+    }
     const totalHairs =
       this.hairMeshes.length +
       (this.customCapBaseHairMesh ? 1 : 0) +
@@ -739,17 +781,6 @@ export class MessengerSkinnedPlayer {
       if (isLongWavyHair) {
         this.applyMeshSpec(this.longWavyBaseMesh, customHair);
       }
-    }
-    if (this.hairPhysicsUniforms) {
-      this.hairPhysicsUniforms.uHairHatFit.value = wearingAnyHat ? 1.0 : 0.0;
-    }
-    // Scale hats slightly larger when worn over fuller hairstyles (like TOC_07) so the hat always sits cleanly ON TOP of hair!
-    const hatOverFullHairScale = isTrimmedBoyHair ? 1.0 : 1.07;
-    if (this.customBackwardCapHair) {
-      this.customBackwardCapHair.scale.set(hatOverFullHairScale, isTrimmedBoyHair ? 1.0 : 1.05, hatOverFullHairScale);
-    }
-    if (this.customBucketHat) {
-      this.customBucketHat.scale.set(hatOverFullHairScale, isTrimmedBoyHair ? 1.0 : 1.04, hatOverFullHairScale);
     }
     if (this.customLongWavyHair) {
       // TOC_07 (including both cheek-hugging face-framing side-locks) is now 100% ONE unified seamless SkinnedMesh (`longWavyBaseMesh`)!
