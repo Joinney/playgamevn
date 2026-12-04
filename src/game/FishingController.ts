@@ -1378,8 +1378,8 @@ export class FishingController {
       if (this.jumpCooldown > 0) this.jumpCooldown -= dt;
       let nextY = pos.y;
       if (this.isCharJumping) {
-        this.charJumpVy -= 21.5 * dt;
-        nextY += this.charJumpVy * dt;
+        this.charJumpVy -= (this.charJumpVy > 0 ? 11.2 : 9.81) * dt;
+        nextY = pos.y + this.charJumpVy * dt;
         this.fallTime += dt;
         if (nextY <= res.height) {
           nextY = res.height;
@@ -1389,6 +1389,9 @@ export class FishingController {
           this.fallTime = 0;
           this.skiff.isJumping = false;
           this.skiff.fallTime = 0;
+          this.skiff.jumpHeight = 0;
+          this.skiff.jumpRatio = 0;
+          this.skiff.jumpLandRecoil = 1.0;
           this.sound.playFootstep(res.surface, true);
         } else {
           this.jumpOffset = nextY - res.height;
@@ -1401,16 +1404,30 @@ export class FishingController {
         nextY = res.height;
         this.jumpOffset = 0;
         this.skiff.isJumping = false;
+        this.skiff.fallTime = 0;
         this.skiff.jumpHeight = 0;
         this.skiff.jumpRatio = 0;
       }
 
       pos.set(res.x, nextY, res.z);
-      this.skiff.locoSpeed = actualSpeed;
-      if (actualSpeed > 0.12 && !this.isCharJumping) {
-        this.skiff.locoPhase += dt * (isSprint ? 11.4 : 8.2);
+      this.skiff.locomotionMode = 'onFoot';
+      this.skiff.waterDepth = 0;
+
+      if (!hasMoveInput && !this.isCharJumping && actualSpeed < 0.10) {
+        this.idleTimer += dt;
+      } else {
+        this.idleTimer = 0;
+      }
+      this.skiff.idleDuration = this.idleTimer;
+
+      // Exact same normalized walk/sprint gait speed as outdoor lake & villa interior!
+      const normWalk = actualSpeed / 2.65;
+      this.skiff.locoSpeed =
+        actualSpeed > 0.08 ? THREE.MathUtils.clamp(normWalk, 0.15, isSprint ? 1.5 : 1.05) : 0;
+      if (this.skiff.locoSpeed > 0.12 && !this.isCharJumping) {
+        this.skiff.locoPhase += dt * (isSprint ? 13.0 : 9.6);
         const cosStep = Math.cos(this.skiff.locoPhase);
-        if ((this.prevStepCos > 0 && cosStep <= 0) || (this.prevStepCos < 0 && cosStep >= 0)) {
+        if ((this.prevStepCos >= 0 && cosStep < 0) || (this.prevStepCos <= 0 && cosStep > 0)) {
           this.sound.playFootstep(res.surface, isSprint);
         }
         this.prevStepCos = cosStep;
