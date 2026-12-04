@@ -188,7 +188,7 @@ export function buildCityAndFarmExpansion(
   {
     const cityAng = 3.10;
     const [startX, startZ] = getShorePoint(cityAng, 6.4);
-    const roadLen = 26.6;
+    const roadLen = 52.0;
     const roadYaw = getPerpendicularOutwardYaw(cityAng, startX, startZ);
     const roadY = getGroundY(startX, startZ) + 0.056;
 
@@ -267,8 +267,8 @@ export function buildCityAndFarmExpansion(
     signBack.position.set(0, 4.55, archZ + 0.34);
     cityGroup.add(signFront, signBack);
 
-    // Streetlamps lining both sidewalks
-    for (const lz of [11.5, 18.0, 24.5]) {
+    // Streetlamps lining both sidewalks along the entire 52m City Boulevard
+    for (const lz of [11.5, 18.0, 24.5, 31.0, 37.5, 44.0, 50.0]) {
       for (const sx of [-3.6, 3.6]) {
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 3.8, 8), darkMetalMat);
         pole.position.set(sx, 1.9, lz);
@@ -300,12 +300,18 @@ export function buildCityAndFarmExpansion(
       boxColliders.push({ cx: bx, cz: bz, hx: 0.9, hz: 1.65, yaw: roadYaw });
     }
 
-    // 4 Colorful Vietnamese Town Shophouses & Cafés framing the City Gateway!
+    // 8 Colorful Vietnamese Town Shophouses & Cafés lining both sides of the extended City Boulevard!
     const shophouses: { lx: number; lz: number; w: number; d: number; h: number; wallHex: number; awningHex: number }[] = [
       { lx: -7.0, lz: 15.8, w: 5.0, d: 5.2, h: 6.2, wallHex: 0xf5e6c8, awningHex: 0xd94f3d },
       { lx: -7.0, lz: 22.8, w: 5.2, d: 5.6, h: 7.4, wallHex: 0xd6e6f2, awningHex: 0x2563eb },
+      { lx: -7.0, lz: 30.2, w: 5.2, d: 5.4, h: 8.2, wallHex: 0xfce7f3, awningHex: 0xdb2777 },
+      { lx: -7.0, lz: 37.6, w: 5.0, d: 5.4, h: 6.6, wallHex: 0xe0f2fe, awningHex: 0x0284c7 },
+      { lx: -7.0, lz: 45.0, w: 5.2, d: 5.6, h: 7.8, wallHex: 0xfef3c7, awningHex: 0xd97706 },
       { lx: 7.0, lz: 17.5, w: 5.0, d: 5.4, h: 6.8, wallHex: 0xf7d8c4, awningHex: 0x16a34a },
-      { lx: 7.0, lz: 24.5, w: 5.2, d: 5.4, h: 5.8, wallHex: 0xe7f0d8, awningHex: 0xea580c }
+      { lx: 7.0, lz: 24.5, w: 5.2, d: 5.4, h: 5.8, wallHex: 0xe7f0d8, awningHex: 0xea580c },
+      { lx: 7.0, lz: 32.0, w: 5.2, d: 5.6, h: 7.6, wallHex: 0xede9fe, awningHex: 0x7c3aed },
+      { lx: 7.0, lz: 39.4, w: 5.0, d: 5.4, h: 6.4, wallHex: 0xdcfce7, awningHex: 0x059669 },
+      { lx: 7.0, lz: 46.8, w: 5.2, d: 5.4, h: 8.4, wallHex: 0xf5e6c8, awningHex: 0xb91c1c }
     ];
     for (const sh of shophouses) {
       const b = new THREE.Group();
@@ -358,7 +364,7 @@ export function buildCityAndFarmExpansion(
   {
     const farmAng = 4.32;
     const [startX, startZ] = getShorePoint(farmAng, 6.4);
-    const roadLen = 25.4;
+    const roadLen = 52.0;
     const roadYaw = getPerpendicularOutwardYaw(farmAng, startX, startZ);
     const roadY = getGroundY(startX, startZ) + 0.056;
 
@@ -399,17 +405,17 @@ export function buildCityAndFarmExpansion(
       farmGroup.add(post, lantern, cap);
     }
 
-    // Wooden split-rail farm fences along both sides of entry road
+    // Wooden split-rail farm fences along both sides of the extended 52m country lane
     for (const sx of [-2.45, 2.45]) {
-      for (let fz = 2.0; fz <= 12.0; fz += 2.5) {
+      for (let fz = 3.5; fz <= 49.5; fz += 2.8) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.05, 0.16), woodPostMat);
         post.position.set(sx, 0.52, fz);
         post.castShadow = true;
         farmGroup.add(post);
       }
       for (const ry of [0.38, 0.78]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 10.2), woodLightMat);
-        rail.position.set(sx, ry, 7.0);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 46.2), woodLightMat);
+        rail.position.set(sx, ry, 26.6);
         farmGroup.add(rail);
       }
     }
@@ -511,19 +517,31 @@ export function buildCityAndFarmExpansion(
       circleColliders.push({ x: mx, z: mz, r: 2.0 });
     }
 
-    // 6 Raised Lush Crop Plots (Pumpkins, Golden Wheat, Green Cabbages & Sunflowers!)
+    // 14 Raised Lush Crop Plots cleanly spaced off BOTH sides of the extended 52m farm lane (ZERO overlap with road!)
     const pumpkinMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.55 });
     const cabbageMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.72 });
     const wheatMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.78 });
     const stemGreenMat = new THREE.MeshStandardMaterial({ color: 0x2f6d31, roughness: 0.8 });
 
     const plotCoords: { lx: number; lz: number; kind: 'pumpkin' | 'cabbage' | 'wheat' }[] = [
+      // Right side fields
       { lx: 5.8, lz: 12.6, kind: 'pumpkin' },
       { lx: 5.8, lz: 16.4, kind: 'cabbage' },
       { lx: 9.8, lz: 14.5, kind: 'wheat' },
+      { lx: 5.8, lz: 28.5, kind: 'wheat' },
+      { lx: 9.8, lz: 28.5, kind: 'pumpkin' },
+      { lx: 5.8, lz: 33.0, kind: 'cabbage' },
+      { lx: 9.8, lz: 33.0, kind: 'wheat' },
+      { lx: 5.8, lz: 39.5, kind: 'pumpkin' },
+      { lx: 9.8, lz: 39.5, kind: 'cabbage' },
+      // Left side fields
       { lx: -5.8, lz: 12.6, kind: 'wheat' },
       { lx: -9.8, lz: 12.6, kind: 'pumpkin' },
-      { lx: -2.6, lz: 23.8, kind: 'cabbage' }
+      { lx: -5.8, lz: 26.8, kind: 'cabbage' },
+      { lx: -9.8, lz: 26.8, kind: 'wheat' },
+      { lx: -5.8, lz: 33.0, kind: 'pumpkin' },
+      { lx: -9.8, lz: 33.0, kind: 'cabbage' },
+      { lx: -5.8, lz: 39.5, kind: 'wheat' }
     ];
 
     for (const p of plotCoords) {

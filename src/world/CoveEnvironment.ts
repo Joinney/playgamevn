@@ -610,10 +610,10 @@ export class CoveEnvironment {
 
         // Flat graded avenues extending outward to West City Gateway (ang ~ 3.10) & North Farm Zone (ang ~ 4.32)
         const dCityAng = Math.abs(Math.atan2(Math.sin(ang - 3.10), Math.cos(ang - 3.10)));
-        const cityBlend = 1.0 - THREE.MathUtils.smoothstep(dCityAng, 0.22, 0.44);
+        const cityBlend = 1.0 - THREE.MathUtils.smoothstep(dCityAng, 0.22, 0.46);
         const dFarmAng = Math.abs(Math.atan2(Math.sin(ang - 4.32), Math.cos(ang - 4.32)));
-        const farmBlend = 1.0 - THREE.MathUtils.smoothstep(dFarmAng, 0.24, 0.46);
-        const corridorExpand = Math.max(cityBlend, farmBlend) * 26.5;
+        const farmBlend = 1.0 - THREE.MathUtils.smoothstep(dFarmAng, 0.24, 0.48);
+        const corridorExpand = Math.max(cityBlend, farmBlend) * 56.0;
 
         const promOuterEdge = 9.8 + wfDetour * 5.4 + corridorExpand;
 
@@ -1168,9 +1168,9 @@ export class CoveEnvironment {
     const neWaterfallExpansion =
       THREE.MathUtils.smoothstep(rx, 14.0, 26.0) * THREE.MathUtils.smoothstep(-rz, 10.0, 22.0) * 7.5;
     const dCityAng = Math.abs(Math.atan2(Math.sin(ang - 3.10), Math.cos(ang - 3.10)));
-    const cityExpansion = (1.0 - THREE.MathUtils.smoothstep(dCityAng, 0.20, 0.42)) * 22.5;
+    const cityExpansion = (1.0 - THREE.MathUtils.smoothstep(dCityAng, 0.20, 0.44)) * 46.5;
     const dFarmAng = Math.abs(Math.atan2(Math.sin(ang - 4.32), Math.cos(ang - 4.32)));
-    const farmExpansion = (1.0 - THREE.MathUtils.smoothstep(dFarmAng, 0.22, 0.44)) * 22.5;
+    const farmExpansion = (1.0 - THREE.MathUtils.smoothstep(dFarmAng, 0.22, 0.46)) * 46.5;
     const maxR =
       this.getShoreRadius(ang) +
       12.5 +
