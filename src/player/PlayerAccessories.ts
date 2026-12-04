@@ -1157,29 +1157,29 @@ export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
       '#include <begin_vertex>',
       `#include <begin_vertex>
       // Hair physics weight: 0 at crown/bangs (locked to skull), smoothly 1 toward lower wavy tips!
-      float hairDrop = clamp((uHairHeadY - 0.04 - position.y) / 0.42, 0.0, 1.0);
+      float hairDrop = clamp((uHairHeadY - 0.02 - position.y) / 0.40, 0.0, 1.0);
       float hairFlex = hairDrop * hairDrop;
       if (hairFlex > 0.001) {
-        // 1. Gentle lakeside breeze ripple (always alive even when standing!)
-        float breezeWave = sin(uHairTime * 2.4 + position.x * 7.5 - hairDrop * 3.2);
-        float breezeSide = cos(uHairTime * 1.9 + position.z * 6.0 - hairDrop * 2.5);
-        transformed.x += breezeSide * 0.010 * hairFlex;
-        transformed.z += breezeWave * 0.012 * hairFlex;
+        // 1. Lively, visible lakeside breeze ripple (graceful flowing motion even while standing!)
+        float breezeWave = sin(uHairTime * 2.7 + position.x * 8.5 - hairDrop * 3.8);
+        float breezeSide = cos(uHairTime * 2.1 + position.z * 6.5 - hairDrop * 3.0);
+        transformed.x += breezeSide * 0.020 * hairFlex;
+        transformed.z += (breezeWave * 0.024 - 0.010) * hairFlex;
 
         // 2. Dynamic running/sprinting trail & lively bounce (streams cleanly backward away from shoulders!)
         float runAmt = clamp(uHairSpeed, 0.0, 1.35);
         if (runAmt > 0.01) {
-          float runBounce = sin(uHairTime * 11.5 - hairDrop * 4.2);
-          float runSway = cos(uHairTime * 6.2 + position.x * 5.0 - hairDrop * 3.0);
-          transformed.z -= (0.095 * runAmt + 0.022 * runBounce * runAmt) * hairFlex;
-          transformed.y += (0.026 * runAmt + 0.014 * abs(runBounce) * runAmt) * hairFlex;
-          transformed.x += runSway * 0.018 * runAmt * hairFlex;
+          float runBounce = sin(uHairTime * 12.0 - hairDrop * 4.6);
+          float runSway = cos(uHairTime * 6.8 + position.x * 5.5 - hairDrop * 3.4);
+          transformed.z -= (0.155 * runAmt + 0.040 * runBounce * runAmt) * hairFlex;
+          transformed.y += (0.042 * runAmt + 0.022 * abs(runBounce) * runAmt) * hairFlex;
+          transformed.x += runSway * 0.032 * runAmt * hairFlex;
         }
 
-        // 3. Airborne float while jumping
+        // 3. Weightless airborne float while jumping
         if (uHairAir > 0.01) {
-          transformed.y += 0.065 * uHairAir * hairFlex;
-          transformed.z -= 0.075 * uHairAir * hairFlex;
+          transformed.y += 0.105 * uHairAir * hairFlex;
+          transformed.z -= 0.125 * uHairAir * hairFlex;
         }
       }`
     );
@@ -1302,11 +1302,12 @@ export function buildBunFreeHair5BaseGeometry(
     const cz = (pA.z + pB.z + pC.z) / 3;
     triN.subVectors(pB, pA).cross(new THREE.Vector3().subVectors(pC, pA));
     if (triN.lengthSq() > 1e-12) triN.normalize();
-    // Strip the underside neck/jaw-closing cap of `hair5.drc` cleanly so NO jagged flap hangs under the jaw/chin!
+    // Strip ONLY the front underside neck/chin closing cap (strictly cz > -0.10*headR!)
+    // so we NEVER punch holes in the back hair curtain!
     const isUnderChinCap =
-      cy < headCenter.y - headR * 0.28 &&
-      Math.abs(cx - headCenter.x) < headR * 0.78 &&
-      (triN.y < -0.45 || cz > headCenter.z - headR * 0.16);
+      cy < headCenter.y - headR * 0.30 &&
+      Math.abs(cx - headCenter.x) < headR * 0.72 &&
+      cz > headCenter.z - headR * 0.10;
     if (isUnderChinCap) continue;
     curIndices.push(i0, i1, i2);
   }
@@ -1469,19 +1470,18 @@ export function buildBunFreeHair5BaseGeometry(
     const flute = Math.cos(phi * 9.0 + Math.sin(u * Math.PI * 2.3) * 0.9) * headR * 0.052 * u;
 
     const radialDelta = (earCoverSwell + shoulderSwell - tipCurlIn + sWave + flute) * weight;
-    // Generous torso, shoulder-sleeve & backpack clearance so hair drapes cleanly OUTSIDE clothes (ZERO clipping!)
-    const backClear = backBias * headR * (0.58 * Math.sin(u * Math.PI * 0.84) + 0.34 * u) * regionMask;
+    // Generous torso, shoulder-sleeve & backpack clearance so hair drapes cleanly OUTSIDE clothes (ZERO poke-through!)
+    const backClear = backBias * headR * (0.72 * Math.sin(u * Math.PI * 0.84) + 0.42 * u) * regionMask;
 
     let nx = px + dirX * radialDelta;
     let ny = stretchedY;
     let nz = pz + dirZ * radialDelta - backClear;
 
     // Smooth continuous anti-clipping neck, jacket-shoulder & back guard (zero sleeve/shirt poke-through!)
-    if (ny < headCenter.y - headR * 0.44) {
-      const torsoT = THREE.MathUtils.clamp((headCenter.y - headR * 0.44 - ny) / (headR * 1.65), 0, 1);
-      // Wide enough to clear puffy jacket shoulders (~0.24m half-width) & back cleanly
-      const minRadX = headR * THREE.MathUtils.lerp(0.64, 1.56, Math.pow(torsoT, 0.65));
-      const minRadZ = headR * THREE.MathUtils.lerp(0.62, 1.24, Math.pow(torsoT, 0.68));
+    if (ny < headCenter.y - headR * 0.42) {
+      const torsoT = THREE.MathUtils.clamp((headCenter.y - headR * 0.42 - ny) / (headR * 1.60), 0, 1);
+      const minRadX = headR * THREE.MathUtils.lerp(0.68, 1.66, Math.pow(torsoT, 0.62));
+      const minRadZ = headR * THREE.MathUtils.lerp(0.66, 1.38, Math.pow(torsoT, 0.65));
       const tx = nx - headCenter.x;
       const tz = nz - (headCenter.z - headR * 0.06);
       const ellip = Math.hypot(tx / minRadX, tz / minRadZ);
