@@ -1505,15 +1505,11 @@ export class FishingController {
       if (this.fishingState === 'idle') {
         const speedMul = isBoost ? 1.24 : 1.0;
         if (Math.abs(throttle) > 0.05) {
-          forwardThrust = throttle * 16.5 * speedMul;
-          // Gentle bow-up planing pitch when accelerating forward
-          if (throttle > 0.1) {
-            this.skiff.addHullImpulse(0, -0.055 * dt * 16 * throttle, -turn * 0.045 * dt * 16);
-          }
+          forwardThrust = throttle * 14.5 * speedMul;
         }
         if (Math.abs(turn) > 0.05) {
-          const speedSteerAuthority = 1.0 + Math.min(0.65, Math.abs(this.forwardVelocity) * 0.14);
-          turnImpulse = turn * 5.6 * speedSteerAuthority;
+          const speedSteerAuthority = 1.0 + Math.min(0.75, Math.abs(this.forwardVelocity) * 0.14);
+          turnImpulse = turn * 6.2 * speedSteerAuthority;
         }
       }
 
@@ -1528,6 +1524,7 @@ export class FishingController {
     } else {
       this.skiff.motorThrottle += (0 - this.skiff.motorThrottle) * Math.min(1, dt * 8.0);
       this.skiff.motorSteer += (0 - this.skiff.motorSteer) * Math.min(1, dt * 8.0);
+      this.skiff.motorSpeedNorm += (0 - this.skiff.motorSpeedNorm) * Math.min(1, dt * 6.0);
       this.sound.updateMotorboatEngine(false, 0, dt);
 
       if (Math.abs(throttle) > 0.05) {
@@ -1614,12 +1611,17 @@ export class FishingController {
       }
     }
 
-    // Momentum glide & water resistance between strokes
+    // Momentum glide & water resistance between strokes (fluid planing glide on motorboat!)
     this.forwardVelocity += forwardThrust * dt;
-    this.forwardVelocity *= Math.exp(-dt * 2.15);
+    this.forwardVelocity *= Math.exp(-dt * (isMotorboating ? 1.52 : 2.15));
+
+    if (isMotorboating) {
+      const targetSpdNorm = THREE.MathUtils.clamp(Math.abs(this.forwardVelocity) / 8.5, 0, 1);
+      this.skiff.motorSpeedNorm += (targetSpdNorm - this.skiff.motorSpeedNorm) * Math.min(1, dt * 6.0);
+    }
 
     this.turnVelocity += turnImpulse * dt;
-    this.turnVelocity *= Math.exp(-dt * 3.4);
+    this.turnVelocity *= Math.exp(-dt * (isMotorboating ? 2.85 : 3.4));
 
     const boat = this.skiff.boatGroup;
     boat.rotation.y += this.turnVelocity * dt;
@@ -1660,17 +1662,22 @@ export class FishingController {
 
       this.sternWakeTimer -= dt;
       if (this.sternWakeTimer <= 0) {
-        this.sternWakeTimer = isMotorboating ? 0.11 : 0.2;
+        this.sternWakeTimer = isMotorboating ? 0.058 : 0.2;
         const stern = this.skiff.getSternWorldPos();
-        if (speedMag > 0.35 || (isMotorboating && this.skiff.motorThrottle > 0.15)) {
+        if (speedMag > 0.35 || (isMotorboating && this.skiff.motorThrottle > 0.12)) {
           const wakeScale = isMotorboating
-            ? Math.min(0.92, 0.34 + speedMag * 0.14)
+            ? Math.min(1.05, 0.38 + speedMag * 0.14)
             : Math.min(0.65, 0.25 + speedMag * 0.12);
           this.vfx.spawnWakePlume(stern.x, stern.z, boat.rotation.y, wakeScale);
         }
-        this.waveSim.addWorldImpulse(stern.x, stern.z, isMotorboating ? 1.05 : 0.88, 0.09 * Math.min(2.6, wakeDrive));
-        if ((speedMag > 1.8 && Math.random() < 0.55) || (isMotorboating && speedMag > 2.2 && Math.random() < 0.72)) {
-          this.vfx.spawnDashedRing(stern.x, stern.z, 0.32, isMotorboating ? 1.95 : 1.65, 1.45, 0.58, 14);
+        this.waveSim.addWorldImpulse(
+          stern.x,
+          stern.z,
+          isMotorboating ? 1.25 : 0.88,
+          (isMotorboating ? 0.14 : 0.09) * Math.min(2.8, wakeDrive)
+        );
+        if ((speedMag > 1.8 && Math.random() < 0.55) || (isMotorboating && (speedMag > 1.2 || turnMag > 0.5) && Math.random() < 0.65)) {
+          this.vfx.spawnDashedRing(stern.x, stern.z, 0.36, isMotorboating ? 2.25 : 1.65, 1.55, 0.62, 16);
         }
       }
     }

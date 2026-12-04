@@ -36,6 +36,9 @@ export class SkiffAndAngler {
   public isMotorboat = false;
   public motorThrottle = 0;
   public motorSteer = 0;
+  public motorSpeedNorm = 0;
+  private motorBankRoll = 0;
+  private motorPlanePitch = 0;
   private outboardMotorGroup = new THREE.Group();
   private outboardPivot = new THREE.Group();
   private propellerGroup = new THREE.Group();
@@ -1473,9 +1476,34 @@ export class SkiffAndAngler {
     this.turnRollVel += (-kRot * this.turnRoll - dRot * this.turnRollVel) * dt;
     this.turnRoll += this.turnRollVel * dt;
 
-    this.boatGroup.position.y = 0.03 + Math.sin(elapsed * 1.9) * 0.02 + this.hullHeaveY;
-    this.boatGroup.rotation.z = Math.sin(elapsed * 1.35) * 0.018 + this.turnRoll;
-    this.boatGroup.rotation.x = Math.cos(elapsed * 1.55) * 0.014 + this.surgePitch;
+    if (this.isMotorboat) {
+      // Realistic Last Cast speedboat hydrodynamics:
+      // 1) Lively multi-frequency wave swell ("dập dìu") at idle + energetic chop bounce at speed
+      // 2) Bow-up planing pitch when accelerating + subtle nose dip on deceleration
+      // 3) Deep carving bank/heel roll leaning INTO turns!
+      const spd = THREE.MathUtils.clamp(this.motorSpeedNorm, 0, 1);
+      const targetPlanePitch = -0.125 * spd - 0.045 * this.motorThrottle;
+      this.motorPlanePitch += (targetPlanePitch - this.motorPlanePitch) * Math.min(1, dt * 4.2);
+
+      const targetBankRoll = -this.motorSteer * (0.11 + spd * 0.17);
+      this.motorBankRoll += (targetBankRoll - this.motorBankRoll) * Math.min(1, dt * 5.2);
+
+      // Multi-harmonic ocean swell + speed wave-chop bobbing ("dập dìu")
+      const idleHeave = Math.sin(elapsed * 2.25) * 0.042 + Math.cos(elapsed * 1.42) * 0.022;
+      const chopHeave = (Math.sin(elapsed * 6.2) * 0.046 + Math.cos(elapsed * 4.1) * 0.024) * spd;
+      const idlePitch = Math.cos(elapsed * 1.85) * 0.036 + Math.sin(elapsed * 1.18) * 0.018;
+      const chopPitch = (Math.sin(elapsed * 5.8 + 0.6) * 0.048 + Math.cos(elapsed * 3.9) * 0.022) * spd;
+      const idleRoll = Math.sin(elapsed * 1.65) * 0.042 + Math.cos(elapsed * 1.12) * 0.020;
+      const chopRoll = Math.sin(elapsed * 4.7 + 1.1) * 0.034 * spd;
+
+      this.boatGroup.position.y = 0.05 + idleHeave + chopHeave + spd * 0.045 + this.hullHeaveY;
+      this.boatGroup.rotation.z = idleRoll + chopRoll + this.motorBankRoll + this.turnRoll;
+      this.boatGroup.rotation.x = idlePitch + chopPitch + this.motorPlanePitch + this.surgePitch;
+    } else {
+      this.boatGroup.position.y = 0.03 + Math.sin(elapsed * 1.9) * 0.02 + this.hullHeaveY;
+      this.boatGroup.rotation.z = Math.sin(elapsed * 1.35) * 0.018 + this.turnRoll;
+      this.boatGroup.rotation.x = Math.cos(elapsed * 1.55) * 0.014 + this.surgePitch;
+    }
 
     const wickFlicker = 0.92 + Math.sin(elapsed * 9.5) * 0.05 + Math.cos(elapsed * 15.2) * 0.03;
     this.bowLanternLight.intensity = lanternStrength * 0.78 * wickFlicker;
