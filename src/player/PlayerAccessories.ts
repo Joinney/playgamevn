@@ -1111,6 +1111,7 @@ export interface HairPhysicsUniforms {
   uHairSpeed: { value: number };
   uHairAir: { value: number };
   uHairHeadY: { value: number };
+  uHairHatFit: { value: number };
 }
 
 /**
@@ -1128,7 +1129,8 @@ export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
     uHairTime: { value: 0 },
     uHairSpeed: { value: 0 },
     uHairAir: { value: 0 },
-    uHairHeadY: { value: 1.54 }
+    uHairHeadY: { value: 1.54 },
+    uHairHatFit: { value: 0 }
   };
 
   const material = new THREE.MeshToonMaterial({
@@ -1143,6 +1145,7 @@ export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
     shader.uniforms.uHairSpeed = uniforms.uHairSpeed;
     shader.uniforms.uHairAir = uniforms.uHairAir;
     shader.uniforms.uHairHeadY = uniforms.uHairHeadY;
+    shader.uniforms.uHairHatFit = uniforms.uHairHatFit;
 
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
@@ -1150,12 +1153,31 @@ export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
       uniform float uHairTime;
       uniform float uHairSpeed;
       uniform float uHairAir;
-      uniform float uHairHeadY;`
+      uniform float uHairHeadY;
+      uniform float uHairHatFit;`
     );
 
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
+      // 0. Hat-tuck compression: when wearing any hat, smoothly tuck the upper crown & rear-brim hair
+      //    inside the cap dome so ZERO hair pokes through the hat crown or backward visor!
+      if (uHairHatFit > 0.01) {
+        float capCrownZone = smoothstep(uHairHeadY - 0.055, uHairHeadY + 0.015, position.y);
+        float capTuck = capCrownZone * uHairHatFit;
+        transformed.x *= mix(1.0, 0.78, capTuck);
+        transformed.z = mix(transformed.z, transformed.z * 0.78 + 0.008, capTuck);
+        transformed.y -= 0.014 * capTuck;
+
+        // Tuck upper-back hair neatly UNDER the rear cap visor / bucket rim
+        float rearVisorBand =
+          smoothstep(uHairHeadY - 0.12, uHairHeadY - 0.04, position.y) *
+          (1.0 - smoothstep(uHairHeadY + 0.01, uHairHeadY + 0.06, position.y)) *
+          smoothstep(0.01, 0.07, -position.z);
+        transformed.z += 0.036 * rearVisorBand * uHairHatFit;
+        transformed.x *= mix(1.0, 0.90, rearVisorBand * uHairHatFit);
+      }
+
       // 1. Main back & side wavy curtain physics (0 at crown/bangs, 1 toward lower wavy tips)
       float sideLockMask = smoothstep(0.025, 0.065, position.z) * smoothstep(0.045, 0.085, abs(position.x));
       float hairDrop = clamp((uHairHeadY - 0.02 - position.y) / 0.40, 0.0, 1.0);

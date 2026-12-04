@@ -740,6 +740,17 @@ export class MessengerSkinnedPlayer {
         this.applyMeshSpec(this.longWavyBaseMesh, customHair);
       }
     }
+    if (this.hairPhysicsUniforms) {
+      this.hairPhysicsUniforms.uHairHatFit.value = wearingAnyHat ? 1.0 : 0.0;
+    }
+    // Scale hats slightly larger when worn over fuller hairstyles (like TOC_07) so the hat always sits cleanly ON TOP of hair!
+    const hatOverFullHairScale = isTrimmedBoyHair ? 1.0 : 1.07;
+    if (this.customBackwardCapHair) {
+      this.customBackwardCapHair.scale.set(hatOverFullHairScale, isTrimmedBoyHair ? 1.0 : 1.05, hatOverFullHairScale);
+    }
+    if (this.customBucketHat) {
+      this.customBucketHat.scale.set(hatOverFullHairScale, isTrimmedBoyHair ? 1.0 : 1.04, hatOverFullHairScale);
+    }
     if (this.customLongWavyHair) {
       // TOC_07 (including both cheek-hugging face-framing side-locks) is now 100% ONE unified seamless SkinnedMesh (`longWavyBaseMesh`)!
       this.customLongWavyHair.visible = false;
