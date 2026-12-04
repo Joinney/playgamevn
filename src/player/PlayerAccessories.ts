@@ -988,34 +988,44 @@ export function createCustomBackpackGroup(outfitGrad: THREE.DataTexture): {
 }
 
 /**
- * Generates a soft, warm milk-chocolate chestnut-brown silky hair texture matching the 4-view reference.
+ * Generates a rich painted chestnut-brown silky hair-strand texture with crisp vertical strand highlights,
+ * warm anime crown angel-ring sheen, and deep wave shadows.
  */
-function createWavyHairTexture(): THREE.CanvasTexture {
+export function createWavyHairTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
 
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, '#6a4730');
-  grad.addColorStop(0.16, '#845b3e');
-  grad.addColorStop(0.28, '#9f7556'); // soft warm crown sheen
-  grad.addColorStop(0.45, '#7c5439');
-  grad.addColorStop(0.75, '#6d482f');
-  grad.addColorStop(1.0, '#553622');
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0.0, '#5a3a24');
+  grad.addColorStop(0.14, '#7d5438');
+  grad.addColorStop(0.24, '#a67956'); // silky warm crown highlight band (angel ring)
+  grad.addColorStop(0.36, '#7a5034');
+  grad.addColorStop(0.68, '#6a442b');
+  grad.addColorStop(0.88, '#5a3822');
+  grad.addColorStop(1.0, '#452917');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Fine silky vertical strand lines for crisp anime hair flow
-  for (let i = 0; i < 84; i++) {
-    const x = (i / 84) * 256;
-    const isLight = i % 3 === 0;
-    ctx.strokeStyle = isLight ? 'rgba(205, 162, 126, 0.25)' : 'rgba(56, 33, 18, 0.22)';
-    ctx.lineWidth = isLight ? 1.8 : 1.4;
+  // Rich multi-layered wavy hair strand detail (light caramel + deep espresso shadow grooves)
+  for (let i = 0; i < 160; i++) {
+    const x = (i / 160) * 512;
+    const mode = i % 4;
+    ctx.strokeStyle =
+      mode === 0
+        ? 'rgba(218, 174, 134, 0.34)'
+        : mode === 1
+          ? 'rgba(42, 22, 10, 0.30)'
+          : mode === 2
+            ? 'rgba(180, 132, 92, 0.20)'
+            : 'rgba(65, 36, 18, 0.18)';
+    ctx.lineWidth = mode === 0 ? 2.6 : mode === 1 ? 2.4 : 1.6;
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    for (let y = 0; y <= 256; y += 24) {
-      ctx.lineTo(x + Math.sin(y * 0.05 + i * 0.6) * 2.0, y);
+    for (let y = 0; y <= 512; y += 24) {
+      const wave = Math.sin(y * 0.032 + i * 0.45) * 4.5 * Math.min(1, y / 180);
+      ctx.lineTo(x + wave, y);
     }
     ctx.stroke();
   }
@@ -1350,19 +1360,52 @@ export function buildBunFreeHair5BaseGeometry(
     const dirX = rx / radialLen;
     const dirZ = rz / radialLen;
 
-    const earCoverSwell = sideBias * headR * 0.14 * Math.sin(u * Math.PI * 0.75);
-    const shoulderSwell = Math.sin(u * Math.PI * 0.85) * headR * (0.26 + 0.08 * sideBias);
-    const tipCurlIn = Math.pow(u, 2.3) * headR * 0.20;
-    const sWave = Math.sin(u * Math.PI * 2.5 + Math.abs(phi) * 1.4) * headR * 0.13 * Math.sin(u * Math.PI * 0.92);
-    const flute = Math.cos(phi * 8.0 + Math.sin(u * Math.PI * 2.2) * 0.85) * headR * 0.040 * u;
+    const earCoverSwell = sideBias * headR * 0.15 * Math.sin(u * Math.PI * 0.75);
+    const shoulderSwell = Math.sin(u * Math.PI * 0.85) * headR * (0.30 + 0.08 * sideBias);
+    const tipCurlIn = Math.pow(u, 2.3) * headR * 0.16;
+    const sWave = Math.sin(u * Math.PI * 2.6 + Math.abs(phi) * 1.4) * headR * 0.145 * Math.sin(u * Math.PI * 0.92);
+    const flute = Math.cos(phi * 9.0 + Math.sin(u * Math.PI * 2.3) * 0.9) * headR * 0.052 * u;
 
     const radialDelta = (earCoverSwell + shoulderSwell - tipCurlIn + sWave + flute) * weight;
-    // Clear upper back cleanly so the lush back curtain drapes smoothly over the shirt & strap
-    const backClear = backBias * headR * (0.28 * Math.sin(u * Math.PI * 0.82) + 0.14 * u) * regionMask;
+    // Generous torso & strap clearance so back hair drapes cleanly OUTSIDE the white shirt (ZERO clipping!)
+    const backClear = backBias * headR * (0.44 * Math.sin(u * Math.PI * 0.84) + 0.24 * u) * regionMask;
 
-    positions[i * 3] = px + dirX * radialDelta;
-    positions[i * 3 + 1] = stretchedY;
-    positions[i * 3 + 2] = pz + dirZ * radialDelta - backClear;
+    let nx = px + dirX * radialDelta;
+    let ny = stretchedY;
+    let nz = pz + dirZ * radialDelta - backClear;
+
+    // Anti-clipping neck & torso ellipsoid guard: NEVER allow hair vertices to cut through neck, chest, or shoulders!
+    if (ny < headCenter.y - headR * 0.55) {
+      const torsoT = THREE.MathUtils.clamp((headCenter.y - headR * 0.55 - ny) / (headR * 1.8), 0, 1);
+      // Neck (small) widens smoothly into chest/shoulders
+      const minRadX = headR * THREE.MathUtils.lerp(0.56, 1.18, Math.pow(torsoT, 0.72));
+      const minRadZ = headR * THREE.MathUtils.lerp(0.54, 0.96, Math.pow(torsoT, 0.75));
+      const tx = nx - headCenter.x;
+      const tz = nz - (headCenter.z - headR * 0.06);
+      const ellip = Math.hypot(tx / minRadX, tz / minRadZ);
+      if (ellip < 1.0 && ellip > 1e-4) {
+        const push = 1.04 / ellip;
+        nx = headCenter.x + tx * push;
+        nz = headCenter.z - headR * 0.06 + tz * push;
+      }
+    }
+
+    positions[i * 3] = nx;
+    positions[i * 3 + 1] = ny;
+    positions[i * 3 + 2] = nz;
+  }
+
+  // Recompute clean cylindrical hair-flow UVs so the 512px silky wavy strand texture wraps crisply from crown to tips!
+  const topUvY = headCenter.y + headR * 1.18;
+  const botUvY = headCenter.y - headR * 3.25;
+  const uvSpanY = Math.max(0.1, topUvY - botUvY);
+  for (let i = 0; i < positions.length / 3; i++) {
+    const ux = positions[i * 3] - headCenter.x;
+    const uy = positions[i * 3 + 1];
+    const uz = positions[i * 3 + 2] - headCenter.z;
+    const ang = Math.atan2(ux, -uz); // -PI..+PI
+    uvs[i * 2] = ((ang + Math.PI) / (Math.PI * 2)) * 4.0;
+    uvs[i * 2 + 1] = THREE.MathUtils.clamp((topUvY - uy) / uvSpanY, 0, 1);
   }
 
   // 5. Gentle 2-pass Laplacian smoothing on the upper-crown bun-removal zone so the top dome is 100% baby-smooth!
