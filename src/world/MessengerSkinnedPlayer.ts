@@ -20,6 +20,7 @@ import {
   HairPhysicsUniforms,
   replaceTop1EmblemsWithVdt,
   replaceTop2BackpackEmblemWithVdt,
+  splitHairAccessoryGeometry,
   splitTopAndBagGeometry,
   tintBackwardCapGroup
 } from '../player/PlayerAccessories';
@@ -226,6 +227,8 @@ export class MessengerSkinnedPlayer {
   private customLongWavyHair: THREE.Group | null = null;
   private longWavyBaseMesh: THREE.SkinnedMesh | null = null;
   private highPonytailMesh: THREE.SkinnedMesh | null = null;
+  private dracoHeadphonesMesh: THREE.SkinnedMesh | null = null;
+  private dracoMaskMesh: THREE.SkinnedMesh | null = null;
   private hairPhysicsUniforms: HairPhysicsUniforms | null = null;
   private hairHatFitUniform = { value: 0 };
   private hairPhysicsSpeed = 0;
@@ -360,6 +363,7 @@ export class MessengerSkinnedPlayer {
     const bottomLayerMat = makeLayerMat(GarmentLayer.Bottom);
     const topLayerMat = makeLayerMat(GarmentLayer.Top);
     const bagLayerMat = makeLayerMat(GarmentLayer.Bag);
+    const hatLayerMat = makeLayerMat(GarmentLayer.Hat);
     const hairLayerMat = makeLayerMat(GarmentLayer.Hair);
     hairLayerMat.customProgramCacheKey = () => 'hair-layer-hat-fit';
     hairLayerMat.onBeforeCompile = (shader) => {
@@ -476,7 +480,15 @@ export class MessengerSkinnedPlayer {
         if (geo) {
           if (i === 1) hair1RawGeo = geo;
           if (i === 5) hair5RawGeo = geo;
-          this.hairMeshes.push(bindAccessory(geo, false, hairLayerMat, false, GarmentLayer.Hair));
+          // Surgically extract over-ear headphones & face mask into independent head/face accessories!
+          const { hairGeo, headphonesGeo, maskGeo } = splitHairAccessoryGeometry(geo, baseGeo);
+          this.hairMeshes.push(bindAccessory(hairGeo, false, hairLayerMat, false, GarmentLayer.Hair));
+          if (headphonesGeo && !this.dracoHeadphonesMesh) {
+            this.dracoHeadphonesMesh = bindAccessory(headphonesGeo, false, hatLayerMat, false, GarmentLayer.Hat);
+          }
+          if (maskGeo && !this.dracoMaskMesh) {
+            this.dracoMaskMesh = bindAccessory(maskGeo, false, hatLayerMat, false, GarmentLayer.Hat);
+          }
         }
       } catch (e) {
         console.warn(`Failed hair${i}.drc`, e);
@@ -713,6 +725,7 @@ export class MessengerSkinnedPlayer {
     const hatIdx = selection.hatIndex ?? 0;
     const bagIdx = selection.bagIndex ?? 0;
     const eyeIdx = selection.eyeIndex ?? 0;
+    const accIdx = selection.accessoryIndex ?? 0;
 
     const customTop = customOutfitRegistry.get('top', selection.topIndex);
     const customBottom = customOutfitRegistry.get('bottom', selection.bottomIndex);
@@ -721,6 +734,7 @@ export class MessengerSkinnedPlayer {
     const customHat = customOutfitRegistry.get('hat', hatIdx);
     const customBag = customOutfitRegistry.get('bag', bagIdx);
     const customEye = customOutfitRegistry.get('eye', eyeIdx);
+    const customAccessory = customOutfitRegistry.get('accessory', accIdx);
 
     // 1. Eyes (Mắt)
     this.eyeController.setEyeStyle(customEye ? customEye.baseIndex : eyeIdx);
@@ -807,6 +821,22 @@ export class MessengerSkinnedPlayer {
       this.highPonytailMesh.visible = isHighPonytailHair;
       if (isHighPonytailHair) {
         this.applyMeshSpec(this.highPonytailMesh, customHair);
+      }
+    }
+    // 3.5. Head & Face Accessories (Phụ kiện đầu - mặt: Tai nghe & Khẩu trang — independent of hair!)
+    const effAccIdx = customAccessory ? customAccessory.baseIndex : accIdx;
+    const wearHeadphones = effAccIdx === 1 || effAccIdx === 3;
+    const wearMask = effAccIdx === 2 || effAccIdx === 3;
+    if (this.dracoHeadphonesMesh) {
+      this.dracoHeadphonesMesh.visible = wearHeadphones;
+      if (wearHeadphones) {
+        this.applyMeshSpec(this.dracoHeadphonesMesh, customAccessory);
+      }
+    }
+    if (this.dracoMaskMesh) {
+      this.dracoMaskMesh.visible = wearMask;
+      if (wearMask) {
+        this.applyMeshSpec(this.dracoMaskMesh, customAccessory);
       }
     }
     if (this.customLongWavyHair) {

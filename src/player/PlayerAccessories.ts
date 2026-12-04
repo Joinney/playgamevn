@@ -2690,3 +2690,193 @@ export function splitTopAndBagGeometry(geo: THREE.BufferGeometry): {
 
   return { shirtGeo, bagGeo };
 }
+
+/**
+ * Surgically splits a Draco hair mesh (`hair1..hair6.drc`) into:
+ *  - `hairGeo`: clean hair-only geometry (preserving exact 22-bone skinning!)
+ *  - `headphonesGeo`: extracted 3D over-ear headphones (if present on that hair mesh, e.g. `hair6.drc`)
+ *  - `maskGeo`: extracted 3D face mask + ear loops (if present on that hair mesh)
+ *
+ * Uses spatial-welded Union-Find connected components so UV seam splits stay intact.
+ */
+export function splitHairAccessoryGeometry(
+  geo: THREE.BufferGeometry,
+  baseGeo: THREE.BufferGeometry | null
+): {
+  hairGeo: THREE.BufferGeometry;
+  headphonesGeo: THREE.BufferGeometry | null;
+  maskGeo: THREE.BufferGeometry | null;
+} {
+  const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+  const idxAttr = geo.index;
+  if (!posAttr || !idxAttr) {
+    return { hairGeo: geo, headphonesGeo: null, maskGeo: null };
+  }
+
+  // Estimate head center & radius from baseGeo
+  const headCenter = new THREE.Vector3(0, 1.54, 0.01);
+  let headR = 0.145;
+  if (baseGeo && baseGeo.attributes.position) {
+    const bp = baseGeo.attributes.position;
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < bp.count; i++) {
+      v.fromBufferAttribute(bp, i);
+      if (v.y > 1.34) box.expandByPoint(v);
+    }
+    if (!box.isEmpty()) {
+      headCenter.copy(box.getCenter(new THREE.Vector3()));
+      const sz = box.getSize(new THREE.Vector3());
+      headR = Math.max(0.125, Math.min(0.165, (sz.x + sz.z) * 0.25));
+    }
+  }
+
+  const vCount = posAttr.count;
+  const parent = new Int32Array(vCount);
+  for (let i = 0; i < vCount; i++) parent[i] = i;
+
+  const find = (x: number): number => {
+    let r = x;
+    while (parent[r] !== r) r = parent[r];
+    let cur = x;
+    while (cur !== r) {
+      const next = parent[cur];
+      parent[cur] = r;
+      cur = next;
+    }
+    return r;
+  };
+
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+  };
+
+  const weldMap = new Map<string, number>();
+  for (let i = 0; i < vCount; i++) {
+    const key = `${Math.round(posAttr.getX(i) * 700)}_${Math.round(posAttr.getY(i) * 700)}_${Math.round(posAttr.getZ(i) * 700)}`;
+    const prev = weldMap.get(key);
+    if (prev !== undefined) union(i, prev);
+    else weldMap.set(key, i);
+  }
+
+  const idxArr = idxAttr.array;
+  for (let t = 0; t < idxArr.length; t += 3) {
+    union(idxArr[t], idxArr[t + 1]);
+    union(idxArr[t + 1], idxArr[t + 2]);
+  }
+
+  interface CompStats {
+    tris: number[];
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    minZ: number;
+    maxZ: number;
+  }
+  const compMap = new Map<number, CompStats>();
+  for (let t = 0; t < idxArr.length; t += 3) {
+    const i0 = idxArr[t], i1 = idxArr[t + 1], i2 = idxArr[t + 2];
+    const r = find(i0);
+    let c = compMap.get(r);
+    if (!c) {
+      c = {
+        tris: [],
+        minX: Infinity, maxX: -Infinity,
+        minY: Infinity, maxY: -Infinity,
+        minZ: Infinity, maxZ: -Infinity
+      };
+      compMap.set(r, c);
+    }
+    c.tris.push(i0, i1, i2);
+    for (const vi of [i0, i1, i2]) {
+      const vx = posAttr.getX(vi), vy = posAttr.getY(vi), vz = posAttr.getZ(vi);
+      if (vx < c.minX) c.minX = vx;
+      if (vx > c.maxX) c.maxX = vx;
+      if (vy < c.minY) c.minY = vy;
+      if (vy > c.maxY) c.maxY = vy;
+      if (vz < c.minZ) c.minZ = vz;
+      if (vz > c.maxZ) c.maxZ = vz;
+    }
+  }
+
+  const comps = Array.from(compMap.values()).sort((a, b) => b.tris.length - a.tris.length);
+  if (comps.length <= 1) {
+    return { hairGeo: geo, headphonesGeo: null, maskGeo: null };
+  }
+
+  const hairIndices: number[] = [];
+  const headphoneIndices: number[] = [];
+  const maskIndices: number[] = [];
+
+  for (let ci = 0; ci < comps.length; ci++) {
+    const c = comps[ci];
+    if (ci === 0) {
+      // Largest component is always the main hair mesh
+      for (let k = 0; k < c.tris.length; k++) hairIndices.push(c.tris[k]);
+      continue;
+    }
+
+    const cx = (c.minX + c.maxX) * 0.5;
+    const cy = (c.minY + c.maxY) * 0.5;
+    const cz = (c.minZ + c.maxZ) * 0.5;
+    const spanX = c.maxX - c.minX;
+    const spanZ = c.maxZ - c.minZ;
+
+    // 1. Face Mask (sits over lower front nose/mouth/chin, centered in X, spanning cheek-to-cheek)
+    const isFrontMask =
+      cz > headCenter.z + headR * 0.14 &&
+      cy < headCenter.y - headR * 0.02 &&
+      cy > headCenter.y - headR * 0.98 &&
+      Math.abs(cx - headCenter.x) < headR * 0.35 &&
+      spanX > headR * 0.55;
+
+    // 2. Over-Ear Headphones:
+    //    - Headband arch: symmetric across X, reaches over top of crown, narrow front-to-back
+    //    - Ear cups: sit outside left/right ears around ear height (distinct from high twin space-buns!)
+    const isHeadband =
+      c.minX < headCenter.x - headR * 0.72 &&
+      c.maxX > headCenter.x + headR * 0.72 &&
+      c.maxY > headCenter.y + headR * 0.72 &&
+      spanZ < headR * 1.15;
+    const isEarCup =
+      Math.abs(cx - headCenter.x) > headR * 0.78 &&
+      cy < headCenter.y + headR * 0.25 &&
+      cy > headCenter.y - headR * 0.58 &&
+      spanZ < headR * 1.05;
+
+    if (isFrontMask) {
+      for (let k = 0; k < c.tris.length; k++) maskIndices.push(c.tris[k]);
+    } else if (isHeadband || isEarCup) {
+      for (let k = 0; k < c.tris.length; k++) headphoneIndices.push(c.tris[k]);
+    } else {
+      for (let k = 0; k < c.tris.length; k++) hairIndices.push(c.tris[k]);
+    }
+  }
+
+  if (headphoneIndices.length === 0 && maskIndices.length === 0) {
+    return { hairGeo: geo, headphonesGeo: null, maskGeo: null };
+  }
+
+  const hairGeo = geo.clone();
+  hairGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(hairIndices), 1));
+  hairGeo.computeVertexNormals();
+
+  let headphonesGeo: THREE.BufferGeometry | null = null;
+  if (headphoneIndices.length > 0) {
+    headphonesGeo = geo.clone();
+    headphonesGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(headphoneIndices), 1));
+    headphonesGeo.computeVertexNormals();
+  }
+
+  let maskGeo: THREE.BufferGeometry | null = null;
+  if (maskIndices.length > 0) {
+    maskGeo = geo.clone();
+    maskGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(maskIndices), 1));
+    maskGeo.computeVertexNormals();
+  }
+
+  return { hairGeo, headphonesGeo, maskGeo };
+}

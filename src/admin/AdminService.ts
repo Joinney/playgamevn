@@ -9,10 +9,11 @@ export type AdminWardrobeTable =
   | 'wardrobe_hats'
   | 'wardrobe_hairs'
   | 'wardrobe_eyes'
+  | 'wardrobe_accessories'
   | 'wardrobe_bottoms'
   | 'wardrobe_shoes';
 
-export type AdminCategoryCode = 'top' | 'bag' | 'hat' | 'hair' | 'eye' | 'bottom' | 'shoes';
+export type AdminCategoryCode = 'top' | 'bag' | 'hat' | 'hair' | 'eye' | 'accessory' | 'bottom' | 'shoes';
 
 export const WARDROBE_TABLE_META: {
   table: AdminWardrobeTable;
@@ -21,13 +22,14 @@ export const WARDROBE_TABLE_META: {
   icon: string;
   prefix: string;
 }[] = [
-  { table: 'wardrobe_tops',    code: 'top',    label: 'Áo',       icon: '👕', prefix: 'AO' },
-  { table: 'wardrobe_bags',    code: 'bag',    label: 'Túi xách', icon: '🎒', prefix: 'TUI' },
-  { table: 'wardrobe_hats',    code: 'hat',    label: 'Mũ',       icon: '🧢', prefix: 'MU' },
-  { table: 'wardrobe_hairs',   code: 'hair',   label: 'Tóc',      icon: '💇', prefix: 'TOC' },
-  { table: 'wardrobe_eyes',    code: 'eye',    label: 'Mắt',      icon: '👀', prefix: 'MAT' },
-  { table: 'wardrobe_bottoms', code: 'bottom', label: 'Quần',     icon: '👖', prefix: 'QUAN' },
-  { table: 'wardrobe_shoes',   code: 'shoes',  label: 'Giày',     icon: '👟', prefix: 'GIAY' }
+  { table: 'wardrobe_tops',        code: 'top',       label: 'Áo',               icon: '👕', prefix: 'AO' },
+  { table: 'wardrobe_bags',        code: 'bag',       label: 'Túi xách',         icon: '🎒', prefix: 'TUI' },
+  { table: 'wardrobe_hats',        code: 'hat',       label: 'Mũ',               icon: '🧢', prefix: 'MU' },
+  { table: 'wardrobe_hairs',       code: 'hair',      label: 'Tóc',              icon: '💇', prefix: 'TOC' },
+  { table: 'wardrobe_eyes',        code: 'eye',       label: 'Mắt',              icon: '👀', prefix: 'MAT' },
+  { table: 'wardrobe_accessories', code: 'accessory', label: 'Phụ kiện đầu-mặt', icon: '🎧', prefix: 'PK' },
+  { table: 'wardrobe_bottoms',     code: 'bottom',    label: 'Quần',             icon: '👖', prefix: 'QUAN' },
+  { table: 'wardrobe_shoes',       code: 'shoes',     label: 'Giày',             icon: '👟', prefix: 'GIAY' }
 ];
 
 export interface AdminCategoryRow {

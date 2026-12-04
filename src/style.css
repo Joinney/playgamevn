@@ -1528,8 +1528,8 @@ body,
 }
 
 .wd-top-tabs.wd-tabs-7 {
-  grid-template-columns: repeat(7, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
 }
 
 .wd-tabs-7 .wd-top-tab {

@@ -1,4 +1,5 @@
 import {
+  ACCESSORY_CATALOG,
   BAG_CATALOG,
   BOTTOM_CATALOG,
   EYE_CATALOG,
@@ -16,6 +17,7 @@ import {
 } from '../types';
 
 export {
+  ACCESSORY_CATALOG,
   BAG_CATALOG,
   BOTTOM_CATALOG,
   EYE_CATALOG,

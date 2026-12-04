@@ -1,4 +1,5 @@
 import {
+  ACCESSORY_CATALOG,
   BAG_CATALOG,
   BOTTOM_CATALOG,
   EYE_CATALOG,
@@ -127,6 +128,39 @@ function makeItemSvg(
       <path d="M10 30 Q32 16 54 30" fill="none" stroke="#1e293b" stroke-width="4" stroke-linecap="round"/>
     </svg>`;
   }
+  if (cat === 'accessory') {
+    const c = swatchColor || '#f8fafc';
+    const accent = accentColor || '#94a3b8';
+    if (idx === 0) {
+      return `<svg viewBox="0 0 64 64" width="50" height="50">
+        <circle cx="32" cy="32" r="20" fill="#e2e8f0" stroke="#64748b" stroke-width="2.6"/>
+        <line x1="18" y1="18" x2="46" y2="46" stroke="#ef4444" stroke-width="3.6" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (idx === 1) {
+      return `<svg viewBox="0 0 64 64" width="50" height="50">
+        <path d="M14 34 A18 18 0 0 1 50 34" fill="none" stroke="${c}" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M14 34 A18 18 0 0 1 50 34" fill="none" stroke="#1e293b" stroke-width="2" stroke-linecap="round"/>
+        <rect x="8" y="30" width="11" height="19" rx="5" fill="${c}" stroke="#1e293b" stroke-width="2.2"/>
+        <rect x="45" y="30" width="11" height="19" rx="5" fill="${c}" stroke="#1e293b" stroke-width="2.2"/>
+      </svg>`;
+    }
+    if (idx === 2) {
+      return `<svg viewBox="0 0 64 64" width="50" height="50">
+        <path d="M14 26 Q32 22 50 26 L46 44 Q32 50 18 44 Z" fill="${c}" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M14 29 Q6 31 12 40" fill="none" stroke="${accent}" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M50 29 Q58 31 52 40" fill="none" stroke="${accent}" stroke-width="2.4" stroke-linecap="round"/>
+        <line x1="22" y1="33" x2="42" y2="33" stroke="${accent}" stroke-width="1.6" opacity="0.6"/>
+        <line x1="23" y1="38" x2="41" y2="38" stroke="${accent}" stroke-width="1.6" opacity="0.6"/>
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 64 64" width="50" height="50">
+      <path d="M14 28 A18 18 0 0 1 50 28" fill="none" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/>
+      <rect x="9" y="24" width="9" height="15" rx="4" fill="${c}" stroke="#1e293b" stroke-width="2"/>
+      <rect x="46" y="24" width="9" height="15" rx="4" fill="${c}" stroke="#1e293b" stroke-width="2"/>
+      <path d="M18 36 Q32 33 46 36 L43 49 Q32 54 21 49 Z" fill="${c}" stroke="#1e293b" stroke-width="2" stroke-linejoin="round"/>
+    </svg>`;
+  }
   if (cat === 'bottom') {
     const c = swatchColor || BOTTOM_SWATCHES[idx % BOTTOM_SWATCHES.length];
     return `<svg viewBox="0 0 64 64" width="50" height="50">
@@ -149,6 +183,7 @@ const CAT_TABS: { id: WardrobeCategory; label: string; icon: string }[] = [
   { id: 'hat', label: 'Mũ', icon: '🧢' },
   { id: 'hair', label: 'Tóc', icon: '💇' },
   { id: 'eye', label: 'Mắt', icon: '👀' },
+  { id: 'accessory', label: 'Phụ kiện', icon: '🎧' },
   { id: 'bottom', label: 'Quần', icon: '👖' },
   { id: 'shoes', label: 'Giày', icon: '👟' }
 ];
@@ -191,6 +226,10 @@ export class WardrobeDrawer {
       label: r.ten_danh_muc,
       icon: r.icon || '👕'
     }));
+    // Keep built-in Head & Face Accessories tab available even before SQL migration is run
+    if (!this.remoteCategories.some((c) => c.id === 'accessory')) {
+      this.remoteCategories.push({ id: 'accessory', label: 'Phụ kiện', icon: '🎧' });
+    }
     if (!this.remoteCategories.some((c) => c.id === this.activeCat)) {
       this.activeCat = this.remoteCategories[0].id;
     }
@@ -240,9 +279,11 @@ export class WardrobeDrawer {
               ? HAIR_CATALOG
               : cat === 'eye'
                 ? EYE_CATALOG
-                : cat === 'bottom'
-                  ? BOTTOM_CATALOG
-                  : SHOES_CATALOG;
+                : cat === 'accessory'
+                  ? ACCESSORY_CATALOG
+                  : cat === 'bottom'
+                    ? BOTTOM_CATALOG
+                    : SHOES_CATALOG;
     return fallback.map((it, idx) => ({
       id: it.id,
       itemIndex: idx,
@@ -282,9 +323,11 @@ export class WardrobeDrawer {
               ? w.hairIndex
               : this.activeCat === 'eye'
                 ? (w.eyeIndex ?? 0)
-                : this.activeCat === 'bottom'
-                  ? w.bottomIndex
-                  : w.shoesIndex;
+                : this.activeCat === 'accessory'
+                  ? (w.accessoryIndex ?? 0)
+                  : this.activeCat === 'bottom'
+                    ? w.bottomIndex
+                    : w.shoesIndex;
 
     const tabs = this.remoteCategories ?? CAT_TABS;
     const topTabsHtml = tabs
@@ -354,6 +397,7 @@ export class WardrobeDrawer {
         else if (this.activeCat === 'hat') nextW.hatIndex = idx;
         else if (this.activeCat === 'hair') nextW.hairIndex = idx;
         else if (this.activeCat === 'eye') nextW.eyeIndex = idx;
+        else if (this.activeCat === 'accessory') nextW.accessoryIndex = idx;
         else if (this.activeCat === 'bottom') nextW.bottomIndex = idx;
         else nextW.shoesIndex = idx;
         this.controller.setWardrobe(nextW);

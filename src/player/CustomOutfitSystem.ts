@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type CustomOutfitCategory = 'top' | 'bottom' | 'shoes' | 'bag' | 'hat' | 'hair' | 'eye';
+export type CustomOutfitCategory = 'top' | 'bottom' | 'shoes' | 'bag' | 'hat' | 'hair' | 'eye' | 'accessory';
 
 export type CustomOutfitPattern =
   | 'solid'

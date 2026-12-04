@@ -9,6 +9,7 @@ const REALTIME_WARDROBE_TABLES = [
   'wardrobe_hats',
   'wardrobe_hairs',
   'wardrobe_eyes',
+  'wardrobe_accessories',
   'wardrobe_bottoms',
   'wardrobe_shoes'
 ] as const;
@@ -32,7 +33,7 @@ export interface LeaderboardEntry {
   total_caught: number;
 }
 
-export type WardrobeItemCategory = 'top' | 'bag' | 'hat' | 'hair' | 'eye' | 'bottom' | 'shoes';
+export type WardrobeItemCategory = 'top' | 'bag' | 'hat' | 'hair' | 'eye' | 'accessory' | 'bottom' | 'shoes';
 
 export interface WardrobeCategoryRow {
   ma_danh_muc: WardrobeItemCategory;
@@ -266,7 +267,8 @@ export class SupabaseService {
               shoesIndex: 0,
               hatIndex: 0,
               bagIndex: 0,
-              eyeIndex: 0
+              eyeIndex: 0,
+              accessoryIndex: 0
             },
         equipped_colorway: allowSeedFromLocal ? localSave.equippedColorway : 'classic-cedar',
         equipped_lure: allowSeedFromLocal ? localSave.equippedLure : 'cork-bobber',
