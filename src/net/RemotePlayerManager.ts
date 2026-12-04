@@ -341,13 +341,16 @@ export class RemotePlayerManager {
     for (const state of remoteStates.values()) {
       const ent = this.getOrCreateEntity(state);
 
-      // Shared multiplayer house interiors: show friends who are inside the EXACT same house plot!
+      // Shared multiplayer visibility:
+      // - villa-interior: show friends inside the EXACT same house plot
+      // - farm-world (/nongtrai): show all friends currently inside the Farm World!
+      // - outdoor-cove: show all friends outdoors on the lake/village!
       const sameMap =
         localMapId === 'villa-interior'
           ? state.mapId === 'villa-interior' &&
             localInsideHousePlot > 0 &&
             (state.insideHousePlot ?? 0) === localInsideHousePlot
-          : state.mapId === 'outdoor-cove';
+          : state.mapId === localMapId;
       ent.root.visible = sameMap;
       if (!sameMap) continue;
 

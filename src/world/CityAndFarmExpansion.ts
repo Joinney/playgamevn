@@ -1,11 +1,21 @@
 import * as THREE from 'three';
 import { VillageBoxCollider, VillageCircleCollider } from './VietnameseVillageAndPark';
 
+export interface FarmGatePortal {
+  x: number;
+  z: number;
+  exitX: number;
+  exitY: number;
+  exitZ: number;
+  exitYaw: number;
+}
+
 export interface CityAndFarmResult {
   group: THREE.Group;
   boxColliders: VillageBoxCollider[];
   circleColliders: VillageCircleCollider[];
   windowMaterials: THREE.MeshBasicMaterial[];
+  farmGatePortal: FarmGatePortal;
 }
 
 function createRoadAsphaltTexture(): THREE.CanvasTexture {
@@ -116,6 +126,7 @@ export function buildCityAndFarmExpansion(
   const boxColliders: VillageBoxCollider[] = [];
   const circleColliders: VillageCircleCollider[] = [];
   const windowMaterials: THREE.MeshBasicMaterial[] = [];
+  let farmGatePortal: FarmGatePortal = { x: 0, z: 0, exitX: 0, exitY: 1.15, exitZ: 0, exitYaw: 0 };
 
   const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.82 });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.45, metalness: 0.55 });
@@ -444,6 +455,32 @@ export function buildCityAndFarmExpansion(
     fSignBack.position.set(0, 4.05, gateZ + 0.21);
     farmGroup.add(fSignFront, fSignBack);
 
+    // Glowing emerald-gold portal threshold ring right under the Farm Archway Gate!
+    const farmPortalRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.85, 1.12, 26),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        transparent: true,
+        opacity: 0.8,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    farmPortalRing.rotation.x = -Math.PI / 2;
+    farmPortalRing.position.set(0, 0.04, gateZ);
+    farmGroup.add(farmPortalRing);
+
+    const [gateWx, gateWz] = toWorld(0, gateZ);
+    const [exitWx, exitWz] = toWorld(0, gateZ - 3.0);
+    farmGatePortal = {
+      x: gateWx,
+      z: gateWz,
+      exitX: exitWx,
+      exitY: getGroundY(exitWx, exitWz) + 0.06,
+      exitZ: exitWz,
+      exitYaw: roadYaw + Math.PI // Facing back toward the white lakeside promenade!
+    };
+
     // Classic Red Wooden Farm Barn (`Nhà Kho Nông Trại`) on the left (`lx = -7.2, lz = 18.8`)
     {
       const barn = new THREE.Group();
@@ -596,5 +633,5 @@ export function buildCityAndFarmExpansion(
     }
   }
 
-  return { group, boxColliders, circleColliders, windowMaterials };
+  return { group, boxColliders, circleColliders, windowMaterials, farmGatePortal };
 }

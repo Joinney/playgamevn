@@ -18,6 +18,7 @@ import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
 import { SkiffAndAngler } from './world/SkiffAndAngler';
 import { VillaInteriorScene } from './world/VillaInteriorScene';
+import { FarmWorldScene } from './world/FarmWorldScene';
 import { WaterVFX } from './world/WaterVFX';
 import { WaveSimulation } from './world/WaveSimulation';
 import { WildlifeAndFish } from './world/WildlifeAndFish';
@@ -54,6 +55,7 @@ const waveSim = new WaveSimulation();
 const vfx = new WaterVFX(scene);
 const env = new CoveEnvironment(scene, vfx, waveSim);
 const villaInterior = new VillaInteriorScene(scene);
+const farmWorld = new FarmWorldScene(scene);
 const skiff = new SkiffAndAngler(scene);
 const wildlife = new WildlifeAndFish(scene, env);
 const postProcessor = new CovePostProcessor(renderer, scene, camera);
@@ -66,7 +68,8 @@ const controller = new FishingController(
   vfx,
   waveSim,
   sound,
-  villaInterior
+  villaInterior,
+  farmWorld
 );
 const ui = new UIManager(uiRoot, controller);
 
@@ -359,8 +362,60 @@ mapManager.registerMap({
   }
 });
 
+const farmSkyColor = new THREE.Color(0xbce6ff);
+
+mapManager.registerMap({
+  id: 'farm-world',
+  onEnter: () => {
+    env.group.visible = false;
+    env.setOutdoorLightsVisible(false);
+    villaInterior.setActive(false);
+    skiff.boatGroup.visible = false;
+    wildlife.group.visible = false;
+    vfx.group.visible = false;
+    farmWorld.setActive(true);
+    remotePlayers.group.visible = true;
+    (scene.background as THREE.Color).copy(farmSkyColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) {
+      fog.color.copy(farmSkyColor);
+      fog.density = 0.0045;
+    }
+  },
+  onExit: () => {
+    farmWorld.setActive(false);
+  },
+  onUpdate: (dt, elapsed) => {
+    farmWorld.update(dt, elapsed);
+    (scene.background as THREE.Color).copy(farmSkyColor);
+    sound.updateAmbience(dt, controller.tod, 'clear', 0);
+  }
+});
+
+function syncBrowserUrlForMap(mapId: GameMapId): void {
+  try {
+    const search = window.location.search || '';
+    const wantPath = mapId === 'farm-world' ? '/nongtrai' : '/';
+    if (window.location.pathname !== wantPath) {
+      window.history.pushState({ mapId }, '', `${wantPath}${search}`);
+    }
+  } catch {
+    // ignore history errors in sandboxed iframes
+  }
+}
+
+window.addEventListener('popstate', () => {
+  const onFarmPath = window.location.pathname.toLowerCase().startsWith('/nongtrai');
+  if (onFarmPath && controller.activeMap !== 'farm-world') {
+    controller.enterFarmWorld();
+  } else if (!onFarmPath && controller.activeMap === 'farm-world') {
+    controller.exitFarmWorld();
+  }
+});
+
 controller.onMapTransition = (mapId: GameMapId, message: string) => {
   mapManager.switchMap(mapId, true);
+  syncBrowserUrlForMap(mapId);
   targetUserZoom = THREE.MathUtils.clamp(targetUserZoom, MIN_ZOOM, getMaxZoom());
   // Snap BOTH camera lookAt and camera position cleanly so there is zero swoop/flash across maps!
   const focus = skiff.getActiveFocusWorldPos();
@@ -646,9 +701,14 @@ let currentActionZoom = 1.0;
 const BASE_CAM_DIST = 30.8;
 const clock = new THREE.Clock();
 
-// Synchronously boot directly into Private Home BEFORE frame 0 if a signed-in session already exists
-// (eliminates any flash of the outdoor lake or camera swoop on F5!), otherwise start guests on the lake!
-if (supabase.hasStoredSession()) {
+// Boot directly into `/nongtrai` if URL starts with `/nongtrai`, else Private Home (signed-in) or Lakeside Promenade (guest)!
+const bootOnFarmPath = window.location.pathname.toLowerCase().startsWith('/nongtrai');
+if (bootOnFarmPath) {
+  if (supabase.hasStoredSession()) {
+    controller.claimHousePlot();
+  }
+  controller.enterFarmWorld('🌾 Chào mừng đến bản đồ Nông Trại Xanh (/nongtrai)!');
+} else if (supabase.hasStoredSession()) {
   controller.enterPrivateHome();
 } else {
   mapManager.switchMap('outdoor-cove', false);
