@@ -315,6 +315,28 @@ export class RemotePlayerManager {
     const rotAlpha = 1 - Math.exp(-15.0 * dt);
     const nowMs = Date.now();
 
+    // Quick slot -> RemotePlayerState lookup so 3rd-party spectators resolve any remote host boat's colorway & driver!
+    const remoteBySlot = new Map<number, RemotePlayerState>();
+    for (const s of remoteStates.values()) {
+      if (s.slot && s.slot > 0) {
+        remoteBySlot.set(s.slot, s);
+      }
+    }
+
+    const findRemoteDriverForBoat = (hostSlot: number, excludeId: string): RemoteAvatarEntity | null => {
+      for (const s of remoteStates.values()) {
+        if (s.id === excludeId || s.locomotionMode !== 'boating') continue;
+        const onSameBoat =
+          (s.slot === hostSlot && (s.boatHostSlot ?? 0) === 0) ||
+          s.boatHostSlot === hostSlot;
+        if (onSameBoat && (s.boatSeat ?? 'driver') === 'driver') {
+          return this.entities.get(s.id) ?? null;
+        }
+      }
+      const hostState = remoteBySlot.get(hostSlot);
+      return hostState ? this.entities.get(hostState.id) ?? null : null;
+    };
+
     for (const state of remoteStates.values()) {
       const ent = this.getOrCreateEntity(state);
 
@@ -439,8 +461,14 @@ export class RemotePlayerManager {
         localBoatInfo!.ridingHostSlot > 0 &&
         state.slot === localBoatInfo!.ridingHostSlot;
 
-      // Ensure remote player uses the host boat's seat layout (motorboat OR wooden rowboat) when riding OUR boat!
-      const effectiveColorway = isRidingLocalBoat && localBoatInfo ? localBoatInfo.colorway : state.colorway;
+      // Resolve the actual boat's colorway (even for 3rd-party spectators watching two other players share a boat!)
+      const remoteHostState = !isRidingLocalBoat && remoteHostSlot > 0 ? remoteBySlot.get(remoteHostSlot) : undefined;
+      const effectiveColorway =
+        isRidingLocalBoat && localBoatInfo
+          ? localBoatInfo.colorway
+          : remoteHostState
+            ? remoteHostState.colorway
+            : state.colorway;
       if (ent.lastColorway !== effectiveColorway) {
         sk.setColorway(effectiveColorway);
         ent.lastColorway = effectiveColorway;
@@ -453,9 +481,17 @@ export class RemotePlayerManager {
         state.locomotionMode === 'boating' || Boolean(state.boatVisible) || isRidingLocalBoat;
       sk.boatGroup.visible = localMapId === 'outdoor-cove' && remoteHasBoatOut;
 
-      // Hide duplicate boat hull when this remote player is a passenger OR when we are driving their boat!
+      // Hide duplicate boat hull when this remote player is a passenger on another player's boat OR when we are driving their boat!
+      const hostDriverEnt =
+        !isRidingLocalBoat && remoteSeat === 'passenger' && remoteHostSlot > 0
+          ? findRemoteDriverForBoat(remoteHostSlot, state.id)
+          : !isRidingLocalBoat && remoteSeat === 'passenger' && state.slot && state.slot > 0
+            ? findRemoteDriverForBoat(state.slot, state.id)
+            : null;
       const shouldHideRemoteHull =
-        (state.locomotionMode === 'boating' && remoteSeat === 'passenger' && (remoteHostSlot > 0 || Boolean(localBoatInfo?.isBoating && localBoatInfo.boatSeat === 'driver' && isRidingLocalBoat))) ||
+        (state.locomotionMode === 'boating' &&
+          remoteSeat === 'passenger' &&
+          (remoteHostSlot > 0 || Boolean(hostDriverEnt) || Boolean(localBoatInfo?.isBoating && localBoatInfo.boatSeat === 'driver' && isRidingLocalBoat))) ||
         localIsDrivingThisRemoteBoat;
       sk.setHullOnlyHidden(shouldHideRemoteHull);
 
@@ -468,6 +504,11 @@ export class RemotePlayerManager {
         sk.externalBoatTransformLocked = true;
         sk.boatGroup.position.copy(localBoatInfo.boatGroup.position);
         sk.boatGroup.rotation.copy(localBoatInfo.boatGroup.rotation);
+      } else if (hostDriverEnt && state.locomotionMode === 'boating') {
+        // 3rd-party spectator view: lock remote passenger directly onto their remote driver's boatGroup!
+        sk.externalBoatTransformLocked = true;
+        sk.boatGroup.position.copy(hostDriverEnt.skiff.boatGroup.position);
+        sk.boatGroup.rotation.copy(hostDriverEnt.skiff.boatGroup.rotation);
       } else {
         sk.externalBoatTransformLocked = false;
         sk.boatGroup.position.x = ent.curBoatPos.x;
