@@ -367,9 +367,10 @@ export class MessengerSkinnedPlayer {
       const trimmedGeo = buildTrimmedCapHairGeometry(hair1RawGeo, baseGeo);
       this.customCapBaseHairMesh = bindAccessory(trimmedGeo, true);
     }
-    const chestnutHairMat = new THREE.MeshToonMaterial({
+    const chestnutHairMat = new THREE.MeshStandardMaterial({
       color: 0x7d5438,
-      gradientMap: outfitGrad,
+      roughness: 0.62,
+      metalness: 0.02,
       side: THREE.DoubleSide
     });
     if (hair5RawGeo) {
