@@ -129,6 +129,43 @@ export function buildCityAndFarmExpansion(
   const sharedWinMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
   windowMaterials.push(sharedWinMat);
 
+  /**
+   * Builds a pair of smooth concave quarter-circle T-junction corner fillets (`bo góc ngã ba`)
+   * flaring seamlessly from a branch road's sides (`+-halfRoadW`) out along the main promenade curb (`zBase`).
+   */
+  const createTJunctionCornerFillets = (
+    halfRoadW: number,
+    flareRadius: number,
+    zBase: number,
+    mat: THREE.Material
+  ): THREE.Group => {
+    const g = new THREE.Group();
+    for (const side of [-1, 1] as const) {
+      const shape = new THREE.Shape();
+      const xInner = side * halfRoadW;
+      const xOuter = side * (halfRoadW + flareRadius);
+      // Right-angle corner at (xInner, zBase), curving smoothly to (xOuter, zBase) and (xInner, zBase + flareRadius)
+      shape.moveTo(xInner, zBase);
+      shape.lineTo(xOuter, zBase);
+      const segs = 10;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * (Math.PI * 0.5);
+        // Quarter-circle arc centered at (xOuter, zBase + flareRadius)
+        const cx = xOuter - side * Math.sin(a) * flareRadius;
+        const cz = zBase + flareRadius - Math.cos(a) * flareRadius;
+        shape.lineTo(cx, cz);
+      }
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: false });
+      geo.rotateX(Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.y = 0.025;
+      mesh.receiveShadow = true;
+      g.add(mesh);
+    }
+    return g;
+  };
+
   // =========================================================================
   // 1. LỐI ĐI RA THÀNH PHỐ — WEST URBAN BOULEVARD & CITY GATEWAY (ang = 3.10 rad)
   // =========================================================================
@@ -140,7 +177,7 @@ export function buildCityAndFarmExpansion(
     const dz = endZ - startZ;
     const roadLen = Math.hypot(dx, dz);
     const roadYaw = Math.atan2(dx, dz); // local +Z points outward toward the City!
-    const roadY = getGroundY((startX + endX) * 0.5, (startZ + endZ) * 0.5) + 0.072;
+    const roadY = getGroundY((startX + endX) * 0.5, (startZ + endZ) * 0.5) + 0.056;
 
     const cityGroup = new THREE.Group();
     cityGroup.position.set(startX, roadY, startZ);
@@ -153,25 +190,23 @@ export function buildCityAndFarmExpansion(
       return [startX + lx * cos + lz * sin, startZ - lx * sin + lz * cos];
     };
 
-    // Seamless T-Junction ("Ngã Ba Thành Phố") flared apron + zebra crosswalk meeting the 360-deg white promenade!
-    const cityJunctionApron = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.14, 3.2), sidewalkMat);
-    cityJunctionApron.position.set(0, -0.055, 0.35);
-    cityJunctionApron.receiveShadow = true;
-    cityGroup.add(cityJunctionApron);
-
-    // Main urban asphalt avenue (width 5.2m) starting cleanly at the T-junction + raised stone sidewalks
+    // Main urban asphalt avenue (width 5.2m) starting flush at the outer edge of the white promenade (`lz = 1.60m`)
+    // + smooth concave quarter-circle T-junction fillets (`bo góc ngã ba`) on both sides!
     const asphaltTex = createRoadAsphaltTexture();
     asphaltTex.repeat.set(1, Math.max(4, Math.round(roadLen / 4.2)));
     const asphaltMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.85 });
-    const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, roadLen - 1.4), asphaltMat);
-    roadMesh.position.set(0, -0.042, 1.4 + (roadLen - 1.4) * 0.5);
+    const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, roadLen - 1.55), asphaltMat);
+    roadMesh.position.set(0, -0.045, 1.55 + (roadLen - 1.55) * 0.5);
     roadMesh.receiveShadow = true;
     cityGroup.add(roadMesh);
 
-    // Crisp white zebra crosswalk stripes right across the T-junction mouth (`lz = 2.05m`)
+    // Smooth curved T-junction corner fillets (sidewalks flaring gracefully into the white promenade outer edge!)
+    cityGroup.add(createTJunctionCornerFillets(4.1, 2.2, 1.58, sidewalkMat));
+
+    // Crisp white zebra crosswalk stripes right at the T-junction entrance (`lz = 2.45m`)
     for (let sx = -2.0; sx <= 2.01; sx += 0.8) {
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 1.25), whiteTrimMat);
-      stripe.position.set(sx, 0.032, 2.15);
+      stripe.position.set(sx, 0.028, 2.45);
       cityGroup.add(stripe);
     }
 
@@ -179,16 +214,16 @@ export function buildCityAndFarmExpansion(
     const bollardYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
     for (const bx of [-3.65, 3.65]) {
       const bol = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.72, 10), darkMetalMat);
-      bol.position.set(bx, 0.36, 1.55);
+      bol.position.set(bx, 0.36, 2.15);
       bol.castShadow = true;
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.14, 10), bollardYellowMat);
-      cap.position.set(bx, 0.62, 1.55);
+      cap.position.set(bx, 0.62, 2.15);
       cityGroup.add(bol, cap);
     }
 
     [-3.35, 3.35].forEach((sx) => {
-      const sw = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.22, roadLen - 1.4), sidewalkMat);
-      sw.position.set(sx, -0.015, 1.4 + (roadLen - 1.4) * 0.5);
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.16, roadLen - 1.58), sidewalkMat);
+      sw.position.set(sx, -0.042, 1.58 + (roadLen - 1.58) * 0.5);
       sw.receiveShadow = true;
       cityGroup.add(sw);
     });
@@ -316,7 +351,7 @@ export function buildCityAndFarmExpansion(
     const dz = endZ - startZ;
     const roadLen = Math.hypot(dx, dz);
     const roadYaw = Math.atan2(dx, dz); // local +Z points outward into the Farm!
-    const roadY = getGroundY((startX + endX) * 0.5, (startZ + endZ) * 0.5) + 0.072;
+    const roadY = getGroundY((startX + endX) * 0.5, (startZ + endZ) * 0.5) + 0.056;
 
     const farmGroup = new THREE.Group();
     farmGroup.position.set(startX, roadY, startZ);
@@ -329,33 +364,31 @@ export function buildCityAndFarmExpansion(
       return [startX + lx * cos + lz * sin, startZ - lx * sin + lz * cos];
     };
 
-    // Seamless T-Junction ("Ngã Ba Nông Trại") flared stone threshold apron joining the white promenade!
-    const farmJunctionApron = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.14, 3.0), sidewalkMat);
-    farmJunctionApron.position.set(0, -0.055, 0.35);
-    farmJunctionApron.receiveShadow = true;
-    farmGroup.add(farmJunctionApron);
-
-    // Twin rustic corner wooden lantern posts marking the Farm T-junction
-    for (const bx of [-2.85, 2.85]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 1.45, 8), woodPostMat);
-      post.position.set(bx, 0.72, 1.65);
-      post.castShadow = true;
-      const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), sharedWinMat);
-      lantern.position.set(bx, 1.56, 1.65);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.2, 4), roofDarkMat);
-      cap.rotation.y = Math.PI * 0.25;
-      cap.position.set(bx, 1.80, 1.65);
-      farmGroup.add(post, lantern, cap);
-    }
-
-    // Rustic country farm lane starting cleanly from the T-junction apron
+    // Rustic country farm lane starting flush right at the outer edge of the white promenade (`lz = 1.60m`)
     const dirtTex = createFarmDirtRoadTexture();
     dirtTex.repeat.set(1, Math.max(4, Math.round(roadLen / 3.8)));
     const dirtMat = new THREE.MeshStandardMaterial({ map: dirtTex, roughness: 0.92 });
-    const laneMesh = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, roadLen - 1.5), dirtMat);
-    laneMesh.position.set(0, -0.045, 1.5 + (roadLen - 1.5) * 0.5);
+    const laneMesh = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, roadLen - 1.55), dirtMat);
+    laneMesh.position.set(0, -0.045, 1.55 + (roadLen - 1.55) * 0.5);
     laneMesh.receiveShadow = true;
     farmGroup.add(laneMesh);
+
+    // Smooth curved T-junction corner fillets flaring cleanly from the farm road into the white promenade outer edge!
+    const farmFilletMat = new THREE.MeshStandardMaterial({ color: 0xc49d71, roughness: 0.92 });
+    farmGroup.add(createTJunctionCornerFillets(1.9, 1.85, 1.58, farmFilletMat));
+
+    // Twin rustic corner wooden lantern posts flanking the curved Farm T-junction
+    for (const bx of [-2.55, 2.55]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 1.45, 8), woodPostMat);
+      post.position.set(bx, 0.72, 2.25);
+      post.castShadow = true;
+      const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), sharedWinMat);
+      lantern.position.set(bx, 1.56, 2.25);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.2, 4), roofDarkMat);
+      cap.rotation.y = Math.PI * 0.25;
+      cap.position.set(bx, 1.80, 2.25);
+      farmGroup.add(post, lantern, cap);
+    }
 
     // Wooden split-rail farm fences along both sides of entry road
     for (const sx of [-2.45, 2.45]) {
