@@ -1156,20 +1156,20 @@ export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
-      // Hair physics weight: 0 at crown/bangs (locked to skull), smoothly 1 toward lower wavy tips!
+      // 1. Main back & side wavy curtain physics (0 at crown/bangs, 1 toward lower wavy tips)
+      float sideLockMask = smoothstep(0.025, 0.065, position.z) * smoothstep(0.045, 0.085, abs(position.x));
       float hairDrop = clamp((uHairHeadY - 0.02 - position.y) / 0.40, 0.0, 1.0);
-      // Keep front cheek-hugging side-locks glued neatly onto the face (subtle breeze only, zero jaw clipping!)
-      float frontCheekDamp = mix(1.0, 0.22, smoothstep(0.02, 0.08, position.z));
-      float hairFlex = hairDrop * hairDrop * frontCheekDamp;
+      float hairFlex = hairDrop * hairDrop * (1.0 - sideLockMask);
+      float runAmt = clamp(uHairSpeed, 0.0, 1.35);
+
       if (hairFlex > 0.001) {
-        // 1. Lively, visible lakeside breeze ripple (graceful flowing motion even while standing!)
+        // Lively lakeside breeze ripple
         float breezeWave = sin(uHairTime * 2.7 + position.x * 8.5 - hairDrop * 3.8);
         float breezeSide = cos(uHairTime * 2.1 + position.z * 6.5 - hairDrop * 3.0);
         transformed.x += breezeSide * 0.020 * hairFlex;
         transformed.z += (breezeWave * 0.024 - 0.010) * hairFlex;
 
-        // 2. Dynamic running/sprinting trail & lively bounce (streams cleanly backward away from shoulders!)
-        float runAmt = clamp(uHairSpeed, 0.0, 1.35);
+        // Dynamic running/sprinting trail & lively bounce
         if (runAmt > 0.01) {
           float runBounce = sin(uHairTime * 12.0 - hairDrop * 4.6);
           float runSway = cos(uHairTime * 6.8 + position.x * 5.5 - hairDrop * 3.4);
@@ -1178,10 +1178,41 @@ export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
           transformed.x += runSway * 0.032 * runAmt * hairFlex;
         }
 
-        // 3. Weightless airborne float while jumping
+        // Weightless airborne float while jumping
         if (uHairAir > 0.01) {
           transformed.y += 0.105 * uHairAir * hairFlex;
           transformed.z -= 0.125 * uHairAir * hairFlex;
+        }
+      }
+
+      // 2. Dedicated face-safe physics for the two female cheek side-locks (tóc mai nữ):
+      //    Roots locked seamlessly to temple/crown; lower tips flutter & stream OUTWARD-and-back
+      //    so they have lively wind/run/jump motion while NEVER clipping inward into the cheeks/jaw!
+      float lockDrop = clamp((uHairHeadY - 0.01 - position.y) / 0.16, 0.0, 1.0);
+      float lockFlex = lockDrop * lockDrop * sideLockMask;
+      if (lockFlex > 0.001) {
+        float sideSign = position.x >= 0.0 ? 1.0 : -1.0;
+        float lockBreeze = sin(uHairTime * 3.1 + sideSign * 1.1 - lockDrop * 2.8);
+        float lockFlutter = 0.5 + 0.5 * sin(uHairTime * 2.4 - sideSign * 0.7 - lockDrop * 2.2);
+
+        // Idle lakeside breeze: gentle outward flutter & silky tip sway
+        transformed.x += sideSign * (0.004 + 0.010 * lockFlutter) * lockFlex;
+        transformed.z += (lockBreeze * 0.009 + 0.003) * lockFlex;
+        transformed.y += 0.003 * lockFlutter * lockFlex;
+
+        // Walking / Running: side-locks flare neatly outward past the cheeks & trail back with bounce
+        if (runAmt > 0.01) {
+          float lockRunWave = sin(uHairTime * 11.5 + sideSign * 0.8 - lockDrop * 3.6);
+          transformed.x += sideSign * (0.026 + 0.009 * lockRunWave) * runAmt * lockFlex;
+          transformed.z -= (0.022 + 0.007 * lockRunWave) * runAmt * lockFlex;
+          transformed.y += (0.009 + 0.008 * abs(lockRunWave)) * runAmt * lockFlex;
+        }
+
+        // Jumping / Airborne: soft airy outward & upward lift
+        if (uHairAir > 0.01) {
+          transformed.x += sideSign * 0.022 * uHairAir * lockFlex;
+          transformed.y += 0.024 * uHairAir * lockFlex;
+          transformed.z -= 0.012 * uHairAir * lockFlex;
         }
       }`
     );
