@@ -1988,8 +1988,12 @@ export function buildHighWavyPonytailGeometry(
       cy < headCenter.y - headR * 0.28 &&
       Math.abs(cx - headCenter.x) < headR * 0.72 &&
       cz > headCenter.z - headR * 0.12;
-    const isHangingBelowNape = cy < headCenter.y - headR * 0.34;
-    if (isUnderChinCap || isHangingBelowNape) continue;
+    // Strip the flared back/side skirt of hair5 behind the ears so our sleek skull-conformal pulled-back
+    // nape dome takes over cleanly all the way down to the hairline with ZERO sticking-out flap!
+    const isFlaredBackSkirt =
+      (cz < headCenter.z - headR * 0.08 && cy < headCenter.y + headR * 0.05) ||
+      cy < headCenter.y - headR * 0.24;
+    if (isUnderChinCap || isFlaredBackSkirt) continue;
     hairIndices.push(i0, i1, i2);
   }
 
@@ -2051,10 +2055,11 @@ export function buildHighWavyPonytailGeometry(
   const ray = new THREE.Ray();
   const hitPt = new THREE.Vector3();
 
-  // 2. Full Seamless Skull-Conformal Pulled-Back Crown & Nape Dome (100% outward CCW, zero bald spots!)
+  // 2. Full Seamless Skull-Conformal Pulled-Back Crown & Full Nape Hairline Dome
+  //    (covers 100% of the back of the head behind the ears all the way down to the nape — ZERO shaved undercut!)
   {
-    const DOME_RINGS = 14;
-    const DOME_SEGS = 28;
+    const DOME_RINGS = 18;
+    const DOME_SEGS = 32;
     const domeBaseIdx = positions.length / 3;
     const domeStride = DOME_SEGS + 1;
     const dir = new THREE.Vector3();
@@ -2066,12 +2071,13 @@ export function buildHighWavyPonytailGeometry(
         const sinP = Math.sin(phi);
         const cosP = Math.cos(phi);
         const frontFrac = Math.max(0, -cosP);
-        // Extend cleanly down to the nape in back (102°), above ears on sides (74°), behind bangs in front (52°)
+        // Full natural hairline: extends all the way down to the nape in back (138°), cleanly behind ears (114°),
+        // and stops high behind the bangs in front (52°)!
         const sideFrac = Math.abs(sinP);
         const maxThetaDeg =
           frontFrac > 0
-            ? THREE.MathUtils.lerp(74, 52, Math.pow(frontFrac, 1.2))
-            : THREE.MathUtils.lerp(102, 74, Math.pow(sideFrac, 1.1));
+            ? THREE.MathUtils.lerp(92, 52, Math.pow(frontFrac, 1.05))
+            : THREE.MathUtils.lerp(138, 108, Math.pow(sideFrac, 1.25));
         const theta = THREE.MathUtils.degToRad(Math.max(0.5, fr * maxThetaDeg));
         const sinT = Math.sin(theta);
         const cosT = Math.cos(theta);
@@ -2097,12 +2103,13 @@ export function buildHighWavyPonytailGeometry(
 
         // Subtle upward gather swell near the ponytail knot at upper-back
         const knotDirX = 0;
-        const knotDirY = 0.42;
-        const knotDirZ = -0.90;
+        const knotDirY = 0.36;
+        const knotDirZ = -0.93;
         const knotDot = Math.max(0, dir.x * knotDirX + dir.y * knotDirY + dir.z * knotDirZ);
         const gatherSwell = Math.pow(knotDot, 5.0) * 0.012;
 
-        const pad = THREE.MathUtils.lerp(0.009, 0.004, Math.pow(fr, 2.0)) + gatherSwell;
+        // Hug tightly (+9mm on top/back, tapering smoothly to +4.5mm at the nape hairline edge)
+        const pad = THREE.MathUtils.lerp(0.009, 0.0045, Math.pow(fr, 2.2)) + gatherSwell;
         const finalR = skullR + pad;
         positions.push(
           headCenter.x + dir.x * finalR,
@@ -2253,7 +2260,7 @@ export function buildHighWavyPonytailGeometry(
   }
 
   // 4. Sculpted Lush S-Wave High Ponytail + 3 Layered Outer Wavy Accent Locks!
-  const knot = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.44, headCenter.z - headR * 0.92);
+  const knot = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.34, headCenter.z - headR * 0.92);
   const xAxis = new THREE.Vector3(1, 0, 0);
   const ptTmp = new THREE.Vector3();
   const tanTmp = new THREE.Vector3();
@@ -2372,14 +2379,15 @@ export function buildHighWavyPonytailGeometry(
   ];
   appendWavyPonytailStrand(backCrestLockPts, headR * 0.24, headR * 0.20, 26, 14, 4, 0.14, 1.6, 0.22);
 
-  // 5. Burgundy-Rose Hair Tie Ring (`dây cột tóc`) — Material Group 1, locked 100% to bone 5 at the knot!
+  // 5. Burgundy-Rose Hair Tie Ring (`dây cột tóc`) — Material Group 1, locked 100% to bone 5 right at the knot!
   const tieIndices: number[] = [];
   {
-    const tieAxis = new THREE.Vector3(0, 0.34, -0.94).normalize();
+    const tieAxis = new THREE.Vector3(0, 0.32, -0.95).normalize();
+    const tieCenter = knot.clone().addScaledVector(tieAxis, headR * 0.06);
     const tieB = new THREE.Vector3().crossVectors(tieAxis, xAxis).normalize();
     const tieN = new THREE.Vector3().crossVectors(tieB, tieAxis).normalize();
-    const majorR = headR * 0.24;
-    const tubeR = headR * 0.064;
+    const majorR = headR * 0.25;
+    const tubeR = headR * 0.072;
     const U_SEGS = 20;
     const V_SEGS = 10;
     const tieBaseIdx = positions.length / 3;
@@ -2394,9 +2402,9 @@ export function buildHighWavyPonytailGeometry(
         const rOff = majorR + tubeR * Math.cos(vAng);
         const tOff = tubeR * Math.sin(vAng);
         positions.push(
-          knot.x + uVec.x * rOff + tieAxis.x * tOff,
-          knot.y + uVec.y * rOff + tieAxis.y * tOff,
-          knot.z + uVec.z * rOff + tieAxis.z * tOff
+          tieCenter.x + uVec.x * rOff + tieAxis.x * tOff,
+          tieCenter.y + uVec.y * rOff + tieAxis.y * tOff,
+          tieCenter.z + uVec.z * rOff + tieAxis.z * tOff
         );
         uvs.push(iu / U_SEGS, iv / V_SEGS);
         if (hasSkin) {
