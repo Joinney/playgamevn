@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TimeOfDay, WeatherMode } from '../types';
 
 interface CityBoxCollider {
   cx: number;
@@ -107,6 +108,11 @@ export class CityWorldScene {
   private readonly circleColliders: CityCircleCollider[] = [];
   private fountainJet!: THREE.Mesh;
   private exitPortalRing!: THREE.Mesh;
+  private hemiLight!: THREE.HemisphereLight;
+  private sunLight!: THREE.DirectionalLight;
+  private rainLines!: THREE.LineSegments;
+  private rainPositions!: Float32Array;
+  private readonly skyColor = new THREE.Color(0xc5e5ff);
 
   private readonly exitGateZ = 28.0;
   private readonly halfExtent = 34.0;
@@ -117,6 +123,7 @@ export class CityWorldScene {
     scene.add(this.group);
 
     this.buildLighting();
+    this.buildRainSystem();
     this.buildRoadsAndPlaza();
     this.buildExitGate();
     this.buildCentralFountain();
@@ -128,7 +135,14 @@ export class CityWorldScene {
     this.group.visible = active;
   }
 
-  public update(_dt: number, elapsed: number): void {
+  public update(
+    dt: number,
+    elapsed: number,
+    tod: TimeOfDay,
+    weather: WeatherMode,
+    focusPos: THREE.Vector3,
+    scene: THREE.Scene
+  ): void {
     if (!this.group.visible) return;
     if (this.fountainJet) {
       const s = 0.92 + Math.sin(elapsed * 7.5) * 0.1;
@@ -137,6 +151,98 @@ export class CityWorldScene {
     if (this.exitPortalRing) {
       const pulse = 1 + Math.sin(elapsed * 3.4) * 0.06;
       this.exitPortalRing.scale.set(pulse, pulse, 1);
+    }
+    this.updateAtmosphere(dt, tod, weather, focusPos, scene);
+  }
+
+  private buildRainSystem(): void {
+    const count = 420;
+    const pos = new Float32Array(count * 6);
+    for (let i = 0; i < count; i++) {
+      const x = (Math.random() - 0.5) * 44;
+      const y = Math.random() * 20;
+      const z = (Math.random() - 0.5) * 44;
+      const idx = i * 6;
+      pos[idx] = x;
+      pos[idx + 1] = y;
+      pos[idx + 2] = z;
+      pos[idx + 3] = x - 0.16;
+      pos[idx + 4] = y - 0.95;
+      pos[idx + 5] = z;
+    }
+    this.rainPositions = pos;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xdbeafe,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false
+    });
+    this.rainLines = new THREE.LineSegments(geo, mat);
+    this.rainLines.visible = false;
+    this.rainLines.frustumCulled = false;
+    this.group.add(this.rainLines);
+  }
+
+  private updateAtmosphere(
+    dt: number,
+    tod: TimeOfDay,
+    weather: WeatherMode,
+    focusPos: THREE.Vector3,
+    scene: THREE.Scene
+  ): void {
+    const isRain = weather === 'rain';
+    const skyHex =
+      tod === 'starlight'
+        ? isRain ? 0x0d1524 : 0x132038
+        : tod === 'golden'
+          ? isRain ? 0x807570 : 0xf0aa72
+          : tod === 'dawn'
+            ? isRain ? 0x828496 : 0xdcb9cc
+            : isRain ? 0x7d92a6 : 0xc5e5ff;
+
+    this.skyColor.lerp(new THREE.Color(skyHex), Math.min(1, dt * 4.5));
+    (scene.background as THREE.Color).copy(this.skyColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) {
+      fog.color.copy(this.skyColor);
+      fog.density = isRain ? 0.0085 : 0.0040;
+    }
+
+    if (this.hemiLight && this.sunLight) {
+      const sunInt =
+        tod === 'starlight'
+          ? isRain ? 0.35 : 0.55
+          : tod === 'golden'
+            ? isRain ? 0.85 : 1.55
+            : tod === 'dawn'
+              ? isRain ? 0.80 : 1.28
+              : isRain ? 0.92 : 1.65;
+      const sunCol =
+        tod === 'starlight' ? 0x88b0e8 : tod === 'golden' ? 0xffb86c : tod === 'dawn' ? 0xffd5b5 : 0xfff6e0;
+      this.sunLight.intensity += (sunInt - this.sunLight.intensity) * Math.min(1, dt * 4.5);
+      this.sunLight.color.lerp(new THREE.Color(sunCol), Math.min(1, dt * 4.5));
+      this.hemiLight.intensity += ((tod === 'starlight' ? 0.45 : isRain ? 0.72 : 1.05) - this.hemiLight.intensity) * Math.min(1, dt * 4.5);
+    }
+
+    if (this.rainLines) {
+      this.rainLines.visible = isRain;
+      if (isRain) {
+        this.rainLines.position.set(focusPos.x, 0, focusPos.z);
+        const pos = this.rainPositions;
+        const drop = dt * 24.0;
+        for (let i = 0; i < pos.length; i += 6) {
+          pos[i + 1] -= drop;
+          pos[i + 4] -= drop;
+          if (pos[i + 1] < 0) {
+            const ny = 18 + Math.random() * 4;
+            pos[i + 1] = ny;
+            pos[i + 4] = ny - 0.95;
+          }
+        }
+        (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      }
     }
   }
 
@@ -185,21 +291,21 @@ export class CityWorldScene {
   }
 
   private buildLighting(): void {
-    const hemi = new THREE.HemisphereLight(0xe4f3ff, 0x6b7280, 1.05);
-    this.group.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0xe4f3ff, 0x6b7280, 1.05);
+    this.group.add(this.hemiLight);
 
-    const sun = new THREE.DirectionalLight(0xfff6e0, 1.65);
-    sun.position.set(26, 46, 24);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.near = 5;
-    sun.shadow.camera.far = 115;
-    sun.shadow.camera.left = -44;
-    sun.shadow.camera.right = 44;
-    sun.shadow.camera.top = 44;
-    sun.shadow.camera.bottom = -44;
-    sun.shadow.bias = -0.0008;
-    this.group.add(sun);
+    this.sunLight = new THREE.DirectionalLight(0xfff6e0, 1.65);
+    this.sunLight.position.set(26, 46, 24);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 5;
+    this.sunLight.shadow.camera.far = 115;
+    this.sunLight.shadow.camera.left = -44;
+    this.sunLight.shadow.camera.right = 44;
+    this.sunLight.shadow.camera.top = 44;
+    this.sunLight.shadow.camera.bottom = -44;
+    this.sunLight.shadow.bias = -0.0008;
+    this.group.add(this.sunLight);
   }
 
   private buildRoadsAndPlaza(): void {

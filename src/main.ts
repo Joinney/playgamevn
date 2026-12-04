@@ -389,9 +389,9 @@ mapManager.registerMap({
     farmWorld.setActive(false);
   },
   onUpdate: (dt, elapsed) => {
-    farmWorld.update(dt, elapsed);
-    (scene.background as THREE.Color).copy(farmSkyColor);
-    sound.updateAmbience(dt, controller.tod, 'clear', 0);
+    const focus = skiff.getActiveFocusWorldPos();
+    farmWorld.update(dt, elapsed, controller.tod, controller.weather, focus, scene);
+    sound.updateAmbience(dt, controller.tod, controller.weather, 0);
   }
 });
 
@@ -420,9 +420,9 @@ mapManager.registerMap({
     cityWorld.setActive(false);
   },
   onUpdate: (dt, elapsed) => {
-    cityWorld.update(dt, elapsed);
-    (scene.background as THREE.Color).copy(citySkyColor);
-    sound.updateAmbience(dt, controller.tod, 'clear', 0);
+    const focus = skiff.getActiveFocusWorldPos();
+    cityWorld.update(dt, elapsed, controller.tod, controller.weather, focus, scene);
+    sound.updateAmbience(dt, controller.tod, controller.weather, 0);
   }
 });
 
