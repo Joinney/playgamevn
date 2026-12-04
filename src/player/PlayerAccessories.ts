@@ -1280,20 +1280,32 @@ export function buildBunFreeHair5BaseGeometry(
   subdivideOnce();
   subdivideOnce();
 
-  // 3. Measure natural bottom Y of the side/back hair rim
-  const startY = headCenter.y + headR * 0.08;
-  let minY = startY - headR * 0.5;
+  // 3. Measure natural bottom Y per angular sector (24 sectors around the head!)
+  //    so the shorter center-back nape of `hair5.drc` stretches down JUST AS FULL & LONG as the sides!
+  const startY = headCenter.y + headR * 0.14;
+  const NUM_SECTORS = 24;
+  const sectorMinY = new Float32Array(NUM_SECTORS).fill(startY - headR * 0.22);
   for (let i = 0; i < positions.length / 3; i++) {
+    const px = positions[i * 3];
     const py = positions[i * 3 + 1];
     const pz = positions[i * 3 + 2];
-    if (pz < headCenter.z + headR * 0.48 && py < minY) {
-      minY = py;
+    if (py >= startY) continue;
+    const ang = Math.atan2(px - headCenter.x, -(pz - headCenter.z)); // -PI..+PI (0 = center back)
+    const sIdx = Math.min(NUM_SECTORS - 1, Math.max(0, Math.floor(((ang + Math.PI) / (Math.PI * 2)) * NUM_SECTORS)));
+    if (py < sectorMinY[sIdx]) {
+      sectorMinY[sIdx] = py;
     }
   }
-  const spanY = Math.max(headR * 0.35, startY - minY);
+  // Smooth sectorMinY slightly with neighbors so there are zero vertical ridges between sectors
+  const smoothMinY = new Float32Array(NUM_SECTORS);
+  for (let s = 0; s < NUM_SECTORS; s++) {
+    const prev = sectorMinY[(s - 1 + NUM_SECTORS) % NUM_SECTORS];
+    const next = sectorMinY[(s + 1) % NUM_SECTORS];
+    smoothMinY[s] = prev * 0.25 + sectorMinY[s] * 0.5 + next * 0.25;
+  }
 
-  // 4. Smoothly stretch & S-wave sculpt the lower side/back hair directly on this SINGLE continuous mesh!
-  //    Front forehead bangs (`z > headCenter.z + 0.42 * headR`) smoothly fade mask -> 0 so bangs stay 100% pristine!
+  // 4. Smoothly stretch & S-wave sculpt the ENTIRE back & side hair into a lush, full wavy mid-back curtain!
+  //    Front forehead bangs (`z > headCenter.z + 0.45 * headR` and `|x| < 0.50 * headR`) stay 100% pristine!
   for (let i = 0; i < positions.length / 3; i++) {
     const px = positions[i * 3];
     const py = positions[i * 3 + 1];
@@ -1301,43 +1313,76 @@ export function buildBunFreeHair5BaseGeometry(
 
     if (py >= startY) continue;
 
-    // Smooth angular mask: 0 on front forehead bangs, smoothly 1 across sides & full back
     const rx = px - headCenter.x;
     const rz = pz - headCenter.z;
-    const frontFactor = THREE.MathUtils.smoothstep(rz, headR * 0.58, headR * 0.12);
-    const sideMask = THREE.MathUtils.smoothstep(Math.abs(rx), headR * 0.45, headR * 0.78);
-    const regionMask = Math.max(frontFactor, sideMask);
+    const backAndSideFactor = THREE.MathUtils.smoothstep(rz, headR * 0.54, headR * 0.10);
+    const sideMask = THREE.MathUtils.smoothstep(Math.abs(rx), headR * 0.42, headR * 0.72);
+    const regionMask = Math.max(backAndSideFactor, sideMask);
     if (regionMask <= 0.001) continue;
 
-    const u = THREE.MathUtils.clamp((startY - py) / spanY, 0, 1);
-    // C1-continuous ease: zero slope at startY -> 100% seamless flow from crown with ZERO crease!
+    const phi = Math.atan2(rx, -rz); // 0 = center back, ±PI/2 = sides
+    const sIdx = Math.min(NUM_SECTORS - 1, Math.max(0, Math.floor(((phi + Math.PI) / (Math.PI * 2)) * NUM_SECTORS)));
+    const localSpanY = Math.max(headR * 0.22, startY - smoothMinY[sIdx]);
+
+    const u = THREE.MathUtils.clamp((startY - py) / localSpanY, 0, 1);
     const ease = u * u * (3 - 2 * u);
     const weight = ease * regionMask;
 
-    const phi = Math.atan2(rx, -rz); // 0 = center back, ±PI/2 = sides
     const backBias = Math.max(0, Math.cos(phi)); // 1 at center back, 0 at sides
+    const sideBias = Math.abs(Math.sin(phi)); // 1 at left/right cheeks
 
-    // Soft V/U length profile: cascades past shoulders to mid-back (`+2.25 * headR` at back, `+1.75 * headR` at sides)
-    const extraDrop = headR * (1.72 + 0.52 * backBias) * Math.pow(u, 1.08) * regionMask;
-    const newY = py - extraDrop;
+    // Target bottom height: lush soft V/U silhouette reaching mid-back (completely covers nape & upper back!)
+    const targetBottomY = headCenter.y - headR * (2.65 + 0.55 * backBias);
+    const stretchedY = THREE.MathUtils.lerp(py, targetBottomY, Math.pow(u, 1.05) * regionMask);
 
-    // Gentle shoulder fullness + natural S-wave undulations + soft inward curl at tips
+    // Full, soft, voluminous S-wave silhouette (matching the lush wavy look of the reference!)
     const radialLen = Math.hypot(rx, rz) || 0.001;
     const dirX = rx / radialLen;
     const dirZ = rz / radialLen;
 
-    const shoulderSwell = Math.sin(u * Math.PI * 0.85) * headR * 0.16;
-    const tipCurlIn = Math.pow(u, 2.4) * headR * 0.14;
-    const sWave = Math.sin(u * Math.PI * 2.5 + Math.abs(phi) * 1.4) * headR * 0.09 * Math.sin(u * Math.PI * 0.92);
-    const flute = Math.cos(phi * 7.0 + Math.sin(u * Math.PI * 2.2) * 0.8) * headR * 0.032 * u;
+    const earCoverSwell = sideBias * headR * 0.16 * Math.sin(u * Math.PI * 0.75);
+    const shoulderSwell = Math.sin(u * Math.PI * 0.85) * headR * (0.28 + 0.08 * sideBias);
+    const tipCurlIn = Math.pow(u, 2.3) * headR * 0.22;
+    const sWave = Math.sin(u * Math.PI * 2.5 + Math.abs(phi) * 1.4) * headR * 0.135 * Math.sin(u * Math.PI * 0.92);
+    const flute = Math.cos(phi * 8.0 + Math.sin(u * Math.PI * 2.2) * 0.85) * headR * 0.042 * u;
 
-    const radialDelta = (shoulderSwell - tipCurlIn + sWave + flute) * weight;
-    // Slight backward clearance over the back/shoulders so hair never clips into the shirt
-    const backClear = backBias * headR * (0.14 * Math.sin(u * Math.PI * 0.85) + 0.06 * u) * regionMask;
+    const radialDelta = (earCoverSwell + shoulderSwell - tipCurlIn + sWave + flute) * weight;
+    // Clear upper back cleanly so the lush back hair drapes over the shirt without clipping
+    const backClear = backBias * headR * (0.22 * Math.sin(u * Math.PI * 0.85) + 0.10 * u) * regionMask;
 
     positions[i * 3] = px + dirX * radialDelta;
-    positions[i * 3 + 1] = newY;
+    positions[i * 3 + 1] = stretchedY;
     positions[i * 3 + 2] = pz + dirZ * radialDelta - backClear;
+  }
+
+  // 5. Gentle 2-pass Laplacian smoothing on the upper-crown bun-removal zone so the top dome is 100% baby-smooth!
+  const vCount = positions.length / 3;
+  const neighbors: Set<number>[] = Array.from({ length: vCount }, () => new Set<number>());
+  for (let i = 0; i < curIndices.length; i += 3) {
+    const a = curIndices[i], b = curIndices[i + 1], c = curIndices[i + 2];
+    neighbors[a].add(b); neighbors[a].add(c);
+    neighbors[b].add(a); neighbors[b].add(c);
+    neighbors[c].add(a); neighbors[c].add(b);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    const nextPos = positions.slice();
+    for (let i = 0; i < vCount; i++) {
+      const dy = positions[i * 3 + 1] - headCenter.y;
+      const dx = Math.abs(positions[i * 3] - headCenter.x);
+      if (dy > headR * 0.26 && dx > headR * 0.26 && neighbors[i].size >= 3) {
+        let sx = 0, sy = 0, sz = 0;
+        for (const n of neighbors[i]) {
+          sx += positions[n * 3];
+          sy += positions[n * 3 + 1];
+          sz += positions[n * 3 + 2];
+        }
+        const inv = 1 / neighbors[i].size;
+        nextPos[i * 3] = positions[i * 3] * 0.55 + sx * inv * 0.45;
+        nextPos[i * 3 + 1] = positions[i * 3 + 1] * 0.55 + sy * inv * 0.45;
+        nextPos[i * 3 + 2] = positions[i * 3 + 2] * 0.55 + sz * inv * 0.45;
+      }
+    }
+    for (let i = 0; i < positions.length; i++) positions[i] = nextPos[i];
   }
 
   const outGeo = new THREE.BufferGeometry();
