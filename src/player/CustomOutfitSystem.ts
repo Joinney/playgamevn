@@ -800,22 +800,33 @@ class CustomOutfitRegistry {
   public registerFromCatalogRows(
     rows: { ma_danh_muc: CustomOutfitCategory; item_index: number; model_url: string | null }[]
   ): void {
-    let added = 0;
+    const nextKeys = new Set<string>();
+    let changed = false;
+
     for (const row of rows) {
       if (!row.model_url) continue;
+      const k = this.key(row.ma_danh_muc, Number(row.item_index));
       const inline = parseCustomOutfitSpec(row.model_url);
       if (inline) {
-        this.specs.set(this.key(row.ma_danh_muc, Number(row.item_index)), inline);
-        added++;
+        nextKeys.add(k);
+        const prev = this.specs.get(k);
+        if (!prev || JSON.stringify(prev) !== JSON.stringify(inline)) {
+          this.specs.set(k, inline);
+          changed = true;
+        }
       } else if (row.model_url.trim().toLowerCase().endsWith('.json')) {
+        nextKeys.add(k);
         const url = row.model_url.trim();
         void fetch(url)
           .then((r) => (r.ok ? r.text() : ''))
           .then((txt) => {
             const parsed = parseCustomOutfitSpec(txt);
             if (parsed) {
-              this.specs.set(this.key(row.ma_danh_muc, Number(row.item_index)), parsed);
-              this.notify();
+              const prev = this.specs.get(k);
+              if (!prev || JSON.stringify(prev) !== JSON.stringify(parsed)) {
+                this.specs.set(k, parsed);
+                this.notify();
+              }
             }
           })
           .catch(() => {
@@ -823,7 +834,16 @@ class CustomOutfitRegistry {
           });
       }
     }
-    if (added > 0) this.notify();
+
+    // Remove any specs whose items were deleted or disabled (`dang_mo = false`) in Admin
+    for (const existingKey of Array.from(this.specs.keys())) {
+      if (!nextKeys.has(existingKey)) {
+        this.specs.delete(existingKey);
+        changed = true;
+      }
+    }
+
+    if (changed) this.notify();
   }
 
   public get(category: CustomOutfitCategory, itemIndex: number): CustomOutfitSpec | null {

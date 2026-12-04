@@ -99,6 +99,7 @@ wardrobeDrawer.onOpenChanged = (isOpen) => {
   if (isOpen) {
     wardrobeSpinOffset = 0;
     controller.clearKeys();
+    void syncAdminCatalogLive(false);
   }
 };
 ui.onWardrobeRequest = (force) => {
@@ -168,18 +169,73 @@ supabase.onSignedOut = () => {
   profileHud.sync();
 };
 void supabase.init(mpClient.playerName, controller.saveState);
-// Load dynamic wardrobe categories & catalog from normalized Supabase tables
-void supabase.fetchWardrobeCategories().then((cats) => {
-  if (cats.length > 0) {
-    wardrobeDrawer.setRemoteCategories(cats);
+
+// Live Realtime Admin -> Game Synchronization (Zero Page Reload!):
+// Automatically re-hydrates WardrobeDrawer UI, CustomOutfitRegistry (3D avatar materials),
+// and signed-in player profile whenever Admin adds, edits, deletes, or toggles anything!
+let lastAdminCatalogHash = '';
+let adminSyncInFlight = false;
+async function syncAdminCatalogLive(notifyToast: boolean): Promise<void> {
+  if (!supabase.isConfigured() || adminSyncInFlight) return;
+  adminSyncInFlight = true;
+  try {
+    const [cats, rows] = await Promise.all([
+      supabase.fetchWardrobeCategories(),
+      supabase.fetchWardrobeCatalog()
+    ]);
+    const nextHash = JSON.stringify({ cats, rows });
+    if (nextHash === lastAdminCatalogHash) return;
+    const isUpdateAfterBoot = lastAdminCatalogHash !== '';
+    lastAdminCatalogHash = nextHash;
+
+    if (cats.length > 0) {
+      wardrobeDrawer.setRemoteCategories(cats);
+    }
+    if (rows.length > 0) {
+      customOutfitRegistry.registerFromCatalogRows(rows);
+      wardrobeDrawer.setRemoteCatalog(rows);
+    }
+    if (isUpdateAfterBoot && notifyToast) {
+      ui.showEnvironmentToast('🔄 Tủ đồ vừa được cập nhật realtime từ Admin!');
+    }
+  } finally {
+    adminSyncInFlight = false;
+  }
+}
+
+void syncAdminCatalogLive(false);
+
+supabase.subscribeAdminRealtime({
+  onCatalogChanged: () => {
+    void syncAdminCatalogLive(true);
+  },
+  onPlayerProfileChanged: (playerId) => {
+    if (supabase.user && (!playerId || supabase.user.id === playerId)) {
+      void supabase.refreshSignedInProfile().then((prof) => {
+        if (prof?.display_name) {
+          mpClient.setPlayerName(prof.display_name);
+        }
+        mpHud.syncStatus();
+        profileHud.sync();
+      });
+    }
   }
 });
-void supabase.fetchWardrobeCatalog().then((rows) => {
-  if (rows.length > 0) {
-    customOutfitRegistry.registerFromCatalogRows(rows);
-    wardrobeDrawer.setRemoteCatalog(rows);
+
+// Bulletproof fallback: silently sync when returning to the game tab or every 15s while visible
+window.addEventListener('focus', () => {
+  void syncAdminCatalogLive(true);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    void syncAdminCatalogLive(true);
   }
 });
+window.setInterval(() => {
+  if (!document.hidden) {
+    void syncAdminCatalogLive(false);
+  }
+}, 15000);
 
 const origOnStateChanged = controller.onStateChanged;
 controller.onStateChanged = () => {

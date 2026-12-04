@@ -1,5 +1,7 @@
-import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
+import { createClient, RealtimeChannel, SupabaseClient, User } from '@supabase/supabase-js';
 import { adminCookieStorage } from './adminCookieStorage';
+
+const ADMIN_LIVE_CHANNEL = 'sanctuary-cove-admin-live';
 
 export type AdminWardrobeTable =
   | 'wardrobe_tops'
@@ -74,6 +76,9 @@ export interface AdminIdentity {
  */
 export class AdminService {
   private client: SupabaseClient | null = null;
+  private liveChannel: RealtimeChannel | null = null;
+  private liveChannelReady = false;
+  private localBroadcast: BroadcastChannel | null = null;
   public identity: AdminIdentity | null = null;
 
   constructor() {
@@ -82,6 +87,14 @@ export class AdminService {
       (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
       (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)
     )?.trim();
+
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        this.localBroadcast = new BroadcastChannel(ADMIN_LIVE_CHANNEL);
+      } catch {
+        this.localBroadcast = null;
+      }
+    }
 
     if (url && anonKey) {
       this.client = createClient(url, anonKey, {
@@ -92,6 +105,32 @@ export class AdminService {
           autoRefreshToken: true,
           detectSessionInUrl: false
         }
+      });
+      this.liveChannel = this.client.channel(ADMIN_LIVE_CHANNEL, {
+        config: { broadcast: { self: false } }
+      });
+      this.liveChannel.subscribe((status) => {
+        this.liveChannelReady = status === 'SUBSCRIBED';
+      });
+    }
+  }
+
+  /**
+   * Immediately broadcasts any Admin mutation to ALL connected game clients (same-browser tabs via
+   * BroadcastChannel in <5ms + all devices globally via Supabase Realtime Broadcast in <100ms!).
+   */
+  private notifyGameClients(event: 'catalog_changed' | 'player_changed', payload: Record<string, unknown> = {}): void {
+    const msg = { event, ts: Date.now(), ...payload };
+    try {
+      this.localBroadcast?.postMessage(msg);
+    } catch {
+      // ignore closed BroadcastChannel
+    }
+    if (this.liveChannel && this.liveChannelReady) {
+      void this.liveChannel.send({
+        type: 'broadcast',
+        event,
+        payload: msg
       });
     }
   }
@@ -198,6 +237,7 @@ export class AdminService {
       })
       .eq('ma_danh_muc', row.ma_danh_muc);
     if (error) throw new Error(error.message);
+    this.notifyGameClients('catalog_changed', { table: 'wardrobe_categories', id: row.ma_danh_muc });
   }
 
   // ---- Wardrobe Child Tables CRUD ----
@@ -219,12 +259,14 @@ export class AdminService {
     if (!this.client) throw new Error('Chưa kết nối Supabase');
     const { error } = await this.client.from(table).upsert(item, { onConflict: 'ma_do' });
     if (error) throw new Error(error.message);
+    this.notifyGameClients('catalog_changed', { table, id: item.ma_do });
   }
 
   public async deleteWardrobeItem(table: AdminWardrobeTable, maDo: string): Promise<void> {
     if (!this.client) throw new Error('Chưa kết nối Supabase');
     const { error } = await this.client.from(table).delete().eq('ma_do', maDo);
     if (error) throw new Error(error.message);
+    this.notifyGameClients('catalog_changed', { table, id: maDo, deleted: true });
   }
 
   public async uploadWardrobeImage(
@@ -272,5 +314,6 @@ export class AdminService {
       })
       .eq('id', id);
     if (error) throw new Error(error.message);
+    this.notifyGameClients('player_changed', { playerId: id });
   }
 }

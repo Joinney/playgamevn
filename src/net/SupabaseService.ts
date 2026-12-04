@@ -1,5 +1,17 @@
-import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
+import { createClient, RealtimeChannel, SupabaseClient, User } from '@supabase/supabase-js';
 import { LureId, SaveState, SkiffColorwayId, WardrobeSelection } from '../types';
+
+const ADMIN_LIVE_CHANNEL = 'sanctuary-cove-admin-live';
+const REALTIME_WARDROBE_TABLES = [
+  'wardrobe_categories',
+  'wardrobe_tops',
+  'wardrobe_bags',
+  'wardrobe_hats',
+  'wardrobe_hairs',
+  'wardrobe_eyes',
+  'wardrobe_bottoms',
+  'wardrobe_shoes'
+] as const;
 
 export interface PlayerCloudProfile {
   id: string;
@@ -514,5 +526,118 @@ export class SupabaseService {
       .order('item_index', { ascending: true });
     if (error || !data) return [];
     return data as WardrobeCatalogRow[];
+  }
+
+  /**
+   * Refreshes the currently signed-in player's profile from Supabase (e.g. when Admin edits their name/role live).
+   */
+  public async refreshSignedInProfile(): Promise<PlayerCloudProfile | null> {
+    if (!this.client || !this.user) return null;
+    const { data, error } = await this.client
+      .from('player_profiles')
+      .select('*')
+      .eq('id', this.user.id)
+      .maybeSingle();
+    if (error || !data) return null;
+    this.profile = data as PlayerCloudProfile;
+    this.onAuthOrProfileChanged?.();
+    return this.profile;
+  }
+
+  /**
+   * Subscribes to LIVE realtime Admin updates with 2 instant push channels:
+   *  1. Supabase Realtime Broadcast (`sanctuary-cove-admin-live`) + Postgres Changes on all wardrobe & player tables
+   *  2. Browser-native `BroadcastChannel` for <5ms same-browser Admin <-> Game tab sync
+   */
+  public subscribeAdminRealtime(handlers: {
+    onCatalogChanged: () => void;
+    onPlayerProfileChanged?: (playerId?: string) => void;
+  }): () => void {
+    let catalogTimer: number | null = null;
+    const scheduleCatalog = () => {
+      if (catalogTimer !== null) window.clearTimeout(catalogTimer);
+      catalogTimer = window.setTimeout(() => {
+        catalogTimer = null;
+        handlers.onCatalogChanged();
+      }, 150);
+    };
+
+    let playerTimer: number | null = null;
+    const schedulePlayer = (playerId?: string) => {
+      if (playerTimer !== null) window.clearTimeout(playerTimer);
+      playerTimer = window.setTimeout(() => {
+        playerTimer = null;
+        handlers.onPlayerProfileChanged?.(playerId);
+      }, 150);
+    };
+
+    // 1. Same-browser tab BroadcastChannel (<5ms latency)
+    let localBc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        localBc = new BroadcastChannel(ADMIN_LIVE_CHANNEL);
+        localBc.onmessage = (ev) => {
+          const data = ev.data as { event?: string; playerId?: string } | null;
+          if (!data?.event) return;
+          if (data.event === 'catalog_changed') scheduleCatalog();
+          else if (data.event === 'player_changed') schedulePlayer(data.playerId);
+        };
+      } catch {
+        localBc = null;
+      }
+    }
+
+    // 2. Supabase Realtime Broadcast + Postgres Changes (global across all devices/browsers)
+    let rtChannel: RealtimeChannel | null = null;
+    if (this.client) {
+      rtChannel = this.client.channel(ADMIN_LIVE_CHANNEL, {
+        config: { broadcast: { self: false } }
+      });
+
+      rtChannel
+        .on('broadcast', { event: 'catalog_changed' }, () => {
+          scheduleCatalog();
+        })
+        .on('broadcast', { event: 'player_changed' }, (msg) => {
+          const payload = msg.payload as { playerId?: string } | undefined;
+          schedulePlayer(payload?.playerId);
+        });
+
+      for (const table of REALTIME_WARDROBE_TABLES) {
+        rtChannel.on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table },
+          () => {
+            scheduleCatalog();
+          }
+        );
+      }
+
+      rtChannel.on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'player_profiles' },
+        (payload) => {
+          const row = payload.new as { id?: string } | undefined;
+          if (row?.id && this.user?.id === row.id) {
+            schedulePlayer(row.id);
+          }
+        }
+      );
+
+      rtChannel.subscribe();
+    }
+
+    return () => {
+      if (catalogTimer !== null) window.clearTimeout(catalogTimer);
+      if (playerTimer !== null) window.clearTimeout(playerTimer);
+      try {
+        localBc?.close();
+      } catch {
+        // ignore
+      }
+      if (rtChannel && this.client) {
+        void this.client.removeChannel(rtChannel);
+      }
+    };
   }
 }

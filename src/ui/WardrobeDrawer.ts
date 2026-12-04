@@ -191,6 +191,9 @@ export class WardrobeDrawer {
       label: r.ten_danh_muc,
       icon: r.icon || '👕'
     }));
+    if (!this.remoteCategories.some((c) => c.id === this.activeCat)) {
+      this.activeCat = this.remoteCategories[0].id;
+    }
     if (this.open) {
       this.render();
     }
