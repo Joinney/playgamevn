@@ -367,10 +367,9 @@ export class MessengerSkinnedPlayer {
       const trimmedGeo = buildTrimmedCapHairGeometry(hair1RawGeo, baseGeo);
       this.customCapBaseHairMesh = bindAccessory(trimmedGeo, true);
     }
-    const chestnutHairMat = new THREE.MeshStandardMaterial({
+    const chestnutHairMat = new THREE.MeshToonMaterial({
       color: 0x7d5438,
-      roughness: 0.62,
-      metalness: 0.02,
+      gradientMap: outfitGrad,
       side: THREE.DoubleSide
     });
     if (hair5RawGeo) {
@@ -661,17 +660,8 @@ export class MessengerSkinnedPlayer {
       }
     }
     if (this.customLongWavyHair) {
-      this.customLongWavyHair.visible = isLongWavyHair;
-      if (isLongWavyHair) {
-        const mat = customHair ? getCustomOutfitMaterial(customHair) : null;
-        this.customLongWavyHair.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            const mesh = obj as THREE.Mesh;
-            if (!mesh.userData.__origMat) mesh.userData.__origMat = mesh.material;
-            mesh.material = mat ?? (mesh.userData.__origMat as THREE.Material);
-          }
-        });
-      }
+      // Single seamless continuous mesh (`longWavyBaseMesh`) replaces the old separate extension (ZERO seam!)
+      this.customLongWavyHair.visible = false;
     }
 
     // 4. Tops (Áo) — supports built-in shirts AND custom JSON designed shirts!

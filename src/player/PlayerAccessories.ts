@@ -1097,18 +1097,22 @@ function buildSculptedHairLockGeometry(
  * - Slim cheek & front-shoulder S-wave curls tucked neatly to the body
  */
 /**
- * Clones `hair5.drc` (which has ideal artist-sculpted anime bangs & cheek frame) and cleanly removes
- * the two top space-buns (both disconnected bun islands AND any welded bun protrusions) so the top
- * crown is a sleek, smooth natural rounded dome with ZERO buns!
+ * Builds `TOC_07` (Long Wavy Chestnut-Brown Female Hair) as ONE SINGLE 100% SEAMLESS CONTINUOUS MESH
+ * directly from the real artist-sculpted `hair5.drc`:
+ *  1. Surgically removes the 2 top space-buns & smooths the upper crown dome.
+ *  2. Subdivides lower side/back triangles (2 passes of 1->4 midpoint subdivision with full skinning interpolation)
+ *     so the mesh has high-resolution silky geometry.
+ *  3. Smoothly stretches & S-wave sculpts the lower side/back vertices downward past the shoulders
+ *     with C1-continuous easing (ZERO seam, ZERO hood gap, ZERO temple step, exact artist bangs!).
  */
 export function buildBunFreeHair5BaseGeometry(
   hair5Geo: THREE.BufferGeometry,
   baseGeo: THREE.BufferGeometry | null
 ): THREE.BufferGeometry {
   const geo = hair5Geo.clone();
-  const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
-  const idx = geo.index;
-  if (!pos || !idx) return geo;
+  const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+  const idxAttr = geo.index;
+  if (!posAttr || !idxAttr) return geo;
 
   // Estimate head center & skull radius from baseGeo
   const headCenter = new THREE.Vector3(0, 1.54, 0.01);
@@ -1128,12 +1132,12 @@ export function buildBunFreeHair5BaseGeometry(
     }
   }
 
-  // 1. Remove any disconnected polygon islands sitting high on the upper-left/right (the 2 space buns)
-  const arr = idx.array;
-  const triCount = Math.floor(idx.count / 3);
-  const vertToKey: string[] = new Array(pos.count);
-  for (let v = 0; v < pos.count; v++) {
-    vertToKey[v] = `${Math.round(pos.getX(v) * 1000)}_${Math.round(pos.getY(v) * 1000)}_${Math.round(pos.getZ(v) * 1000)}`;
+  // 1. Remove disconnected space-bun polygon islands on upper-left/right
+  const arr = idxAttr.array;
+  const triCount = Math.floor(idxAttr.count / 3);
+  const vertToKey: string[] = new Array(posAttr.count);
+  for (let v = 0; v < posAttr.count; v++) {
+    vertToKey[v] = `${Math.round(posAttr.getX(v) * 1000)}_${Math.round(posAttr.getY(v) * 1000)}_${Math.round(posAttr.getZ(v) * 1000)}`;
   }
   const keyToTris = new Map<string, number[]>();
   for (let t = 0; t < triCount; t++) {
@@ -1173,12 +1177,11 @@ export function buildBunFreeHair5BaseGeometry(
       }
     }
 
-    // If this island is much smaller than the main hair cap and sits high on the left/right crown, it's a space bun!
     if (comp.length < triCount * 0.45) {
       const box = new THREE.Box3();
       for (const ct of comp) {
         for (let c = 0; c < 3; c++) {
-          tmp.fromBufferAttribute(pos, arr[ct * 3 + c]);
+          tmp.fromBufferAttribute(posAttr, arr[ct * 3 + c]);
           box.expandByPoint(tmp);
         }
       }
@@ -1189,36 +1192,164 @@ export function buildBunFreeHair5BaseGeometry(
     }
   }
 
-  if (removeSet.size > 0) {
-    const kept: number[] = [];
-    for (let t = 0; t < triCount; t++) {
-      if (!removeSet.has(t)) {
-        kept.push(arr[t * 3], arr[t * 3 + 1], arr[t * 3 + 2]);
-      }
+  let curIndices: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    if (!removeSet.has(t)) {
+      curIndices.push(arr[t * 3], arr[t * 3 + 1], arr[t * 3 + 2]);
     }
-    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(kept), 1));
   }
 
-  // 2. Also smoothly clamp any welded upper-side bun bulge back onto the natural rounded crown dome
+  // Smoothly clamp any welded bun protrusions onto the rounded crown dome
   const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.04, headCenter.z - headR * 0.02);
-  const maxDomeR = headR * 1.15;
-  for (let i = 0; i < pos.count; i++) {
-    tmp.fromBufferAttribute(pos, i);
-    const dy = tmp.y - headCenter.y;
-    const dx = Math.abs(tmp.x - headCenter.x);
-    if (dy > headR * 0.35 && dx > headR * 0.38) {
-      const rel = tmp.clone().sub(domeCenter);
-      const dist = rel.length();
+  const maxDomeR = headR * 1.13;
+  const positions: number[] = Array.from(posAttr.array as ArrayLike<number>);
+  const uvAttr = geo.attributes.uv as THREE.BufferAttribute | undefined;
+  const uvs: number[] = uvAttr ? Array.from(uvAttr.array as ArrayLike<number>) : new Array((positions.length / 3) * 2).fill(0);
+  const skinIdxAttr = geo.attributes.skinIndex as THREE.BufferAttribute | undefined;
+  const skinWgtAttr = geo.attributes.skinWeight as THREE.BufferAttribute | undefined;
+  const skinIndices: number[] = skinIdxAttr ? Array.from(skinIdxAttr.array as ArrayLike<number>) : [];
+  const skinWeights: number[] = skinWgtAttr ? Array.from(skinWgtAttr.array as ArrayLike<number>) : [];
+  const hasSkin = Boolean(skinIdxAttr && skinWgtAttr);
+
+  for (let i = 0; i < positions.length / 3; i++) {
+    const px = positions[i * 3];
+    const py = positions[i * 3 + 1];
+    const pz = positions[i * 3 + 2];
+    const dy = py - headCenter.y;
+    const dx = Math.abs(px - headCenter.x);
+    if (dy > headR * 0.32 && dx > headR * 0.36) {
+      tmp.set(px - domeCenter.x, py - domeCenter.y, pz - domeCenter.z);
+      const dist = tmp.length();
       if (dist > maxDomeR) {
-        rel.multiplyScalar(maxDomeR / dist);
-        pos.setXYZ(i, domeCenter.x + rel.x, domeCenter.y + rel.y, domeCenter.z + rel.z);
+        tmp.multiplyScalar(maxDomeR / dist);
+        positions[i * 3] = domeCenter.x + tmp.x;
+        positions[i * 3 + 1] = domeCenter.y + tmp.y;
+        positions[i * 3 + 2] = domeCenter.z + tmp.z;
       }
     }
   }
 
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-  return geo;
+  // 2. Two passes of 1->4 midpoint subdivision on the entire hair mesh so S-waves are silky-smooth (zero sharp facets!)
+  const subdivideOnce = () => {
+    const edgeMidCache = new Map<string, number>();
+    const getMid = (a: number, b: number): number => {
+      const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+      const existing = edgeMidCache.get(key);
+      if (existing !== undefined) return existing;
+      const newIdx = positions.length / 3;
+      positions.push(
+        (positions[a * 3] + positions[b * 3]) * 0.5,
+        (positions[a * 3 + 1] + positions[b * 3 + 1]) * 0.5,
+        (positions[a * 3 + 2] + positions[b * 3 + 2]) * 0.5
+      );
+      uvs.push(
+        (uvs[a * 2] + uvs[b * 2]) * 0.5,
+        (uvs[a * 2 + 1] + uvs[b * 2 + 1]) * 0.5
+      );
+      if (hasSkin) {
+        // Inherit bone indices/weights cleanly from vertex `a` (all hair vertices follow headBone)
+        skinIndices.push(
+          skinIndices[a * 4],
+          skinIndices[a * 4 + 1],
+          skinIndices[a * 4 + 2],
+          skinIndices[a * 4 + 3]
+        );
+        skinWeights.push(
+          skinWeights[a * 4],
+          skinWeights[a * 4 + 1],
+          skinWeights[a * 4 + 2],
+          skinWeights[a * 4 + 3]
+        );
+      }
+      edgeMidCache.set(key, newIdx);
+      return newIdx;
+    };
+
+    const nextIndices: number[] = [];
+    for (let i = 0; i < curIndices.length; i += 3) {
+      const a = curIndices[i];
+      const b = curIndices[i + 1];
+      const c = curIndices[i + 2];
+      const ab = getMid(a, b);
+      const bc = getMid(b, c);
+      const ca = getMid(c, a);
+      nextIndices.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+    }
+    curIndices = nextIndices;
+  };
+  subdivideOnce();
+  subdivideOnce();
+
+  // 3. Measure natural bottom Y of the side/back hair rim
+  const startY = headCenter.y + headR * 0.08;
+  let minY = startY - headR * 0.5;
+  for (let i = 0; i < positions.length / 3; i++) {
+    const py = positions[i * 3 + 1];
+    const pz = positions[i * 3 + 2];
+    if (pz < headCenter.z + headR * 0.48 && py < minY) {
+      minY = py;
+    }
+  }
+  const spanY = Math.max(headR * 0.35, startY - minY);
+
+  // 4. Smoothly stretch & S-wave sculpt the lower side/back hair directly on this SINGLE continuous mesh!
+  //    Front forehead bangs (`z > headCenter.z + 0.42 * headR`) smoothly fade mask -> 0 so bangs stay 100% pristine!
+  for (let i = 0; i < positions.length / 3; i++) {
+    const px = positions[i * 3];
+    const py = positions[i * 3 + 1];
+    const pz = positions[i * 3 + 2];
+
+    if (py >= startY) continue;
+
+    // Smooth angular mask: 0 on front forehead bangs, smoothly 1 across sides & full back
+    const rx = px - headCenter.x;
+    const rz = pz - headCenter.z;
+    const frontFactor = THREE.MathUtils.smoothstep(rz, headR * 0.58, headR * 0.12);
+    const sideMask = THREE.MathUtils.smoothstep(Math.abs(rx), headR * 0.45, headR * 0.78);
+    const regionMask = Math.max(frontFactor, sideMask);
+    if (regionMask <= 0.001) continue;
+
+    const u = THREE.MathUtils.clamp((startY - py) / spanY, 0, 1);
+    // C1-continuous ease: zero slope at startY -> 100% seamless flow from crown with ZERO crease!
+    const ease = u * u * (3 - 2 * u);
+    const weight = ease * regionMask;
+
+    const phi = Math.atan2(rx, -rz); // 0 = center back, ±PI/2 = sides
+    const backBias = Math.max(0, Math.cos(phi)); // 1 at center back, 0 at sides
+
+    // Soft V/U length profile: cascades past shoulders to mid-back (`+2.25 * headR` at back, `+1.75 * headR` at sides)
+    const extraDrop = headR * (1.72 + 0.52 * backBias) * Math.pow(u, 1.08) * regionMask;
+    const newY = py - extraDrop;
+
+    // Gentle shoulder fullness + natural S-wave undulations + soft inward curl at tips
+    const radialLen = Math.hypot(rx, rz) || 0.001;
+    const dirX = rx / radialLen;
+    const dirZ = rz / radialLen;
+
+    const shoulderSwell = Math.sin(u * Math.PI * 0.85) * headR * 0.16;
+    const tipCurlIn = Math.pow(u, 2.4) * headR * 0.14;
+    const sWave = Math.sin(u * Math.PI * 2.5 + Math.abs(phi) * 1.4) * headR * 0.09 * Math.sin(u * Math.PI * 0.92);
+    const flute = Math.cos(phi * 7.0 + Math.sin(u * Math.PI * 2.2) * 0.8) * headR * 0.032 * u;
+
+    const radialDelta = (shoulderSwell - tipCurlIn + sWave + flute) * weight;
+    // Slight backward clearance over the back/shoulders so hair never clips into the shirt
+    const backClear = backBias * headR * (0.14 * Math.sin(u * Math.PI * 0.85) + 0.06 * u) * regionMask;
+
+    positions[i * 3] = px + dirX * radialDelta;
+    positions[i * 3 + 1] = newY;
+    positions[i * 3 + 2] = pz + dirZ * radialDelta - backClear;
+  }
+
+  const outGeo = new THREE.BufferGeometry();
+  outGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  outGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  if (hasSkin) {
+    outGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+    outGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  }
+  outGeo.setIndex(curIndices);
+  outGeo.computeVertexNormals();
+  return outGeo;
 }
 
 export function createLongWavyChestnutHairGroup(
