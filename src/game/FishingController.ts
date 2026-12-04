@@ -84,6 +84,7 @@ export class FishingController {
   private partnerSwapNonces = new Map<string, number>();
   private lastPartnerBoatX = 0;
   private lastPartnerBoatZ = 0;
+  private lastKeyEPressMs = 0;
   public onToastMessage?: (msg: string) => void;
 
   // On-Foot Walking, Wading & Swimming Physics + Foley Timers
@@ -269,7 +270,7 @@ export class FishingController {
       if (!hasBoatOut) continue;
 
       const d = Math.hypot(p.boatX - px, p.boatZ - pz);
-      if (d > 4.8) continue;
+      if (d > 3.3) continue;
 
       let driverTaken = p.locomotionMode === 'boating' && (p.boatSeat ?? 'driver') === 'driver';
       let passengerTaken = p.locomotionMode === 'boating' && p.boatSeat === 'passenger';
@@ -362,6 +363,41 @@ export class FishingController {
     this.env.setReticle(0, 0, false);
 
     const boat = this.skiff.boatGroup;
+    const nowMs = performance.now();
+    const isDoublePressE = nowMs - this.lastKeyEPressMs <= 460;
+    this.lastKeyEPressMs = nowMs;
+
+    // Double-press `E` (within 460ms): immediately recall/stow YOUR OWN boat from anywhere!
+    if (isDoublePressE && this.ridingHostPlayerId === null && (this.boatSummoned || this.skiff.locomotionMode === 'boating')) {
+      this.lastKeyEPressMs = 0; // reset so a 3rd press doesn't re-trigger
+      if (this.skiff.locomotionMode === 'boating') {
+        const spot = this.env.findNearestDisembarkSpot(boat.position.x, boat.position.z, boat.rotation.y);
+        const surf = this.env.sampleWalkableSurface(spot.x, spot.z, spot.y);
+        const nextMode: LocomotionMode =
+          surf.waterDepth >= 0.54 ? 'swimming' : surf.waterDepth > 0.06 ? 'wading' : 'onFoot';
+        const startY = nextMode === 'swimming' ? 0 : surf.height;
+        this.charVelX = 0;
+        this.charVelZ = 0;
+        this.forwardVelocity = 0;
+        this.turnVelocity = 0;
+        this.strokeFinishing = false;
+        this.boatSeat = 'driver';
+        this.skiff.setBoatSeat('driver');
+        this.skiff.setHullOnlyHidden(false);
+        this.skiff.waterDepth = surf.waterDepth;
+        this.skiff.setLocomotionMode(nextMode, spot.x, startY, spot.z, spot.yaw);
+        if (nextMode === 'swimming' || surf.waterDepth > 0.14) {
+          this.sound.playWaterPlunge();
+        } else {
+          this.sound.playFootstep(surf.surface === 'water' ? 'sand' : surf.surface, false);
+        }
+      }
+      this.boatSummoned = false;
+      boat.visible = false;
+      this.sound.updateMotorboatEngine(false, 0, 0.05);
+      this.onStateChanged?.();
+      return '⛵ Đã thu hồi thuyền của bạn về kho!';
+    }
 
     if (this.skiff.locomotionMode === 'boating') {
       const wasRidingRemote = this.ridingHostPlayerId !== null;
@@ -410,9 +446,11 @@ export class FishingController {
         return '🚶 Đã rời khỏi thuyền máy';
       }
 
+      // Keep own boat floating on water after single-press E; double-press E recalls/stows it!
+      this.boatSummoned = true;
+      boat.visible = true;
+
       if (nextMode === 'swimming' || surf.waterDepth > 0.14 || partnerStillOnboard) {
-        this.boatSummoned = true;
-        boat.visible = true;
         this.vfx.spawnSplashShards(spot.x, spot.z, 12, 1.45, 3.15, 0.92);
         this.vfx.spawnDashedRing(spot.x, spot.z, 0.32, 2.35, 1.5, 0.92, 16);
         this.vfx.spawnBubble(spot.x, spot.z);
@@ -420,19 +458,16 @@ export class FishingController {
         this.sound.playWaterPlunge();
         this.onStateChanged?.();
         return partnerStillOnboard
-          ? `Nhảy xuống nước · ${partnerStillOnboard.name} vẫn đang trên thuyền · E lên lại`
-          : 'Nhảy xuống nước · WASD bơi · Shift bơi nhanh · E lên thuyền';
+          ? `Nhảy xuống nước · ${partnerStillOnboard.name} vẫn trên thuyền · E×2 để thu hồi thuyền`
+          : 'Nhảy xuống nước · E lên lại thuyền · Nhấn E 2 lần để thu hồi thuyền';
       }
 
-      // Stepped onto dry land: cleanly stow the boat until summoned in the water again
-      this.boatSummoned = false;
-      boat.visible = false;
       this.sound.playFootstep(surf.surface === 'water' ? 'sand' : surf.surface, false);
       this.onStateChanged?.();
-      return 'Đã lên bờ · Thuyền đã được cất · Xuống nước để gọi thuyền lại';
+      return 'Đã lên bờ · Thuyền vẫn neo dưới nước · Nhấn E 2 lần để thu hồi thuyền';
     }
 
-    // 1. Check if there is a nearby remote player's motorboat we can board as passenger or driver!
+    // 1. Check if standing/swimming RIGHT NEXT TO a friend's motorboat (<= 3.3m) to board it!
     const nearbyMotorboat = this.findNearbyBoardableMotorboat();
     if (nearbyMotorboat) {
       if (nearbyMotorboat.driverTaken && nearbyMotorboat.passengerTaken) {
@@ -468,6 +503,9 @@ export class FishingController {
 
     // 2. Summoning & boarding your OWN boat: STRICTLY allowed ONLY when the player is in the water!
     if (!this.isPlayerInWater()) {
+      if (this.boatSummoned) {
+        return '⛵ Nhấn E thêm lần nữa để thu hồi thuyền của bạn (hoặc xuống nước để lên thuyền)!';
+      }
       return '🌊 Hãy đi xuống nước trước rồi mới gọi thuyền ra được nhé!';
     }
 
@@ -1897,10 +1935,11 @@ export class FishingController {
     const boat = this.skiff.boatGroup;
     const partner = this.findBoatPartner();
 
-    // 1. Check if remote host vanished/left lake while we were riding their motorboat
+    // 1. Check if remote host vanished/left lake OR recalled their own boat while we were riding it
     if (this.ridingHostPlayerId) {
       const host = this.mpClient.remotePlayers.get(this.ridingHostPlayerId);
-      if (!host || host.mapId !== 'outdoor-cove') {
+      const hostRecalledBoat = host && !host.boatVisible && host.locomotionMode !== 'boating';
+      if (!host || host.mapId !== 'outdoor-cove' || hostRecalledBoat) {
         this.ridingHostPlayerId = null;
         this.ridingHostSlot = 0;
         this.boatSeat = 'driver';
@@ -1912,7 +1951,11 @@ export class FishingController {
         this.boatSummoned = false;
         boat.visible = false;
         this.skiff.setLocomotionMode('swimming', bx, 0, bz, boat.rotation.y);
-        this.onToastMessage?.('🚤 Chủ thuyền đã rời hồ — bạn đã chuyển sang bơi!');
+        this.onToastMessage?.(
+          hostRecalledBoat
+            ? `⛵ ${host.name} đã thu hồi thuyền máy — bạn đã chuyển sang bơi!`
+            : '🚤 Chủ thuyền đã rời hồ — bạn đã chuyển sang bơi!'
+        );
         this.onStateChanged?.();
         return;
       }
