@@ -322,11 +322,11 @@ export function buildVietnameseVillageAndPark(
       const nx = -tan.z / tLen;
       const nz = tan.x / tLen;
 
-      // Level cross-section across path width so sidewalks NEVER twist sideways on slopes!
+      // Level cross-section across path width so sidewalks NEVER twist sideways or get clipped by grass!
       const yC = getGroundY(pt.x, pt.z);
       const yL = getGroundY(pt.x + nx * halfW, pt.z + nz * halfW);
       const yR = getGroundY(pt.x - nx * halfW, pt.z - nz * halfW);
-      const yTop = Math.max(yC, (yL + yR) * 0.5) + 0.055 + layerOffset;
+      const yTop = Math.max(yC, yL, yR) + 0.068 + layerOffset;
       samples.push({ x: pt.x, z: pt.z, nx, nz, yTop, dist: accumLen });
     }
 

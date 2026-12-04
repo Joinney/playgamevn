@@ -585,30 +585,34 @@ export class CoveEnvironment {
         t > 1.0 ? (Math.sin(x * 0.11 + 0.6) * Math.cos(z * 0.11 - 0.4) + 1.0) * (t - 1.0) * 0.65 : 0;
       let shoreH = Math.min(4.2, bankH + hillUndulation);
 
-      // Clean, architectural 360-degree graded Lower Lakeside Promenade Terrace + South Village/Park/Villa Upper Terrace:
-      //  - All around the lake (except right inside the NE waterfall cliff): level promenade shelf at y = 1.15m (`extraOut = 4.2..9.8m`)
-      //  - South / SE / SW Village, Park & Villa Peninsula (`ang = 0.20..2.74`): full 2-tier terrace (1.15m -> 1.68m)
+      // Clean, seamless 360-degree graded Lakeside Promenade Terrace (ZERO bumps, ZERO grass poking through!)
+      //  - All 360 degrees: beach rises 0.0m -> 1.15m (0..4.2m), then 100% LEVEL y = 1.15m across the entire white promenade!
+      //  - Behind NE waterfall (ang ~ -0.64 rad): level shelf widens smoothly to 15.2m to carry the detour path cleanly!
+      //  - South / SE / SW Village, Park & Villa Peninsula (ang = 0.20..2.74): 2nd tier terrace 1.15m -> 1.68m (9.8..12.6m)
       if (dist > shoreRadius) {
         const extraOut = dist - shoreRadius;
         const beachRise = THREE.MathUtils.smoothstep(extraOut, 0.0, 4.2) * 1.15;
 
-        if (ang > 0.20 && ang < 2.74) {
-          const angBlend =
-            THREE.MathUtils.smoothstep(ang, 0.20, 0.36) *
-            (1.0 - THREE.MathUtils.smoothstep(ang, 2.52, 2.74));
-          const terraceStep = THREE.MathUtils.smoothstep(extraOut, 9.8, 12.6) * 0.53;
-          const backHillRise = THREE.MathUtils.smoothstep(extraOut, 28.5, 39.0) * 2.1;
-          const gradedH = beachRise + terraceStep + backHillRise;
-          shoreH = THREE.MathUtils.lerp(shoreH, gradedH, angBlend);
-        } else {
-          // 360-degree lakeside promenade grading around West, North & East shores (gently blending around NE waterfall)
-          const dWfAng = Math.abs(Math.atan2(Math.sin(ang - -0.64), Math.cos(ang - -0.64)));
-          const wfMask = THREE.MathUtils.smoothstep(dWfAng, 0.20, 0.42);
-          const outerRise = THREE.MathUtils.smoothstep(extraOut, 9.8, 22.0) * 1.35;
-          const ringH = beachRise + outerRise;
-          const ringBlend = (1.0 - THREE.MathUtils.smoothstep(extraOut, 11.0, 18.0)) * (0.55 + 0.45 * wfMask);
-          shoreH = THREE.MathUtils.lerp(shoreH, ringH, ringBlend);
-        }
+        const dWfAng = Math.abs(Math.atan2(Math.sin(ang + 0.64), Math.cos(ang + 0.64)));
+        const wfDetour = 1.0 - THREE.MathUtils.smoothstep(dWfAng, 0.26, 0.56);
+        const promOuterEdge = 9.8 + wfDetour * 5.4;
+
+        const southBlend =
+          ang > 0.14 && ang < 2.78
+            ? THREE.MathUtils.smoothstep(ang, 0.14, 0.34) *
+              (1.0 - THREE.MathUtils.smoothstep(ang, 2.52, 2.78))
+            : 0.0;
+
+        // South Village/Park/Villa 2-tier terrace height
+        const southTerraceStep = THREE.MathUtils.smoothstep(extraOut, 9.8, 12.6) * 0.53;
+        const southBackHills = THREE.MathUtils.smoothstep(extraOut, 28.5, 39.0) * 2.1;
+        const southH = beachRise + southTerraceStep + southBackHills;
+
+        // Rest of 360-degree lake: 100% flat 1.15m across the promenade, gentle outer meadow hills beyond promOuterEdge!
+        const outerMeadowRise = THREE.MathUtils.smoothstep(extraOut, promOuterEdge + 0.5, promOuterEdge + 13.5) * 1.85;
+        const ringH = beachRise + outerMeadowRise;
+
+        shoreH = THREE.MathUtils.lerp(ringH, southH, southBlend);
       }
 
       h = Math.max(h, shoreH);
@@ -1487,12 +1491,16 @@ export class CoveEnvironment {
 
     for (let t = 0; t < 40; t++) {
       const ang = (t / 40) * Math.PI * 2 + (t % 2) * 0.035;
-      // Leave clear canyon opening around NE waterfall (`ang ~ -0.66`)
-      if (Math.abs(ang + 0.66) < 0.22) continue;
+      // Leave clear canyon opening around NE waterfall (`ang ~ 5.64 / -0.64`)
+      const dWf = Math.abs(Math.atan2(Math.sin(ang + 0.64), Math.cos(ang + 0.64)));
+      if (dWf < 0.26) continue;
+      // Keep the South/SW/SE Vietnamese village, park & villa peninsula clear of random forest trees
+      if (ang > 0.34 && ang < 2.52) continue;
+
       const variant = treeCycle[t % treeCycle.length];
-      const inland = variant === 'bamboo-grove' ? 1.8 + (t % 2) * 1.2 : 3.2 + (t % 5) * 2.5;
-      // Keep the South/SW/SE Vietnamese promenade, village & park pathways clear of random forest trees
-      if (ang > 0.36 && ang < 2.30 && inland > 3.0) continue;
+      // Place ALL forest trees strictly OUTSIDE the 360-degree white lakeside promenade (never inside the walkway!)
+      const minInland = dWf < 0.60 ? 16.4 : 10.6;
+      const inland = minInland + (t % 4) * 2.4;
       const [tx, tz] = this.getShoreWorldPoint(ang, inland);
       const ty = Math.max(0.18, this.getBedHeight(tx, tz));
 
@@ -1521,8 +1529,10 @@ export class CoveEnvironment {
     ];
     for (let f = 0; f < 34; f++) {
       const ang = (f / 34) * Math.PI * 2 + 0.17;
-      if (Math.abs(ang + 0.66) < 0.24) continue;
-      const [fx, fz] = this.getShoreWorldPoint(ang, 1.35 + (f % 4) * 1.25);
+      const dWf = Math.abs(Math.atan2(Math.sin(ang + 0.64), Math.cos(ang + 0.64)));
+      if (dWf < 0.28) continue;
+      // Keep shrubs strictly on the beach bank (1.35..3.25m) so ZERO foliage pokes into the 4.7..8.1m white promenade!
+      const [fx, fz] = this.getShoreWorldPoint(ang, 1.35 + (f % 3) * 0.92);
       const fy = this.getBedHeight(fx, fz);
       if (fy < 0.15) continue;
 
