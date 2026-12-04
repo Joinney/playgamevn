@@ -585,22 +585,30 @@ export class CoveEnvironment {
         t > 1.0 ? (Math.sin(x * 0.11 + 0.6) * Math.cos(z * 0.11 - 0.4) + 1.0) * (t - 1.0) * 0.65 : 0;
       let shoreH = Math.min(4.2, bankH + hillUndulation);
 
-      // Clean, architectural 2-tier graded terrain across the South / SE / SW Village, Park & Villa Peninsula:
-      //  - Beach rise (0..4.2m): 0.0m -> 1.15m
-      //  - Lower Lakeside Promenade Terrace (4.2..9.8m): level y = 1.15m
-      //  - Landscaped Embankment (9.8..12.6m): smooth rise 1.15m -> 1.68m (with stone steps & retaining wall)
-      //  - Upper Village, Park & Player Villa Terrace (12.6..28.5m): level y = 1.68m
-      //  - Outer green backdrop hills (>28.5m): gentle natural rise
-      if (dist > shoreRadius && ang > 0.20 && ang < 2.74) {
-        const angBlend =
-          THREE.MathUtils.smoothstep(ang, 0.20, 0.36) *
-          (1.0 - THREE.MathUtils.smoothstep(ang, 2.52, 2.74));
+      // Clean, architectural 360-degree graded Lower Lakeside Promenade Terrace + South Village/Park/Villa Upper Terrace:
+      //  - All around the lake (except right inside the NE waterfall cliff): level promenade shelf at y = 1.15m (`extraOut = 4.2..9.8m`)
+      //  - South / SE / SW Village, Park & Villa Peninsula (`ang = 0.20..2.74`): full 2-tier terrace (1.15m -> 1.68m)
+      if (dist > shoreRadius) {
         const extraOut = dist - shoreRadius;
         const beachRise = THREE.MathUtils.smoothstep(extraOut, 0.0, 4.2) * 1.15;
-        const terraceStep = THREE.MathUtils.smoothstep(extraOut, 9.8, 12.6) * 0.53;
-        const backHillRise = THREE.MathUtils.smoothstep(extraOut, 28.5, 39.0) * 2.1;
-        const gradedH = beachRise + terraceStep + backHillRise;
-        shoreH = THREE.MathUtils.lerp(shoreH, gradedH, angBlend);
+
+        if (ang > 0.20 && ang < 2.74) {
+          const angBlend =
+            THREE.MathUtils.smoothstep(ang, 0.20, 0.36) *
+            (1.0 - THREE.MathUtils.smoothstep(ang, 2.52, 2.74));
+          const terraceStep = THREE.MathUtils.smoothstep(extraOut, 9.8, 12.6) * 0.53;
+          const backHillRise = THREE.MathUtils.smoothstep(extraOut, 28.5, 39.0) * 2.1;
+          const gradedH = beachRise + terraceStep + backHillRise;
+          shoreH = THREE.MathUtils.lerp(shoreH, gradedH, angBlend);
+        } else {
+          // 360-degree lakeside promenade grading around West, North & East shores (gently blending around NE waterfall)
+          const dWfAng = Math.abs(Math.atan2(Math.sin(ang - -0.64), Math.cos(ang - -0.64)));
+          const wfMask = THREE.MathUtils.smoothstep(dWfAng, 0.20, 0.42);
+          const outerRise = THREE.MathUtils.smoothstep(extraOut, 9.8, 22.0) * 1.35;
+          const ringH = beachRise + outerRise;
+          const ringBlend = (1.0 - THREE.MathUtils.smoothstep(extraOut, 11.0, 18.0)) * (0.55 + 0.45 * wfMask);
+          shoreH = THREE.MathUtils.lerp(shoreH, ringH, ringBlend);
+        }
       }
 
       h = Math.max(h, shoreH);
@@ -1130,14 +1138,12 @@ export class CoveEnvironment {
       }
     }
 
-    // 4. Expanded Walkable Perimeter:
-    //    - North/NE forest & waterfall ledges: shoreRadius + 7.8m (+ extra NE cliff room)
-    //    - Expanded South/SW/SE Vietnamese Village & Park terrace: shoreRadius + 30.0m!
+    // 4. Expanded Walkable Perimeter (supports walking all 360 degrees around the lakeside promenade!):
     const ang = Math.atan2(rz, rx);
-    const southExpansion = THREE.MathUtils.smoothstep(rz, 4.0, 20.0) * 22.5;
+    const southExpansion = THREE.MathUtils.smoothstep(rz, 4.0, 20.0) * 18.5;
     const neWaterfallExpansion =
-      THREE.MathUtils.smoothstep(rx, 16.0, 26.0) * THREE.MathUtils.smoothstep(-rz, 12.0, 22.0) * 7.5;
-    const maxR = this.getShoreRadius(ang) + 7.8 + southExpansion + neWaterfallExpansion;
+      THREE.MathUtils.smoothstep(rx, 14.0, 26.0) * THREE.MathUtils.smoothstep(-rz, 10.0, 22.0) * 7.5;
+    const maxR = this.getShoreRadius(ang) + 12.5 + southExpansion + neWaterfallExpansion;
     const ellipDist = Math.hypot(rx * 0.92, rz * 0.96);
     if (ellipDist > maxR) {
       const scale = maxR / ellipDist;

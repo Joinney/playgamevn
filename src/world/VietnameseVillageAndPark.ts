@@ -289,11 +289,12 @@ export function buildVietnameseVillageAndPark(
     width: number,
     useTerracotta: boolean,
     withCurbs: boolean,
-    layerOffset = 0
+    layerOffset = 0,
+    closed = false
   ) => {
     if (points.length < 2) return;
     const ctrl = points.map(([px, pz]) => new THREE.Vector3(px, 0, pz));
-    const curve = new THREE.CatmullRomCurve3(ctrl, false, 'centripetal', 0.45);
+    const curve = new THREE.CatmullRomCurve3(ctrl, closed, 'centripetal', 0.45);
     const totalLen = curve.getLength();
     const steps = Math.max(12, Math.ceil(totalLen / 0.55));
 
@@ -929,6 +930,7 @@ export function buildVietnameseVillageAndPark(
   const promEndZ = gatePromenadeZ + rightZ * 1.9;
 
   const promenadePoints: [number, number][] = [
+    // South / SE / SW Village, Park & Villa Promenade (exact alignment with all staircases & Villa gate!)
     getShorePoint(0.40, 6.4),
     getShorePoint(0.62, 6.4),
     getShorePoint(0.86, 6.4),
@@ -939,9 +941,27 @@ export function buildVietnameseVillageAndPark(
     getShorePoint(2.04, 6.4),
     getShorePoint(2.22, 6.4),
     [gatePromenadeX, gatePromenadeZ],
-    [promEndX, promEndZ]
+    [promEndX, promEndZ],
+    // West Shore Promenade (curving smoothly past Villa & West Willow Bay)
+    getShorePoint(2.60, 6.4),
+    getShorePoint(2.90, 6.4),
+    getShorePoint(3.20, 6.4),
+    getShorePoint(3.52, 6.4),
+    // North Shore Scenic Lakeside Promenade (behind Boathouse & North meadow)
+    getShorePoint(3.84, 6.4),
+    getShorePoint(4.16, 6.4),
+    getShorePoint(4.48, 6.4),
+    getShorePoint(4.80, 6.4),
+    getShorePoint(5.10, 6.6),
+    // Smooth scenic detour behind the NE Waterfall Cliff (ang ~ 5.64 rad / -0.64 rad)
+    getShorePoint(5.38, 10.4),
+    getShorePoint(5.64, 12.8),
+    getShorePoint(5.90, 10.2),
+    // East Shore closing seamlessly back into East Park Promenade (0.40 rad)
+    getShorePoint(6.14, 7.0),
+    getShorePoint(0.14, 6.5)
   ];
-  buildTiledPath(promenadePoints, 3.4, false, true, 0.0);
+  buildTiledPath(promenadePoints, 3.4, false, true, 0.0, true);
 
   // 3 Sculpted Stone Beach Staircases descending from Lower Promenade (y=1.15m) -> Sandy Beach (y=0.08m)
   // Aligned 100% STRAIGHT on the exact same radial axes as the Terrace Staircases (0.84, 1.50, 2.06)!
