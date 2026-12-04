@@ -415,9 +415,13 @@ export function buildVietnameseVillageAndPark(
       const wx = cx + sinY * localZ;
       const wz = cz + cosY * localZ;
       const linearY = THREE.MathUtils.lerp(y0, y1, (i + 0.85) / (stepCount + 0.1));
-      // Guarantee EVERY step sits strictly ABOVE the convex terrain slope (ZERO grass poking through stairs!)
-      const groundAtStep = getGroundY(wx, wz);
-      const stepTopY = Math.max(linearY, groundAtStep + 0.095);
+      // Guarantee EVERY step sits strictly ABOVE the convex terrain slope (ZERO grass triangles poking through!)
+      const groundAtStep = Math.max(
+        getGroundY(wx, wz),
+        getGroundY(wx + cosY * width * 0.45, wz - sinY * width * 0.45),
+        getGroundY(wx - cosY * width * 0.45, wz + sinY * width * 0.45)
+      );
+      const stepTopY = Math.max(linearY, groundAtStep + 0.145);
       stepTops.push(stepTopY);
       const stepH = Math.max(0.2, stepTopY - minBaseY);
 
@@ -1041,8 +1045,9 @@ export function buildVietnameseVillageAndPark(
   // =========================================================================
   const laneEntryNearPark = getShorePoint(0.84, 16.5);
   const villageMainLane: [number, number][] = [
-    getShorePoint(2.06, 12.7),
-    getShorePoint(2.02, 16.2),
+    getShorePoint(2.06, 12.4),
+    getShorePoint(2.06, 14.4),
+    getShorePoint(2.00, 16.3),
     getShorePoint(1.80, 16.4),
     getShorePoint(1.50, 16.4),
     getShorePoint(1.22, 16.4),
@@ -1118,15 +1123,22 @@ export function buildVietnameseVillageAndPark(
   lampGlassMaterials.push(...villa.lampGlassMaterials);
   lampLights.push(...villa.lampLights);
 
-  // Connect West Promenade (2.24, 6.4) smoothly & directly to the Villa's front gate (ZERO blocking wall!)
-  const gateFrontX = villaX + Math.sin(villaYaw) * 8.6;
-  const gateFrontZ = villaZ + Math.cos(villaYaw) * 8.6;
+  // Connect West Promenade (2.24, 6.4) perpendicularly straight into the CENTER of the Villa's red-roofed gate!
+  const gateApproachX = villaX + Math.sin(villaYaw) * 10.6;
+  const gateApproachZ = villaZ + Math.cos(villaYaw) * 10.6;
+  const gateCenterX = villaX + Math.sin(villaYaw) * 7.8;
+  const gateCenterZ = villaZ + Math.cos(villaYaw) * 7.8;
   buildTiledPath(
-    [getShorePoint(2.24, 6.4), getShorePoint(2.31, 6.7), [gateFrontX, gateFrontZ]],
-    2.8,
+    [
+      getShorePoint(2.24, 6.4),
+      getShorePoint(2.33, 6.2),
+      [gateApproachX, gateApproachZ],
+      [gateCenterX, gateCenterZ]
+    ],
+    2.6,
     false,
     true,
-    0.012
+    0.010
   );
 
   // Combined floor sampler: Player Villa interior/porch + all Village Stone Staircases!
