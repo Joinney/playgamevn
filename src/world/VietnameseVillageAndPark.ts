@@ -888,11 +888,28 @@ export function buildVietnameseVillageAndPark(
   };
 
   // =========================================================================
-  // 1. CONTINUOUS LAKESIDE TILED PROMENADE (Lower Terrace y = 1.15m, extra = 6.4m)
-  //    Runs seamlessly from East Park (0.40) all the way to West Villa Approach (2.24)!
+  // 1. CONTINUOUS LAKESIDE TILED PROMENADE (Lower Terrace y = 1.15m)
+  //    Flows smoothly past the Villa front fence (`extra = 4.8m`) to directly in front of the red gate!
   // =========================================================================
-  const promenadeAngles = [0.40, 0.62, 0.86, 1.12, 1.36, 1.50, 1.78, 2.04, 2.24];
-  const promenadePoints: [number, number][] = promenadeAngles.map((a) => getShorePoint(a, 6.4));
+  const [villaX, villaZ] = getShorePoint(2.36, 16.0);
+  const villaYaw = Math.atan2(-villaX, -villaZ);
+  const gateCenterX = villaX + Math.sin(villaYaw) * 7.8;
+  const gateCenterZ = villaZ + Math.cos(villaYaw) * 7.8;
+  const gatePromenadeX = villaX + Math.sin(villaYaw) * 11.4;
+  const gatePromenadeZ = villaZ + Math.cos(villaYaw) * 11.4;
+
+  const promenadePoints: [number, number][] = [
+    getShorePoint(0.40, 6.4),
+    getShorePoint(0.62, 6.4),
+    getShorePoint(0.86, 6.4),
+    getShorePoint(1.12, 6.4),
+    getShorePoint(1.36, 6.4),
+    getShorePoint(1.50, 6.4),
+    getShorePoint(1.78, 6.4),
+    getShorePoint(2.04, 6.4),
+    getShorePoint(2.22, 5.2),
+    [gatePromenadeX, gatePromenadeZ]
+  ];
   buildTiledPath(promenadePoints, 3.4, false, true, 0.0);
 
   // 3 Sculpted Stone Beach Staircases descending from Lower Promenade (y=1.15m) -> Sandy Beach (y=0.08m)
@@ -1110,11 +1127,9 @@ export function buildVietnameseVillageAndPark(
   // =========================================================================
   // 5. PLAYER'S OWN LAKESIDE VILLA ("NHÀ CỦA TÔI · OTTERVPLAY VILLA")
   //    Seated cleanly on the level Upper Terrace (y = 1.68m, extra = 16.0m, ang = 2.36)
-  //    with a grand grounded staircase & tiled approach from the Lakeside Promenade!
+  //    with a 100% STRAIGHT perpendicular entry walkway from the Promenade straight into the red gate!
   // =========================================================================
-  const [villaX, villaZ] = getShorePoint(2.36, 16.0);
   const villaY = getGroundY(villaX, villaZ);
-  const villaYaw = Math.atan2(-villaX, -villaZ);
   const villa = buildPlayerPersonalVilla(villaX, villaZ, villaYaw, villaY);
   group.add(villa.group);
   boxColliders.push(...villa.boxColliders);
@@ -1123,23 +1138,16 @@ export function buildVietnameseVillageAndPark(
   lampGlassMaterials.push(...villa.lampGlassMaterials);
   lampLights.push(...villa.lampLights);
 
-  // Connect West Promenade (2.24, 6.4) smoothly AROUND the Villa front fence and straight into the red gate!
-  // Monotonic gentle S-curve (ZERO hairpin self-intersection, clears the fence wall cleanly!)
-  const gateCenterX = villaX + Math.sin(villaYaw) * 7.9;
-  const gateCenterZ = villaZ + Math.cos(villaYaw) * 7.9;
-  const gateFrontOutsideX = villaX + Math.sin(villaYaw) * 10.2;
-  const gateFrontOutsideZ = villaZ + Math.cos(villaYaw) * 10.2;
+  // Straight, zero-curve perpendicular entry walkway directly from the Promenade into the Villa gate center!
   buildTiledPath(
     [
-      getShorePoint(2.24, 6.4),
-      getShorePoint(2.30, 5.4),
-      [gateFrontOutsideX, gateFrontOutsideZ],
+      [gatePromenadeX, gatePromenadeZ],
       [gateCenterX, gateCenterZ]
     ],
     2.6,
     false,
-    true,
-    0.010
+    false,
+    0.012
   );
 
   // Combined floor sampler: Player Villa interior/porch + all Village Stone Staircases!
