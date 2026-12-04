@@ -102,6 +102,13 @@ wardrobeDrawer.onOpenChanged = (isOpen) => {
     void syncAdminCatalogLive(false);
   }
 };
+wardrobeDrawer.onSaveRequested = () => {
+  supabase.scheduleSaveGameState(mpClient.playerName, controller.saveState);
+  supabase.flushPendingSaveNow();
+};
+window.addEventListener('pagehide', () => {
+  supabase.flushPendingSaveNow();
+});
 ui.onWardrobeRequest = (force) => {
   if (force !== false && profileModal.isOpen()) profileModal.close();
   wardrobeDrawer.toggle(force);

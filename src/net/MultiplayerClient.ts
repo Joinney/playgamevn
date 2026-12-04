@@ -272,7 +272,7 @@ export class MultiplayerClient {
     const now = performance.now();
 
     // 1. Metadata sync (ONLY when name / colorway / wardrobe changes!)
-    const metaSig = `${this.playerName}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${state.wardrobe.hatIndex ?? 0}_${state.wardrobe.bagIndex ?? 0}_${state.wardrobe.eyeIndex ?? 0}`;
+    const metaSig = `${this.playerName}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${state.wardrobe.hatIndex ?? 0}_${state.wardrobe.bagIndex ?? 0}_${state.wardrobe.eyeIndex ?? 0}_${state.wardrobe.headAccessoryIndex ?? 0}_${state.wardrobe.faceAccessoryIndex ?? 0}`;
     if (metaSig !== this.lastMetaSig && this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.lastMetaSig = metaSig;
       this.ws.send(
@@ -476,7 +476,7 @@ export class MultiplayerClient {
       bobberX: f[11],
       bobberZ: f[12],
       colorway: 'classic-cedar',
-      wardrobe: { hairIndex: 6, topIndex: 0, bottomIndex: 0, shoesIndex: 0, hatIndex: 0, bagIndex: 0, eyeIndex: 0 },
+      wardrobe: { hairIndex: 6, topIndex: 0, bottomIndex: 0, shoesIndex: 0, hatIndex: 0, bagIndex: 0, eyeIndex: 0, headAccessoryIndex: 0, faceAccessoryIndex: 0 },
       updatedAt: Date.now()
     };
 

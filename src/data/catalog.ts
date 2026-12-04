@@ -1482,7 +1482,9 @@ export function loadSaveState(): SaveState {
       shoesIndex: 0,
       hatIndex: 0,
       bagIndex: 0,
-      eyeIndex: 0
+      eyeIndex: 0,
+      headAccessoryIndex: 0,
+      faceAccessoryIndex: 0
     },
     muted: false
   };

@@ -202,6 +202,7 @@ export class WardrobeDrawer {
   private remoteCatalog: Partial<Record<WardrobeCategory, DrawerDisplayItem[]>> = {};
 
   public onOpenChanged?: (open: boolean) => void;
+  public onSaveRequested?: () => void;
 
   constructor(
     private controller: FishingController,
@@ -387,6 +388,7 @@ export class WardrobeDrawer {
     this.panel.querySelector('#wd-close')!.addEventListener('click', () => this.toggle(false));
 
     this.panel.querySelector('#wd-save')!.addEventListener('click', () => {
+      this.onSaveRequested?.();
       this.showToast('✨ Đã lưu trang phục của bạn!');
       this.toggle(false);
     });

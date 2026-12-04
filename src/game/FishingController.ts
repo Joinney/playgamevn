@@ -354,7 +354,9 @@ export class FishingController {
       shoesIndex: Number(w?.shoesIndex ?? 0),
       hatIndex: Number(w?.hatIndex ?? 0),
       bagIndex: Number(w?.bagIndex ?? 0),
-      eyeIndex: Number(w?.eyeIndex ?? 0)
+      eyeIndex: Number(w?.eyeIndex ?? 0),
+      headAccessoryIndex: Number(w?.headAccessoryIndex ?? 0),
+      faceAccessoryIndex: Number(w?.faceAccessoryIndex ?? 0)
     };
     this.skiff.setWardrobe(this.saveState.wardrobe);
 
@@ -400,7 +402,9 @@ export class FishingController {
         shoesIndex: 0,
         hatIndex: 0,
         bagIndex: 0,
-        eyeIndex: 0
+        eyeIndex: 0,
+        headAccessoryIndex: 0,
+        faceAccessoryIndex: 0
       },
       muted: this.saveState.muted
     };
@@ -847,9 +851,9 @@ export class FishingController {
       this.isSitting = false;
     }
     if (this.isSitting) {
-      this.skiff.sitBlend = Math.min(1, this.skiff.sitBlend + dt * 1.0);
+      this.skiff.sitBlend = Math.min(1, this.skiff.sitBlend + dt * 1.15);
     } else {
-      this.skiff.sitBlend = Math.max(0, this.skiff.sitBlend - dt * 1.05);
+      this.skiff.sitBlend = Math.max(0, this.skiff.sitBlend - dt * 1.35);
     }
 
     if (

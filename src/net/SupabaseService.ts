@@ -476,6 +476,20 @@ export class SupabaseService {
     }, 850);
   }
 
+  /**
+   * Immediately flushes any pending debounced game state save to Supabase
+   * (called when clicking "Lưu Trang Phục" or right before page unload/reload).
+   */
+  public flushPendingSaveNow(): void {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (this.pendingState) {
+      void this.flushSaveGameState();
+    }
+  }
+
   private async flushSaveGameState(): Promise<void> {
     if (!this.client || !this.user || !this.pendingState || this.isHydrating) return;
     const { userId, displayName, saveState } = this.pendingState;

@@ -271,7 +271,7 @@ export class RemotePlayerManager {
   }
 
   private wardrobeKey(w: WardrobeSelection): string {
-    return `${w.hairIndex}_${w.topIndex}_${w.bottomIndex}_${w.shoesIndex}_${w.hatIndex ?? 0}_${w.bagIndex ?? 0}_${w.eyeIndex ?? 0}`;
+    return `${w.hairIndex}_${w.topIndex}_${w.bottomIndex}_${w.shoesIndex}_${w.hatIndex ?? 0}_${w.bagIndex ?? 0}_${w.eyeIndex ?? 0}_${w.headAccessoryIndex ?? 0}_${w.faceAccessoryIndex ?? 0}`;
   }
 
   public update(
@@ -424,9 +424,9 @@ export class RemotePlayerManager {
         state.locomotionMode === 'swimming' ? 0.9 : state.locomotionMode === 'wading' ? 0.35 : 0;
       sk.isJumping = state.isJumping;
       if (state.isSitting) {
-        sk.sitBlend = Math.min(1, sk.sitBlend + dt * 1.0);
+        sk.sitBlend = Math.min(1, sk.sitBlend + dt * 1.15);
       } else {
-        sk.sitBlend = Math.max(0, sk.sitBlend - dt * 1.05);
+        sk.sitBlend = Math.max(0, sk.sitBlend - dt * 1.35);
       }
 
       // Emit real-time water waves, wake rings & splashes for ALL remote player water activities!
