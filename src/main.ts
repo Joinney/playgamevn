@@ -676,6 +676,7 @@ function animate(): void {
   remotePlayers.update(dt, elapsed, controller.activeMap, mpClient.remotePlayers, preFocusPos, {
     selfSlot: mpClient.selfSlot,
     boatGroup: skiff.boatGroup,
+    colorway: controller.saveState.equippedColorway,
     isBoating: skiff.locomotionMode === 'boating',
     boatSeat: controller.boatSeat,
     ridingHostSlot: controller.ridingHostSlot

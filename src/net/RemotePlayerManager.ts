@@ -296,6 +296,7 @@ export class RemotePlayerManager {
     localBoatInfo?: {
       selfSlot: number;
       boatGroup: THREE.Group;
+      colorway: SkiffColorwayId;
       isBoating: boolean;
       boatSeat: 'driver' | 'passenger';
       ridingHostSlot: number;
@@ -438,12 +439,11 @@ export class RemotePlayerManager {
         localBoatInfo!.ridingHostSlot > 0 &&
         state.slot === localBoatInfo!.ridingHostSlot;
 
-      // Ensure remote player's boat uses motorboat seat layout when riding a motorboat!
-      if (isRidingLocalBoat && state.colorway !== 'outboard-motorboat') {
-        sk.setColorway('outboard-motorboat');
-      } else if (ent.lastColorway !== state.colorway) {
-        sk.setColorway(state.colorway);
-        ent.lastColorway = state.colorway;
+      // Ensure remote player uses the host boat's seat layout (motorboat OR wooden rowboat) when riding OUR boat!
+      const effectiveColorway = isRidingLocalBoat && localBoatInfo ? localBoatInfo.colorway : state.colorway;
+      if (ent.lastColorway !== effectiveColorway) {
+        sk.setColorway(effectiveColorway);
+        ent.lastColorway = effectiveColorway;
       }
 
       sk.setBoatSeat(remoteSeat);
@@ -577,8 +577,14 @@ export class RemotePlayerManager {
       // Position floating name tag & chat bubble cleanly above the remote player's head (seat-accurate!)
       let labelX = state.locomotionMode === 'boating' ? sk.boatGroup.position.x : ent.curPos.x;
       let labelZ = state.locomotionMode === 'boating' ? sk.boatGroup.position.z : ent.curPos.z;
-      if (state.locomotionMode === 'boating' && sk.isMotorboat) {
-        const seatLocalZ = remoteSeat === 'passenger' ? 0.22 : -1.04;
+      if (state.locomotionMode === 'boating') {
+        const seatLocalZ = sk.isMotorboat
+          ? remoteSeat === 'passenger'
+            ? 0.22
+            : -1.04
+          : remoteSeat === 'passenger'
+            ? -1.22
+            : 0;
         labelX += Math.sin(sk.boatGroup.rotation.y) * seatLocalZ;
         labelZ += Math.cos(sk.boatGroup.rotation.y) * seatLocalZ;
       }

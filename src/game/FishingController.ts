@@ -243,7 +243,7 @@ export class FishingController {
   }
 
   public getActiveRemoteAnchorId(): string | null {
-    if (!this.mpClient || this.skiff.locomotionMode !== 'boating' || !this.skiff.isMotorboat) return null;
+    if (!this.mpClient || this.skiff.locomotionMode !== 'boating') return null;
     if (this.boatSeat !== 'passenger') return null;
     const partner = this.findBoatPartner();
     if (partner && (partner.boatSeat ?? 'driver') === 'driver') return partner.id;
@@ -257,12 +257,16 @@ export class FishingController {
     this.skiff.boatGroup.rotation.copy(remoteBoatGroup.rotation);
     this.skiff.boatGroup.updateMatrixWorld(true);
 
-    this.skiff.motorSpeedNorm += (speedNorm - this.skiff.motorSpeedNorm) * Math.min(1, dt * 6.0);
-    this.skiff.motorThrottle = this.skiff.motorSpeedNorm;
-    if (this.mode === 'play') {
-      const partner = this.findBoatPartner();
-      const driverActive = Boolean(partner && (partner.boatSeat ?? 'driver') === 'driver');
-      this.sound.updateMotorboatEngine(driverActive, this.skiff.motorSpeedNorm * 0.85, dt);
+    if (this.skiff.isMotorboat) {
+      this.skiff.motorSpeedNorm += (speedNorm - this.skiff.motorSpeedNorm) * Math.min(1, dt * 6.0);
+      this.skiff.motorThrottle = this.skiff.motorSpeedNorm;
+      if (this.mode === 'play') {
+        const partner = this.findBoatPartner();
+        const driverActive = Boolean(partner && (partner.boatSeat ?? 'driver') === 'driver');
+        this.sound.updateMotorboatEngine(driverActive, this.skiff.motorSpeedNorm * 0.85, dt);
+      }
+    } else if (this.mode === 'play') {
+      this.sound.updateMotorboatEngine(false, 0, dt);
     }
   }
   public isBoatVisibleOnWater(): boolean {
@@ -287,7 +291,6 @@ export class FishingController {
 
     for (const p of this.mpClient.remotePlayers.values()) {
       if (p.mapId !== 'outdoor-cove') continue;
-      if (p.colorway !== 'outboard-motorboat') continue;
       if ((p.boatHostSlot ?? 0) > 0) continue; // p is riding someone else's boat, not a host
       const hasBoatOut = Boolean(p.boatVisible) || p.locomotionMode === 'boating';
       if (!hasBoatOut) continue;
@@ -342,32 +345,33 @@ export class FishingController {
 
   public switchMotorboatSeat(): string | null {
     if (this.skiff.locomotionMode !== 'boating') return null;
-    if (!this.skiff.isMotorboat) {
-      return '🚤 Chỉ Thuyền Máy mới có 2 vị trí để đổi ghế!';
-    }
     this.cancelActiveCast();
+    const isMotor = this.skiff.isMotorboat;
     const nextSeat: 'driver' | 'passenger' = this.boatSeat === 'driver' ? 'passenger' : 'driver';
     const partner = this.findBoatPartner();
 
     this.boatSeat = nextSeat;
     this.skiff.setBoatSeat(nextSeat);
 
+    const driverLabel = isMotor ? 'ghế lái (phía sau)' : 'ghế chèo (giữa)';
+    const passLabel = isMotor ? 'ghế trước' : 'ghế sau';
+
     if (partner) {
       this.seatSwapNonce = (this.seatSwapNonce + 1) & 7;
       this.skiff.setHullOnlyHidden(nextSeat === 'passenger');
       this.onStateChanged?.();
       return nextSeat === 'driver'
-        ? `🚤 Đã đổi sang ghế lái (phía sau) với ${partner.name} · WASD lái thuyền`
-        : `🪑 Đã đổi sang ghế trước với ${partner.name} · F đổi lại ghế lái`;
+        ? `⛵ Đã đổi sang ${driverLabel} với ${partner.name} · WASD điều khiển`
+        : `🪑 Đã đổi sang ${passLabel} với ${partner.name} · F đổi lại`;
     }
 
-    // Alone on the motorboat
+    // Alone on the boat
     const hideHull = nextSeat === 'passenger' && this.ridingHostPlayerId !== null;
     this.skiff.setHullOnlyHidden(hideHull);
     this.onStateChanged?.();
     return nextSeat === 'driver'
-      ? '🚤 Đã chuyển về ghế lái phía sau · WASD lái thuyền · F đổi ghế'
-      : '🪑 Đã chuyển lên ghế trước · Bạn khác nhấn E sẽ ngồi ghế lái · F quay lại ghế lái';
+      ? `⛵ Đã chuyển về ${driverLabel} · WASD điều khiển · F đổi ghế`
+      : `🪑 Đã chuyển sang ${passLabel} · Bạn khác nhấn E sẽ ngồi ${driverLabel} · F quay lại`;
   }
 
   /**
@@ -490,15 +494,16 @@ export class FishingController {
       return 'Đã lên bờ · Thuyền vẫn neo dưới nước · Nhấn E 2 lần để thu hồi thuyền';
     }
 
-    // 1. Check if standing/swimming RIGHT NEXT TO a friend's motorboat (<= 3.3m) to board it!
-    const nearbyMotorboat = this.findNearbyBoardableMotorboat();
-    if (nearbyMotorboat) {
-      if (nearbyMotorboat.driverTaken && nearbyMotorboat.passengerTaken) {
-        return `🚤 Thuyền máy của ${nearbyMotorboat.host.name} đã đủ 2 người rồi!`;
+    // 1. Check if standing/swimming RIGHT NEXT TO a friend's boat (rowboat OR motorboat, <= 3.3m) to board it!
+    const nearbyBoat = this.findNearbyBoardableMotorboat();
+    if (nearbyBoat) {
+      const hostIsMotor = nearbyBoat.host.colorway === 'outboard-motorboat';
+      if (nearbyBoat.driverTaken && nearbyBoat.passengerTaken) {
+        return `⛵ Thuyền của ${nearbyBoat.host.name} đã đủ 2 người rồi!`;
       }
-      const assignedSeat: 'driver' | 'passenger' = nearbyMotorboat.driverTaken ? 'passenger' : 'driver';
-      this.ridingHostPlayerId = nearbyMotorboat.host.id;
-      this.ridingHostSlot = nearbyMotorboat.host.slot ?? 0;
+      const assignedSeat: 'driver' | 'passenger' = nearbyBoat.driverTaken ? 'passenger' : 'driver';
+      this.ridingHostPlayerId = nearbyBoat.host.id;
+      this.ridingHostSlot = nearbyBoat.host.slot ?? 0;
       this.boatSeat = assignedSeat;
       this.boatSummoned = false;
       this.charVelX = 0;
@@ -506,22 +511,27 @@ export class FishingController {
       this.forwardVelocity = 0;
       this.turnVelocity = 0;
 
-      this.skiff.setColorway('outboard-motorboat');
+      this.skiff.setColorway(nearbyBoat.host.colorway);
       this.skiff.setBoatSeat(assignedSeat);
       this.skiff.setHullOnlyHidden(assignedSeat === 'passenger');
 
-      boat.position.set(nearbyMotorboat.host.boatX, 0.04, nearbyMotorboat.host.boatZ);
-      boat.rotation.y = nearbyMotorboat.host.boatYaw;
+      boat.position.set(nearbyBoat.host.boatX, 0.04, nearbyBoat.host.boatZ);
+      boat.rotation.y = nearbyBoat.host.boatYaw;
       boat.visible = true;
-      this.lastPartnerBoatX = nearbyMotorboat.host.boatX;
-      this.lastPartnerBoatZ = nearbyMotorboat.host.boatZ;
+      this.lastPartnerBoatX = nearbyBoat.host.boatX;
+      this.lastPartnerBoatZ = nearbyBoat.host.boatZ;
 
       this.skiff.setLocomotionMode('boating');
       this.sound.playFootstep('wood', false);
       this.onStateChanged?.();
+      if (hostIsMotor) {
+        return assignedSeat === 'passenger'
+          ? `🪑 Đã lên ghế trước thuyền máy của ${nearbyBoat.host.name} · F đổi ghế lái · E xuống thuyền`
+          : `🚤 Đã ngồi ghế lái thuyền máy của ${nearbyBoat.host.name} · WASD lái · F đổi ghế · E xuống thuyền`;
+      }
       return assignedSeat === 'passenger'
-        ? `🪑 Đã lên ghế trước thuyền máy của ${nearbyMotorboat.host.name} · F đổi ghế lái · E xuống thuyền`
-        : `🚤 Đã ngồi ghế lái thuyền máy của ${nearbyMotorboat.host.name} · WASD lái · F đổi ghế · E xuống thuyền`;
+        ? `🪑 Đã lên ngồi ghế sau thuyền chèo của ${nearbyBoat.host.name} · F đổi ghế chèo · E xuống thuyền`
+        : `⛵ Đã ngồi ghế chèo thuyền của ${nearbyBoat.host.name} · WASD chèo · F đổi ghế · E xuống thuyền`;
     }
 
     // 2. Summoning & boarding your OWN boat: STRICTLY allowed ONLY when the player is in the water!
@@ -1093,7 +1103,7 @@ export class FishingController {
 
     let throttle = 0;
     let turn = 0;
-    const canDriveBoat = !this.skiff.isMotorboat || this.boatSeat === 'driver';
+    const canDriveBoat = this.boatSeat === 'driver';
     if (canDriveBoat) {
       if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 0.78;
@@ -1739,17 +1749,18 @@ export class FishingController {
     const isMotorboating = this.skiff.isMotorboat && this.skiff.locomotionMode === 'boating';
     const hasInput = Math.abs(throttle) > 0.05 || Math.abs(turn) > 0.05;
 
+    // If sitting in the passenger seat (on motorboat OR wooden rowboat), do NOT drive/row the boat!
+    if (this.skiff.locomotionMode === 'boating' && this.boatSeat === 'passenger') {
+      this.forwardVelocity *= Math.exp(-dt * 2.5);
+      this.turnVelocity *= Math.exp(-dt * 3.5);
+      this.skiff.oarActivity += (0 - this.skiff.oarActivity) * Math.min(1, dt * 8.0);
+      return;
+    }
+
     let forwardThrust = 0;
     let turnImpulse = 0;
 
     if (isMotorboating) {
-      // If sitting in the front passenger seat, do NOT drive the boat — syncSharedMotorboat handles riding & audio!
-      if (this.boatSeat === 'passenger') {
-        this.forwardVelocity *= Math.exp(-dt * 2.5);
-        this.turnVelocity *= Math.exp(-dt * 3.5);
-        return;
-      }
-
       // Smooth continuous outboard motorboat driving (1.5x faster, planing pitch, prop-wash wake & engine sound!)
       this.strokeFinishing = false;
       this.skiff.oarActivity += (0 - this.skiff.oarActivity) * Math.min(1, dt * 8.0);
@@ -1951,7 +1962,7 @@ export class FishingController {
    * - Auto-disembarks cleanly into the water if a remote boat host disconnects or enters their house
    */
   private syncSharedMotorboat(dt: number): void {
-    if (!this.mpClient || this.skiff.locomotionMode !== 'boating' || !this.skiff.isMotorboat) {
+    if (!this.mpClient || this.skiff.locomotionMode !== 'boating') {
       return;
     }
 

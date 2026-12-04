@@ -176,7 +176,7 @@ export class VehicleDrawer {
         <div class="wd-item-grid">${bodyHtml}</div>
       </div>
       <div class="wd-footer">
-        <span class="wd-spin-tip">${isBoating ? (equippedId === 'outboard-motorboat' ? '🚤 Đang đi thuyền máy · F đổi ghế lái/trước · E xuống' : '⛵ Đang chèo thuyền · E để xuống') : isInWater ? '🌊 Đang dưới nước · Bấm để gọi thuyền!' : '🌊 Đi xuống nước để gọi thuyền (E)'}</span>
+        <span class="wd-spin-tip">${isBoating ? (equippedId === 'outboard-motorboat' ? '🚤 Đang đi thuyền máy · F đổi ghế lái/trước · E×2 thu hồi' : '⛵ Đang đi thuyền chèo · F đổi ghế chèo/sau · E×2 thu hồi') : isInWater ? '🌊 Đang dưới nước · Bấm để gọi thuyền!' : '🌊 Đi xuống nước để gọi thuyền (E)'}</span>
         <button type="button" class="wd-save-btn" id="vh-action" ${!isBoating && !isInWater ? 'style="opacity:0.72;"' : ''}>
           ${isBoating ? '🚶 Xuống Thuyền (E)' : isInWater ? '⛵ Gọi & Lên Thuyền (E)' : '🌊 Xuống Nước Để Gọi'}
         </button>
