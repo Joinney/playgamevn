@@ -25,6 +25,10 @@ export interface RemotePlayerState {
   bobberZ: number;
   colorway: SkiffColorwayId;
   wardrobe: WardrobeSelection;
+  boatVisible?: boolean;
+  boatSeat?: 'driver' | 'passenger';
+  boatHostSlot?: number;
+  seatSwapNonce?: number;
   updatedAt: number;
 }
 
@@ -288,7 +292,11 @@ export class MultiplayerClient {
     }
 
     // 2. Binary motion throttle: 20Hz (50ms) active, 0ms discrete jump/cast/mode, 2000ms idle keepalive
-    const eventSig = `${state.mapId}_${state.locomotionMode}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}`;
+    const boatSeatBit = state.boatSeat === 'passenger' ? 1 : 0;
+    const boatVisBit = state.boatVisible ? 1 : 0;
+    const boatHostSlot = Math.max(0, Math.min(255, Math.round(state.boatHostSlot ?? 0)));
+    const swapNonce = (state.seatSwapNonce ?? 0) & 7;
+    const eventSig = `${state.mapId}_${state.locomotionMode}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}_${boatVisBit}_${boatSeatBit}_${boatHostSlot}_${swapNonce}`;
     const isDiscreteEvent = eventSig !== this.lastEventSig;
 
     const motionSig = `${eventSig}_${Math.round(state.boatX * 25)}_${Math.round(state.boatZ * 25)}_${Math.round(state.boatYaw * 25)}_${Math.round(state.x * 25)}_${Math.round(state.y * 25)}_${Math.round(state.z * 25)}_${Math.round(state.yaw * 25)}_${Math.round(state.locoSpeed * 10)}_${Math.round(state.oarActivity * 10)}`;
@@ -311,10 +319,12 @@ export class MultiplayerClient {
         ((state.isJumping ? 1 : 0) << 4) |
         ((FISH_ENCODE[state.fishingState] & 7) << 5);
 
+      const boatFlags = (boatVisBit & 1) | ((boatSeatBit & 1) << 1) | ((swapNonce & 7) << 2);
+
       this.txBytes[0] = BINARY_STATE_MAGIC;
       this.txBytes[1] = this.selfSlot & 0xff;
       this.txBytes[2] = flags;
-      this.txBytes[3] = 0;
+      this.txBytes[3] = boatFlags;
 
       const f = this.txFloats;
       f[0] = state.boatX;
@@ -330,7 +340,7 @@ export class MultiplayerClient {
       f[10] = state.locoPhase;
       f[11] = state.bobberX;
       f[12] = state.bobberZ;
-      f[13] = 0;
+      f[13] = boatHostSlot;
 
       this.ws.send(this.txBuf);
     } else if (this.bc) {
@@ -449,6 +459,7 @@ export class MultiplayerClient {
     }
 
     const flags = bytes[2];
+    const boatFlags = bytes[3];
     const f = new Float32Array(buf, 4, 14);
     const existing = this.remotePlayers.get(playerId);
     const isNew = !existing;
@@ -498,6 +509,10 @@ export class MultiplayerClient {
     target.locoPhase = f[10];
     target.bobberX = f[11];
     target.bobberZ = f[12];
+    target.boatVisible = (boatFlags & 1) === 1;
+    target.boatSeat = ((boatFlags >> 1) & 1) === 1 ? 'passenger' : 'driver';
+    target.seatSwapNonce = (boatFlags >> 2) & 7;
+    target.boatHostSlot = Math.max(0, Math.round(f[13] || 0));
     target.updatedAt = Date.now();
 
     if (isNew) {

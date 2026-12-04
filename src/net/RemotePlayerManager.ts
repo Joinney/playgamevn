@@ -279,7 +279,14 @@ export class RemotePlayerManager {
     elapsed: number,
     localMapId: GameMapId,
     remoteStates: Map<string, RemotePlayerState>,
-    localFocusPos?: THREE.Vector3
+    localFocusPos?: THREE.Vector3,
+    localBoatInfo?: {
+      selfSlot: number;
+      boatGroup: THREE.Group;
+      isBoating: boolean;
+      boatSeat: 'driver' | 'passenger';
+      ridingHostSlot: number;
+    }
   ): void {
     const now = performance.now();
 
@@ -404,10 +411,63 @@ export class RemotePlayerManager {
       }
 
       const sk = ent.skiff;
-      sk.boatGroup.visible = localMapId === 'outdoor-cove';
-      sk.boatGroup.position.x = ent.curBoatPos.x;
-      sk.boatGroup.position.z = ent.curBoatPos.z;
-      sk.boatGroup.rotation.y = curBoatYaw;
+      const remoteSeat = state.boatSeat ?? 'driver';
+      const remoteHostSlot = state.boatHostSlot ?? 0;
+      const isRidingLocalBoat =
+        Boolean(localBoatInfo) &&
+        localBoatInfo!.selfSlot > 0 &&
+        state.locomotionMode === 'boating' &&
+        remoteHostSlot === localBoatInfo!.selfSlot;
+      const localIsDrivingThisRemoteBoat =
+        Boolean(localBoatInfo) &&
+        localBoatInfo!.isBoating &&
+        localBoatInfo!.boatSeat === 'driver' &&
+        localBoatInfo!.ridingHostSlot > 0 &&
+        state.slot === localBoatInfo!.ridingHostSlot;
+
+      // Ensure remote player's boat uses motorboat seat layout when riding a motorboat!
+      if (isRidingLocalBoat && state.colorway !== 'outboard-motorboat') {
+        sk.setColorway('outboard-motorboat');
+      } else if (ent.lastColorway !== state.colorway) {
+        sk.setColorway(state.colorway);
+        ent.lastColorway = state.colorway;
+      }
+
+      sk.setBoatSeat(remoteSeat);
+
+      // Show boat only when outdoor & actually on water (or being ridden)
+      const remoteHasBoatOut =
+        state.locomotionMode === 'boating' || Boolean(state.boatVisible) || isRidingLocalBoat;
+      sk.boatGroup.visible = localMapId === 'outdoor-cove' && remoteHasBoatOut;
+
+      // Hide duplicate boat hull when this remote player is a passenger OR when we are driving their boat!
+      const shouldHideRemoteHull =
+        (state.locomotionMode === 'boating' && remoteSeat === 'passenger' && (remoteHostSlot > 0 || Boolean(localBoatInfo?.isBoating && localBoatInfo.boatSeat === 'driver' && isRidingLocalBoat))) ||
+        localIsDrivingThisRemoteBoat;
+      sk.setHullOnlyHidden(shouldHideRemoteHull);
+
+      if (isRidingLocalBoat && localBoatInfo && localBoatInfo.isBoating && localBoatInfo.boatSeat === 'driver') {
+        // Lock passenger riding on OUR motorboat directly onto our boatGroup for 0ms jitter & synced waves!
+        sk.boatGroup.position.x = localBoatInfo.boatGroup.position.x;
+        sk.boatGroup.position.z = localBoatInfo.boatGroup.position.z;
+        sk.boatGroup.rotation.y = localBoatInfo.boatGroup.rotation.y;
+      } else if (localIsDrivingThisRemoteBoat && localBoatInfo) {
+        sk.boatGroup.position.x = localBoatInfo.boatGroup.position.x;
+        sk.boatGroup.position.z = localBoatInfo.boatGroup.position.z;
+        sk.boatGroup.rotation.y = localBoatInfo.boatGroup.rotation.y;
+      } else {
+        sk.boatGroup.position.x = ent.curBoatPos.x;
+        sk.boatGroup.position.z = ent.curBoatPos.z;
+        sk.boatGroup.rotation.y = curBoatYaw;
+      }
+
+      // Drive remote motorboat propeller, prop-wash & wave-chop from smoothed boat speed!
+      if (sk.isMotorboat) {
+        const boatSpd = Math.hypot(ent.velBoatX, ent.velBoatZ);
+        const spdNorm = state.locomotionMode === 'boating' ? THREE.MathUtils.clamp(boatSpd / 8.0, 0, 1) : 0;
+        sk.motorSpeedNorm += (spdNorm - sk.motorSpeedNorm) * Math.min(1, dt * 6.0);
+        sk.motorThrottle = spdNorm;
+      }
 
       if (sk.locomotionMode !== state.locomotionMode) {
         sk.setLocomotionMode(state.locomotionMode, ent.curPos.x, ent.curPos.y, ent.curPos.z, curYaw);
@@ -500,12 +560,17 @@ export class RemotePlayerManager {
         remoteRodBend
       );
 
-      // Position floating name tag & chat bubble cleanly above the remote player's head
-      const labelX = state.locomotionMode === 'boating' ? ent.curBoatPos.x : ent.curPos.x;
+      // Position floating name tag & chat bubble cleanly above the remote player's head (seat-accurate!)
+      let labelX = state.locomotionMode === 'boating' ? sk.boatGroup.position.x : ent.curPos.x;
+      let labelZ = state.locomotionMode === 'boating' ? sk.boatGroup.position.z : ent.curPos.z;
+      if (state.locomotionMode === 'boating' && sk.isMotorboat) {
+        const seatLocalZ = remoteSeat === 'passenger' ? 0.22 : -1.04;
+        labelX += Math.sin(sk.boatGroup.rotation.y) * seatLocalZ;
+        labelZ += Math.cos(sk.boatGroup.rotation.y) * seatLocalZ;
+      }
       const labelY =
         (state.locomotionMode === 'boating' ? 2.15 : ent.curPos.y + 2.02) +
         (state.isSitting ? -0.35 : 0);
-      const labelZ = state.locomotionMode === 'boating' ? ent.curBoatPos.z : ent.curPos.z;
       ent.nameSprite.position.set(labelX, labelY, labelZ);
 
       if (ent.chatSprite.visible) {

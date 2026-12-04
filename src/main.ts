@@ -73,6 +73,7 @@ const ui = new UIManager(uiRoot, controller);
 // Realtime Multiplayer (Cloudflare Worker Durable Object WS) + Supabase Cloud Accounts
 const mpClient = new MultiplayerClient();
 const remotePlayers = new RemotePlayerManager(scene, vfx, waveSim);
+controller.setMultiplayerClient(mpClient);
 const mpHud = new MultiplayerHUD(mpClient);
 const supabase = new SupabaseService();
 const accountModal = new AccountModal(
@@ -97,6 +98,7 @@ const profileModal = new ProfileModal(
 );
 const wardrobeDrawer = new WardrobeDrawer(controller, (msg) => ui.showEnvironmentToast(msg));
 const vehicleDrawer = new VehicleDrawer(controller, (msg) => ui.showEnvironmentToast(msg));
+controller.onToastMessage = (msg) => ui.showEnvironmentToast(msg);
 wardrobeDrawer.onOpenChanged = (isOpen) => {
   if (isOpen) {
     if (vehicleDrawer.isOpen()) vehicleDrawer.toggle(false);
@@ -448,7 +450,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyF') {
     if (!ui.isJournalOpen()) {
-      const msg = controller.toggleSit();
+      const msg =
+        controller.getLocomotionMode() === 'boating'
+          ? controller.switchMotorboatSeat()
+          : controller.toggleSit();
       if (msg) ui.showEnvironmentToast(msg);
     }
     return;
@@ -708,12 +713,22 @@ function animate(): void {
     bobberX: controller.bobberPos.x,
     bobberZ: controller.bobberPos.z,
     colorway: controller.saveState.equippedColorway,
-    wardrobe: controller.saveState.wardrobe
+    wardrobe: controller.saveState.wardrobe,
+    boatVisible: controller.isBoatVisibleOnWater(),
+    boatSeat: controller.boatSeat,
+    boatHostSlot: controller.ridingHostSlot,
+    seatSwapNonce: controller.seatSwapNonce
   });
   if (frameCounter % 30 === 0) {
     mpClient.pruneStalePlayers();
   }
-  remotePlayers.update(dt, elapsed, controller.activeMap, mpClient.remotePlayers, activeFocusPos);
+  remotePlayers.update(dt, elapsed, controller.activeMap, mpClient.remotePlayers, activeFocusPos, {
+    selfSlot: mpClient.selfSlot,
+    boatGroup: skiff.boatGroup,
+    isBoating: skiff.locomotionMode === 'boating',
+    boatSeat: controller.boatSeat,
+    ridingHostSlot: controller.ridingHostSlot
+  });
 
   let focusX = activeFocusPos.x;
   let focusY = skiff.locomotionMode === 'boating' ? 0 : activeFocusPos.y;

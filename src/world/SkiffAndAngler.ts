@@ -34,6 +34,8 @@ export class SkiffAndAngler {
 
   // 3D Outboard Motorboat assembly (shown when colorway === 'outboard-motorboat')
   public isMotorboat = false;
+  public boatSeat: 'driver' | 'passenger' = 'driver';
+  public hullOnlyHidden = false;
   public motorThrottle = 0;
   public motorSteer = 0;
   public motorSpeedNorm = 0;
@@ -47,6 +49,8 @@ export class SkiffAndAngler {
   private sideWakeRight!: THREE.Mesh;
   private tillerGripNode = new THREE.Object3D();
   private motorGripRightNode = new THREE.Object3D();
+  private motorPassengerLeftNode = new THREE.Object3D();
+  private motorPassengerRightNode = new THREE.Object3D();
 
   private anglerRig!: DetailedAnglerRig;
   private anglerPivot = new THREE.Group();
@@ -1111,7 +1115,10 @@ export class SkiffAndAngler {
 
     // Driver's right hand resting naturally forward on the bench/knee at the rear driver seat (z = -1.06)
     this.motorGripRightNode.position.set(0.26, 0.56, -0.82);
-    this.outboardMotorGroup.add(this.motorGripRightNode);
+    // Front/middle passenger bench hand rests (z = +0.20)
+    this.motorPassengerLeftNode.position.set(-0.24, 0.56, 0.44);
+    this.motorPassengerRightNode.position.set(0.24, 0.56, 0.44);
+    this.outboardMotorGroup.add(this.motorGripRightNode, this.motorPassengerLeftNode, this.motorPassengerRightNode);
   }
 
   private buildOars(): void {
@@ -1372,6 +1379,20 @@ export class SkiffAndAngler {
     return { biteRing, chevrons, arcMesh, churnFoam };
   }
 
+  public setHullOnlyHidden(hidden: boolean): void {
+    this.hullOnlyHidden = hidden;
+    this.rowboatHullGroup.visible = !hidden && !this.isMotorboat;
+    this.outboardMotorGroup.visible = !hidden && this.isMotorboat;
+    this.leftOarPivot.visible = !hidden && !this.isMotorboat;
+    this.rightOarPivot.visible = !hidden && !this.isMotorboat;
+    this.oarLocksGroup.visible = !hidden && !this.isMotorboat;
+  }
+
+  public setBoatSeat(seat: 'driver' | 'passenger'): void {
+    this.boatSeat = seat;
+    this.messengerPlayer.boatSeatZOffset = this.isMotorboat ? (seat === 'passenger' ? 0.28 : -0.98) : 0;
+  }
+
   public setColorway(id: SkiffColorwayId): void {
     const cw = SKIFF_COLORWAYS.find((c) => c.id === id) ?? SKIFF_COLORWAYS[0];
     this.hullMats.forEach((m) => m.color.setHex(cw.hullColor));
@@ -1381,12 +1402,8 @@ export class SkiffAndAngler {
     this.oarTipMat.color.setHex(cw.oarTipColor);
 
     this.isMotorboat = id === 'outboard-motorboat';
-    this.rowboatHullGroup.visible = !this.isMotorboat;
-    this.outboardMotorGroup.visible = this.isMotorboat;
-    this.leftOarPivot.visible = !this.isMotorboat;
-    this.rightOarPivot.visible = !this.isMotorboat;
-    this.oarLocksGroup.visible = !this.isMotorboat;
-    this.messengerPlayer.boatSeatZOffset = this.isMotorboat ? -0.98 : 0;
+    this.setHullOnlyHidden(this.hullOnlyHidden);
+    this.setBoatSeat(this.isMotorboat ? this.boatSeat : 'driver');
   }
 
   public setLure(id: LureId): void {
@@ -1686,8 +1703,8 @@ export class SkiffAndAngler {
       rig.lumbarSpine.rotation.y = spineTwist * 0.52;
       rig.chestGroup.rotation.y = spineTwist * 0.48;
 
-      // Scoot seat naturally across the wooden bench (rear stern bench when driving motorboat!)
-      const seatZOffset = this.isMotorboat ? -0.98 : 0;
+      // Scoot seat naturally across the wooden bench (rear stern bench for driver, front/mid bench for passenger!)
+      const seatZOffset = this.isMotorboat ? (this.boatSeat === 'passenger' ? 0.28 : -0.98) : 0;
       rig.root.position.z = -0.085 + seatZOffset + Math.cos(newPelvisYaw) * 0.055;
 
       const breath = Math.sin(elapsed * 2.15) * 0.014;
@@ -1887,12 +1904,17 @@ export class SkiffAndAngler {
         handleForwardFactor > 0
           ? Math.pow(handleForwardFactor, 0.85) * 0.32
           : -Math.pow(-handleForwardFactor, 0.82) * 0.22;
+      const isMotorDriver = this.isMotorboat && this.boatSeat === 'driver';
+      const isMotorPassenger = this.isMotorboat && this.boatSeat === 'passenger';
+
       const targetTorsoPitch = this.isMotorboat
         ? 0.06 - this.motorThrottle * 0.06
         : 0.05 + rowLean * this.oarActivity;
-      const targetTorsoYaw = this.isMotorboat
+      const targetTorsoYaw = isMotorDriver
         ? 0.22 - this.motorSteer * 0.16
-        : -this.rowTorsoTwist * strokeSin * 0.22 * this.oarActivity;
+        : isMotorPassenger
+          ? -this.motorSteer * 0.10
+          : -this.rowTorsoTwist * strokeSin * 0.22 * this.oarActivity;
 
       const stillSwivelingBack = Math.abs(this.shortestAngleDiff(0, rig.pelvisGroup.rotation.y)) > 0.28;
       const swingAct = setMultiSpinePose(targetTorsoYaw, targetTorsoPitch, 9.5, stillSwivelingBack);
@@ -1902,15 +1924,29 @@ export class SkiffAndAngler {
       rig.root.position.y = this.isMotorboat ? 0.44 : 0.44 + Math.max(0, -strokeCos) * 0.022 * this.oarActivity;
 
       const activeTotalPitch = rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
-      const idleLookYaw = this.isMotorboat
+      const idleLookYaw = isMotorDriver
         ? -0.18 - this.motorSteer * 0.20 + (1 - this.motorThrottle) * Math.sin(elapsed * 0.65) * 0.08
-        : (1 - this.oarActivity) * Math.sin(elapsed * 0.65) * 0.14 - this.rowTorsoTwist * 0.16 * this.oarActivity;
+        : isMotorPassenger
+          ? Math.sin(elapsed * 0.72) * 0.14 - this.motorSteer * 0.15
+          : (1 - this.oarActivity) * Math.sin(elapsed * 0.65) * 0.14 - this.rowTorsoTwist * 0.16 * this.oarActivity;
       rig.neckGroup.rotation.set(-activeTotalPitch * 0.22, idleLookYaw * 0.4, 0);
       rig.headGroup.rotation.set(-activeTotalPitch * 0.26, idleLookYaw * 0.6, Math.sin(elapsed * 0.9) * 0.025 * (1 - this.oarActivity));
 
       this.boatGroup.updateMatrixWorld(true);
-      const leftGripWorld = (this.isMotorboat ? this.tillerGripNode : this.leftGripNode).getWorldPosition(new THREE.Vector3());
-      const rightGripWorld = (this.isMotorboat ? this.motorGripRightNode : this.rightGripNode).getWorldPosition(new THREE.Vector3());
+      const leftGripWorld = (
+        isMotorDriver
+          ? this.tillerGripNode
+          : isMotorPassenger
+            ? this.motorPassengerLeftNode
+            : this.leftGripNode
+      ).getWorldPosition(new THREE.Vector3());
+      const rightGripWorld = (
+        isMotorDriver
+          ? this.motorGripRightNode
+          : isMotorPassenger
+            ? this.motorPassengerRightNode
+            : this.rightGripNode
+      ).getWorldPosition(new THREE.Vector3());
       const leftGripLocal = rig.chestGroup.worldToLocal(leftGripWorld.clone());
       const rightGripLocal = rig.chestGroup.worldToLocal(rightGripWorld.clone());
 
