@@ -1123,16 +1123,17 @@ export function buildVietnameseVillageAndPark(
   lampGlassMaterials.push(...villa.lampGlassMaterials);
   lampLights.push(...villa.lampLights);
 
-  // Connect West Promenade (2.24, 6.4) perpendicularly straight into the CENTER of the Villa's red-roofed gate!
-  const gateApproachX = villaX + Math.sin(villaYaw) * 10.6;
-  const gateApproachZ = villaZ + Math.cos(villaYaw) * 10.6;
-  const gateCenterX = villaX + Math.sin(villaYaw) * 7.8;
-  const gateCenterZ = villaZ + Math.cos(villaYaw) * 7.8;
+  // Connect West Promenade (2.24, 6.4) smoothly AROUND the Villa front fence and straight into the red gate!
+  // Monotonic gentle S-curve (ZERO hairpin self-intersection, clears the fence wall cleanly!)
+  const gateCenterX = villaX + Math.sin(villaYaw) * 7.9;
+  const gateCenterZ = villaZ + Math.cos(villaYaw) * 7.9;
+  const gateFrontOutsideX = villaX + Math.sin(villaYaw) * 10.2;
+  const gateFrontOutsideZ = villaZ + Math.cos(villaYaw) * 10.2;
   buildTiledPath(
     [
       getShorePoint(2.24, 6.4),
-      getShorePoint(2.33, 6.2),
-      [gateApproachX, gateApproachZ],
+      getShorePoint(2.30, 5.4),
+      [gateFrontOutsideX, gateFrontOutsideZ],
       [gateCenterX, gateCenterZ]
     ],
     2.6,
