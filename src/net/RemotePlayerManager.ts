@@ -167,6 +167,19 @@ export class RemotePlayerManager {
     this.entities.delete(id);
   }
 
+  public getRemoteBoatTransform(playerId: string): {
+    boatGroup: THREE.Group;
+    speedNorm: number;
+  } | null {
+    const ent = this.entities.get(playerId);
+    if (!ent || !ent.root.visible) return null;
+    const spd = Math.hypot(ent.velBoatX, ent.velBoatZ);
+    return {
+      boatGroup: ent.skiff.boatGroup,
+      speedNorm: THREE.MathUtils.clamp(spd / 8.0, 0, 1)
+    };
+  }
+
   public showChatBubble(playerId: string, text: string): void {
     const ent = this.entities.get(playerId);
     if (!ent) return;
@@ -447,15 +460,16 @@ export class RemotePlayerManager {
       sk.setHullOnlyHidden(shouldHideRemoteHull);
 
       if (isRidingLocalBoat && localBoatInfo && localBoatInfo.isBoating && localBoatInfo.boatSeat === 'driver') {
-        // Lock passenger riding on OUR motorboat directly onto our boatGroup for 0ms jitter & synced waves!
-        sk.boatGroup.position.x = localBoatInfo.boatGroup.position.x;
-        sk.boatGroup.position.z = localBoatInfo.boatGroup.position.z;
-        sk.boatGroup.rotation.y = localBoatInfo.boatGroup.rotation.y;
+        // Lock passenger riding on OUR motorboat directly onto our boatGroup (position + full 3D wave pitch/roll!)
+        sk.externalBoatTransformLocked = true;
+        sk.boatGroup.position.copy(localBoatInfo.boatGroup.position);
+        sk.boatGroup.rotation.copy(localBoatInfo.boatGroup.rotation);
       } else if (localIsDrivingThisRemoteBoat && localBoatInfo) {
-        sk.boatGroup.position.x = localBoatInfo.boatGroup.position.x;
-        sk.boatGroup.position.z = localBoatInfo.boatGroup.position.z;
-        sk.boatGroup.rotation.y = localBoatInfo.boatGroup.rotation.y;
+        sk.externalBoatTransformLocked = true;
+        sk.boatGroup.position.copy(localBoatInfo.boatGroup.position);
+        sk.boatGroup.rotation.copy(localBoatInfo.boatGroup.rotation);
       } else {
+        sk.externalBoatTransformLocked = false;
         sk.boatGroup.position.x = ent.curBoatPos.x;
         sk.boatGroup.position.z = ent.curBoatPos.z;
         sk.boatGroup.rotation.y = curBoatYaw;

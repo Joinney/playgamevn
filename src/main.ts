@@ -668,6 +668,30 @@ function animate(): void {
     accountModal.isOpen();
   controller.update(dt, elapsed, anyModalBlocking);
 
+  // Update remote players BEFORE locking passenger seat so the passenger copies the exact 60FPS interpolated driver boat!
+  const preFocusPos = skiff.getActiveFocusWorldPos();
+  if (frameCounter % 30 === 0) {
+    mpClient.pruneStalePlayers();
+  }
+  remotePlayers.update(dt, elapsed, controller.activeMap, mpClient.remotePlayers, preFocusPos, {
+    selfSlot: mpClient.selfSlot,
+    boatGroup: skiff.boatGroup,
+    isBoating: skiff.locomotionMode === 'boating',
+    boatSeat: controller.boatSeat,
+    ridingHostSlot: controller.ridingHostSlot
+  });
+
+  // If riding as a passenger on a friend's motorboat, lock directly to their 60FPS interpolated boatGroup (ZERO jitter!)
+  const passengerAnchorId = controller.getActiveRemoteAnchorId();
+  if (passengerAnchorId) {
+    const remoteBoat = remotePlayers.getRemoteBoatTransform(passengerAnchorId);
+    if (remoteBoat) {
+      controller.syncPassengerFromRemoteBoat(remoteBoat.boatGroup, remoteBoat.speedNorm, dt);
+    }
+  } else {
+    skiff.externalBoatTransformLocked = false;
+  }
+
   const lanternStrength =
     controller.tod === 'starlight'
       ? 0.95
@@ -718,16 +742,6 @@ function animate(): void {
     boatSeat: controller.boatSeat,
     boatHostSlot: controller.ridingHostSlot,
     seatSwapNonce: controller.seatSwapNonce
-  });
-  if (frameCounter % 30 === 0) {
-    mpClient.pruneStalePlayers();
-  }
-  remotePlayers.update(dt, elapsed, controller.activeMap, mpClient.remotePlayers, activeFocusPos, {
-    selfSlot: mpClient.selfSlot,
-    boatGroup: skiff.boatGroup,
-    isBoating: skiff.locomotionMode === 'boating',
-    boatSeat: controller.boatSeat,
-    ridingHostSlot: controller.ridingHostSlot
   });
 
   let focusX = activeFocusPos.x;

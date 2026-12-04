@@ -242,6 +242,29 @@ export class FishingController {
     this.mpClient = client;
   }
 
+  public getActiveRemoteAnchorId(): string | null {
+    if (!this.mpClient || this.skiff.locomotionMode !== 'boating' || !this.skiff.isMotorboat) return null;
+    if (this.boatSeat !== 'passenger') return null;
+    const partner = this.findBoatPartner();
+    if (partner && (partner.boatSeat ?? 'driver') === 'driver') return partner.id;
+    return this.ridingHostPlayerId;
+  }
+
+  public syncPassengerFromRemoteBoat(remoteBoatGroup: THREE.Group, speedNorm: number, dt: number): void {
+    this.skiff.externalBoatTransformLocked = true;
+    this.skiff.setHullOnlyHidden(true);
+    this.skiff.boatGroup.position.copy(remoteBoatGroup.position);
+    this.skiff.boatGroup.rotation.copy(remoteBoatGroup.rotation);
+    this.skiff.boatGroup.updateMatrixWorld(true);
+
+    this.skiff.motorSpeedNorm += (speedNorm - this.skiff.motorSpeedNorm) * Math.min(1, dt * 6.0);
+    this.skiff.motorThrottle = this.skiff.motorSpeedNorm;
+    if (this.mode === 'play') {
+      const partner = this.findBoatPartner();
+      const driverActive = Boolean(partner && (partner.boatSeat ?? 'driver') === 'driver');
+      this.sound.updateMotorboatEngine(driverActive, this.skiff.motorSpeedNorm * 0.85, dt);
+    }
+  }
   public isBoatVisibleOnWater(): boolean {
     return this.boatSummoned && this.activeMap === 'outdoor-cove' && this.ridingHostPlayerId === null;
   }
@@ -1983,8 +2006,9 @@ export class FishingController {
 
     // 3. Hull ownership & passenger tracking:
     //    - Active DRIVER renders the boat hull & runs physics
-    //    - PASSENGER hides duplicate hull and smoothly locks onto the driver's (or host's) boat!
+    //    - PASSENGER hides duplicate hull; main.ts copies the exact 60FPS interpolated driver boatGroup!
     if (this.boatSeat === 'driver') {
+      this.skiff.externalBoatTransformLocked = false;
       this.skiff.setHullOnlyHidden(false);
       return;
     }
@@ -1998,27 +2022,12 @@ export class FishingController {
           : null;
 
     if (anchor) {
+      // Exact 60FPS position/rotation copy happens in main.ts via syncPassengerFromRemoteBoat() right after remotePlayers.update()
+      // so there is ZERO 20Hz network-step jitter!
       this.skiff.setHullOnlyHidden(true);
-      const alpha = 1 - Math.exp(-22.0 * dt);
-      boat.position.x = THREE.MathUtils.lerp(boat.position.x, anchor.boatX, alpha);
-      boat.position.z = THREE.MathUtils.lerp(boat.position.z, anchor.boatZ, alpha);
-      const yawDiff = this.wrapAngle(anchor.boatYaw - boat.rotation.y);
-      boat.rotation.y += yawDiff * alpha;
-
-      const moveDist = Math.hypot(anchor.boatX - this.lastPartnerBoatX, anchor.boatZ - this.lastPartnerBoatZ);
-      this.lastPartnerBoatX = anchor.boatX;
-      this.lastPartnerBoatZ = anchor.boatZ;
-      const approxSpeed = dt > 0.001 ? Math.min(10, moveDist / dt) : 0;
-      const spdNorm = THREE.MathUtils.clamp(approxSpeed / 8.5, 0, 1);
-      this.skiff.motorSpeedNorm += (spdNorm - this.skiff.motorSpeedNorm) * Math.min(1, dt * 6.0);
-      this.skiff.motorThrottle = spdNorm;
-
-      const driverActive = Boolean(partner && (partner.boatSeat ?? 'driver') === 'driver');
-      if (this.mode === 'play') {
-        this.sound.updateMotorboatEngine(driverActive, spdNorm * 0.85, dt);
-      }
     } else {
       // Sitting alone in the front seat of our OWN parked motorboat!
+      this.skiff.externalBoatTransformLocked = false;
       this.skiff.setHullOnlyHidden(false);
       this.skiff.motorThrottle += (0 - this.skiff.motorThrottle) * Math.min(1, dt * 6.0);
       this.skiff.motorSpeedNorm += (0 - this.skiff.motorSpeedNorm) * Math.min(1, dt * 6.0);
