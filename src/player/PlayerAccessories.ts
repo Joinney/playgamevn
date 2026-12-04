@@ -1220,11 +1220,11 @@ export function buildBunFreeHair5BaseGeometry(
     const cz = (pA.z + pB.z + pC.z) / 3;
     triN.subVectors(pB, pA).cross(new THREE.Vector3().subVectors(pC, pA));
     if (triN.lengthSq() > 1e-12) triN.normalize();
-    // Strip the underside neck-closing cap of `hair5.drc` so stretching NEVER creates a "bib/beard" under the chin!
+    // Strip the underside neck/jaw-closing cap of `hair5.drc` cleanly so NO jagged flap hangs under the jaw/chin!
     const isUnderChinCap =
-      cy < headCenter.y - headR * 0.35 &&
-      Math.abs(cx - headCenter.x) < headR * 0.65 &&
-      (triN.y < -0.52 || cz > headCenter.z - headR * 0.25);
+      cy < headCenter.y - headR * 0.28 &&
+      Math.abs(cx - headCenter.x) < headR * 0.78 &&
+      (triN.y < -0.45 || cz > headCenter.z - headR * 0.16);
     if (isUnderChinCap) continue;
     curIndices.push(i0, i1, i2);
   }
@@ -1394,24 +1394,22 @@ export function buildBunFreeHair5BaseGeometry(
     let ny = stretchedY;
     let nz = pz + dirZ * radialDelta - backClear;
 
-    // Anti-clipping neck & torso guard: push ONLY backward (-Z) and outward (±X), NEVER forward (+Z) over the chest!
-    if (ny < headCenter.y - headR * 0.50) {
-      const torsoT = THREE.MathUtils.clamp((headCenter.y - headR * 0.50 - ny) / (headR * 1.8), 0, 1);
-      const minRadX = headR * THREE.MathUtils.lerp(0.58, 1.18, Math.pow(torsoT, 0.72));
-      const minRadZ = headR * THREE.MathUtils.lerp(0.58, 1.02, Math.pow(torsoT, 0.75));
+    // Smooth continuous anti-clipping neck & torso guard (zero sharp branch step along jaw/shoulders!)
+    if (ny < headCenter.y - headR * 0.48) {
+      const torsoT = THREE.MathUtils.clamp((headCenter.y - headR * 0.48 - ny) / (headR * 1.8), 0, 1);
+      const minRadX = headR * THREE.MathUtils.lerp(0.60, 1.22, Math.pow(torsoT, 0.72));
+      const minRadZ = headR * THREE.MathUtils.lerp(0.58, 1.04, Math.pow(torsoT, 0.75));
       const tx = nx - headCenter.x;
       const tz = nz - (headCenter.z - headR * 0.06);
       const ellip = Math.hypot(tx / minRadX, tz / minRadZ);
       if (ellip < 1.0 && ellip > 1e-4) {
-        if (Math.abs(tx) < minRadX * 0.72) {
-          // Center neck/back region: ALWAYS route strictly BEHIND the neck/back (-Z), never in front of the chest!
-          const backZ = -Math.sqrt(Math.max(0.01, 1.0 - Math.min(0.98, (tx / minRadX) ** 2))) * minRadZ * 1.06;
-          nz = Math.min(nz, headCenter.z - headR * 0.06 + backZ);
-        } else {
-          // Side hair locks: push gently outward around the shoulders (±X)
-          const signX = tx >= 0 ? 1 : -1;
-          nx = headCenter.x + signX * Math.max(Math.abs(tx), minRadX * 1.04);
-        }
+        // Smoothly push outward & slightly backward along the surface normal (never forward into the chest!)
+        const backWeight = 1.0 - THREE.MathUtils.smoothstep(Math.abs(tx) / minRadX, 0.35, 0.85);
+        const push = 1.05 / ellip;
+        const pushedX = headCenter.x + tx * push;
+        const pushedZ = headCenter.z - headR * 0.06 + Math.min(tz * push, -minRadZ * 0.22 * backWeight);
+        nx = THREE.MathUtils.lerp(pushedX, headCenter.x + tx, backWeight * 0.5);
+        nz = Math.min(nz, pushedZ);
       }
     }
 
