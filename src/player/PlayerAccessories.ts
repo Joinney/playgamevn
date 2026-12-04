@@ -1312,9 +1312,9 @@ export function buildBunFreeHair5BaseGeometry(
     curIndices.push(i0, i1, i2);
   }
 
-  // Smoothly clamp any welded bun protrusions onto the rounded crown dome
+  // Smoothly blend any welded bun protrusions onto the rounded crown dome using C1-continuous smoothstep (ZERO horizontal crease or top nubs!)
   const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.04, headCenter.z - headR * 0.02);
-  const maxDomeR = headR * 1.13;
+  const maxDomeR = headR * 1.085;
   const positions: number[] = Array.from(posAttr.array as ArrayLike<number>);
   const uvAttr = geo.attributes.uv as THREE.BufferAttribute | undefined;
   const uvs: number[] = uvAttr ? Array.from(uvAttr.array as ArrayLike<number>) : new Array((positions.length / 3) * 2).fill(0);
@@ -1330,11 +1330,15 @@ export function buildBunFreeHair5BaseGeometry(
     const pz = positions[i * 3 + 2];
     const dy = py - headCenter.y;
     const dx = Math.abs(px - headCenter.x);
-    if (dy > headR * 0.32 && dx > headR * 0.36) {
+    const bunMask =
+      THREE.MathUtils.smoothstep(dy, headR * 0.10, headR * 0.42) *
+      THREE.MathUtils.smoothstep(dx, headR * 0.22, headR * 0.48);
+    if (bunMask > 0.001) {
       tmp.set(px - domeCenter.x, py - domeCenter.y, pz - domeCenter.z);
       const dist = tmp.length();
       if (dist > maxDomeR) {
-        tmp.multiplyScalar(maxDomeR / dist);
+        const targetDist = THREE.MathUtils.lerp(dist, maxDomeR, bunMask);
+        tmp.multiplyScalar(targetDist / dist);
         positions[i * 3] = domeCenter.x + tmp.x;
         positions[i * 3 + 1] = domeCenter.y + tmp.y;
         positions[i * 3 + 2] = domeCenter.z + tmp.z;
@@ -1470,8 +1474,8 @@ export function buildBunFreeHair5BaseGeometry(
     const flute = Math.cos(phi * 9.0 + Math.sin(u * Math.PI * 2.3) * 0.9) * headR * 0.052 * u;
 
     const radialDelta = (earCoverSwell + shoulderSwell - tipCurlIn + sWave + flute) * weight;
-    // Generous torso, shoulder-sleeve & backpack clearance so hair drapes cleanly OUTSIDE clothes (ZERO poke-through!)
-    const backClear = backBias * headR * (0.72 * Math.sin(u * Math.PI * 0.84) + 0.42 * u) * regionMask;
+    // Natural back & shoulder clearance (close to nape without sticking out like a rigid wedge, still clearing shirt!)
+    const backClear = backBias * headR * (0.46 * Math.sin(u * Math.PI * 0.84) + 0.28 * u) * regionMask;
 
     let nx = px + dirX * radialDelta;
     let ny = stretchedY;
@@ -1480,8 +1484,8 @@ export function buildBunFreeHair5BaseGeometry(
     // Smooth continuous anti-clipping neck, jacket-shoulder & back guard (zero sleeve/shirt poke-through!)
     if (ny < headCenter.y - headR * 0.42) {
       const torsoT = THREE.MathUtils.clamp((headCenter.y - headR * 0.42 - ny) / (headR * 1.60), 0, 1);
-      const minRadX = headR * THREE.MathUtils.lerp(0.68, 1.66, Math.pow(torsoT, 0.62));
-      const minRadZ = headR * THREE.MathUtils.lerp(0.66, 1.38, Math.pow(torsoT, 0.65));
+      const minRadX = headR * THREE.MathUtils.lerp(0.68, 1.54, Math.pow(torsoT, 0.65));
+      const minRadZ = headR * THREE.MathUtils.lerp(0.66, 1.24, Math.pow(torsoT, 0.68));
       const tx = nx - headCenter.x;
       const tz = nz - (headCenter.z - headR * 0.06);
       const ellip = Math.hypot(tx / minRadX, tz / minRadZ);
@@ -1527,7 +1531,8 @@ export function buildBunFreeHair5BaseGeometry(
     uvs[i * 2 + 1] = THREE.MathUtils.clamp((topUvY - uy) / uvSpanY, 0, 1);
   }
 
-  // 5. Gentle 2-pass Laplacian smoothing on the upper-crown bun-removal zone so the top dome is 100% baby-smooth!
+  // 5. Smooth 4-pass Laplacian smoothing across the entire upper-crown & upper-back transition
+  //    (eliminates the horizontal crown seam & top spiky tufts completely while preserving front bangs!)
   const vCount = positions.length / 3;
   const neighbors: Set<number>[] = Array.from({ length: vCount }, () => new Set<number>());
   for (let i = 0; i < curIndices.length; i += 3) {
@@ -1536,12 +1541,13 @@ export function buildBunFreeHair5BaseGeometry(
     neighbors[b].add(a); neighbors[b].add(c);
     neighbors[c].add(a); neighbors[c].add(b);
   }
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const nextPos = positions.slice();
     for (let i = 0; i < vCount; i++) {
       const dy = positions[i * 3 + 1] - headCenter.y;
-      const dx = Math.abs(positions[i * 3] - headCenter.x);
-      if (dy > headR * 0.26 && dx > headR * 0.26 && neighbors[i].size >= 3) {
+      const dz = positions[i * 3 + 2] - headCenter.z;
+      const isFrontBang = dz > headR * 0.35 && dy < headR * 0.55;
+      if (!isFrontBang && dy > headR * 0.04 && neighbors[i].size >= 3) {
         let sx = 0, sy = 0, sz = 0;
         for (const n of neighbors[i]) {
           sx += positions[n * 3];
@@ -1549,9 +1555,9 @@ export function buildBunFreeHair5BaseGeometry(
           sz += positions[n * 3 + 2];
         }
         const inv = 1 / neighbors[i].size;
-        nextPos[i * 3] = positions[i * 3] * 0.55 + sx * inv * 0.45;
-        nextPos[i * 3 + 1] = positions[i * 3 + 1] * 0.55 + sy * inv * 0.45;
-        nextPos[i * 3 + 2] = positions[i * 3 + 2] * 0.55 + sz * inv * 0.45;
+        nextPos[i * 3] = positions[i * 3] * 0.50 + sx * inv * 0.50;
+        nextPos[i * 3 + 1] = positions[i * 3 + 1] * 0.50 + sy * inv * 0.50;
+        nextPos[i * 3 + 2] = positions[i * 3 + 2] * 0.50 + sz * inv * 0.50;
       }
     }
     for (let i = 0; i < positions.length; i++) positions[i] = nextPos[i];
@@ -1618,32 +1624,32 @@ export function createLongWavyChestnutHairGroup(
   };
 
   // Build ONLY the two delicate, face-hugging female side-locks (`tóc mai nữ hai bên`)
-  // rooted deeply inside the temple hairline and resting FLUSH along the cheek in front of each ear!
+  // rooted DEEPLY INSIDE the upper temple (`0.56 * headR`, `y = +0.58 * headR`, `z = +0.08 * headR`)
+  // so they emerge seamlessly from inside the crown with ZERO visible seam, bridging the ear/cheek cleanly!
   for (const side of [-1, 1] as const) {
     // Primary cheek-hugging side-lock (`tóc mai nữ ôm sát má trước tai`)
     const ptsMain: THREE.Vector3[] = [];
     for (let k = 0; k <= 12; k++) {
       const t = k / 12;
-      // Starts deep inside temple (`0.68*headR`, `y=+0.42*headR`) -> glides flush along cheek -> curves softly inward at jaw
-      const jawTuck = Math.pow(Math.max(0, t - 0.35) / 0.65, 1.8) * 0.024;
-      const x = side * headR * THREE.MathUtils.lerp(0.70, 0.84, Math.sin(t * Math.PI * 0.60)) - side * jawTuck;
-      const y = headR * 0.42 - t * (headR * 1.62);
-      const z = headR * THREE.MathUtils.lerp(0.18, 0.46, Math.sin(t * Math.PI * 0.72));
+      const jawTuck = Math.pow(Math.max(0, t - 0.45) / 0.55, 1.8) * 0.022;
+      const x = side * headR * THREE.MathUtils.lerp(0.56, 0.88, Math.sin(t * Math.PI * 0.62)) - side * jawTuck;
+      const y = headR * 0.58 - t * (headR * 1.72);
+      const z = headR * THREE.MathUtils.lerp(0.08, 0.38, Math.sin(t * Math.PI * 0.72));
       ptsMain.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsMain, 0.020, 0.010, 24, 10));
+    addMesh(buildSculptedHairLockGeometry(ptsMain, 0.024, 0.012, 24, 10));
 
-    // Delicate inner wisp hugging just in front of the primary lock
+    // Delicate inner wisp hugging just along the front cheekbone
     const ptsWisp: THREE.Vector3[] = [];
     for (let k = 0; k <= 10; k++) {
       const t = k / 10;
-      const jawTuck = Math.pow(Math.max(0, t - 0.35) / 0.65, 1.8) * 0.020;
-      const x = side * headR * THREE.MathUtils.lerp(0.68, 0.79, Math.sin(t * Math.PI * 0.60)) - side * jawTuck;
-      const y = headR * 0.44 - t * (headR * 1.28);
-      const z = headR * THREE.MathUtils.lerp(0.28, 0.54, Math.sin(t * Math.PI * 0.75));
+      const jawTuck = Math.pow(Math.max(0, t - 0.45) / 0.55, 1.8) * 0.018;
+      const x = side * headR * THREE.MathUtils.lerp(0.54, 0.82, Math.sin(t * Math.PI * 0.62)) - side * jawTuck;
+      const y = headR * 0.56 - t * (headR * 1.40);
+      const z = headR * THREE.MathUtils.lerp(0.16, 0.46, Math.sin(t * Math.PI * 0.74));
       ptsWisp.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsWisp, 0.013, 0.006, 20, 8));
+    addMesh(buildSculptedHairLockGeometry(ptsWisp, 0.015, 0.007, 20, 8));
   }
 
   return g;
