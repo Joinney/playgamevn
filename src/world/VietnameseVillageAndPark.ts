@@ -925,11 +925,11 @@ export function buildVietnameseVillageAndPark(
   buildTiledPath(promenadePoints, 3.4, false, true, 0.0);
 
   // 3 Sculpted Stone Beach Staircases descending from Lower Promenade (y=1.15m) -> Sandy Beach (y=0.08m)
-  // Cleanly positioned in open shore gaps (well clear of SE campsite & SW boulders!)
-  for (const beachAng of [0.98, 1.50, 1.98]) {
+  // Aligned 100% STRAIGHT on the exact same radial axes as the Terrace Staircases (0.84, 1.50, 2.06)!
+  for (const beachAng of [0.84, 1.50, 2.06]) {
     const topPt = getShorePoint(beachAng, 4.9);
     const botPt = getShorePoint(beachAng, 1.2);
-    buildStoneStaircase(topPt, botPt, 2.4, 7);
+    buildStoneStaircase(topPt, botPt, 2.6, 7);
   }
 
   // =========================================================================
@@ -942,8 +942,8 @@ export function buildVietnameseVillageAndPark(
 
   const terraceStairAngles = [0.44, 0.84, 1.50, 2.06];
   for (const sAng of terraceStairAngles) {
-    // Flush walkway from Promenade (6.4m) to base of stairs (9.1m) — zero raised curb!
-    buildTiledPath([getShorePoint(sAng, 6.4), getShorePoint(sAng, 9.1)], 2.6, false, false, 0.008);
+    // Flush walkway starting cleanly at Promenade inner edge (7.9m) -> base of stairs (9.1m) (zero inner seam!)
+    buildTiledPath([getShorePoint(sAng, 7.9), getShorePoint(sAng, 9.1)], 2.6, false, false, 0.004);
     // Grounded 5-step stone staircase climbing the embankment (9.0m -> 12.8m)
     buildStoneStaircase(getShorePoint(sAng, 9.0), getShorePoint(sAng, 12.8), 2.6, 5);
   }
