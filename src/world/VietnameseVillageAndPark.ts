@@ -935,8 +935,8 @@ export function buildVietnameseVillageAndPark(
   const eastMid = getShorePoint(0.48, 16.4);
   buildTiledPath([eastTop, eastMid, getParkRimPoint(eastMid[0], eastMid[1])], 2.6, false, true, 0.0);
 
-  // Connect Staircase (0.84) straight up into the Village Main Alley (0.84, 17.5) — ZERO path crossing!
-  buildTiledPath([getShorePoint(0.84, 12.7), getShorePoint(0.84, 17.6)], 2.6, true, false, 0.014);
+  // Connect Staircase (0.84) straight up into the Village Main Alley (0.84, 16.4) — ZERO path crossing!
+  buildTiledPath([getShorePoint(0.84, 12.7), getShorePoint(0.84, 16.5)], 2.6, true, false, 0.014);
 
   // Deep grounded circular park plaza terrace — sits +0.025m ABOVE incoming path edges so ZERO curb lines cross inside!
   const plazaTex = createVietnameseSidewalkTexture();
@@ -1027,7 +1027,7 @@ export function buildVietnameseVillageAndPark(
     [0.34, 12.2, 1.16, true],
     [1.02, 14.2, 1.15, false],
     [2.20, 11.4, 1.20, true],
-    [1.56, 27.2, 1.28, false]
+    [1.56, 29.2, 1.28, false]
   ];
   for (const [a, extra, sc, flamb] of treeSpecs) {
     const [tx, tz] = getShorePoint(a, extra);
@@ -1035,50 +1035,57 @@ export function buildVietnameseVillageAndPark(
   }
 
   // =========================================================================
-  // 4. UPPER VILLAGE MAIN TERRACOTTA ALLEY (y = 1.68m, extra = 17.5m)
+  // 4. UPPER VILLAGE MAIN TERRACOTTA ALLEY (y = 1.68m, extra = 16.4m)
   //    100% Continuous, Closed Loop: West Stair (2.06) -> Center (1.50) -> Stair (0.84) -> Park Plaza Rim!
+  //    Leaves a clean 3.4m lakeside garden strip in front and 2.1m private front-yard walkways to Row A!
   // =========================================================================
-  const laneEntryNearPark = getShorePoint(0.84, 17.6);
+  const laneEntryNearPark = getShorePoint(0.84, 16.5);
   const villageMainLane: [number, number][] = [
     getShorePoint(2.06, 12.7),
-    getShorePoint(2.02, 17.2),
-    getShorePoint(1.80, 17.5),
-    getShorePoint(1.50, 17.5),
-    getShorePoint(1.22, 17.5),
+    getShorePoint(2.02, 16.2),
+    getShorePoint(1.80, 16.4),
+    getShorePoint(1.50, 16.4),
+    getShorePoint(1.22, 16.4),
     laneEntryNearPark,
     getParkRimPoint(laneEntryNearPark[0], laneEntryNearPark[1])
   ];
   buildTiledPath(villageMainLane, 3.2, true, true, 0.008);
 
-  // Connect Central Staircase (1.50, 12.7) straight into Village Main Alley (1.50, 17.5) — flush, zero ring!
+  // Connect Central Staircase (1.50, 12.7) straight into Village Main Alley (1.50, 16.4) — flush, zero ring!
   buildTiledPath(
-    [getShorePoint(1.50, 12.7), getShorePoint(1.50, 17.5)],
+    [getShorePoint(1.50, 12.7), getShorePoint(1.50, 16.4)],
     2.6,
     true,
     false,
     0.014
   );
 
-  // Village alley lamps (cleanly positioned on the inner grass verge, zero house collision)
+  // Village alley lamps & scenic lakeside-facing benches along the open garden verge (extra = 13.8m)
+  // Guaranteed 100% clear of paths (14.8m..18.0m), retaining wall (10.6m..11.4m), and staircases!
   for (const [a, extra, lit] of [
-    [1.92, 15.6, true],
-    [1.62, 15.6, false],
-    [1.36, 15.6, true],
-    [1.06, 15.6, false]
+    [1.92, 13.8, true],
+    [1.64, 13.8, false],
+    [1.36, 13.8, true],
+    [1.06, 13.8, false]
   ] as [number, number, boolean][]) {
     const [lx, lz] = getShorePoint(a, extra);
     addStreetLamp(lx, lz, lit);
+  }
+  for (const vbAng of [1.20, 1.78]) {
+    const [vbx, vbz] = getShorePoint(vbAng, 13.8);
+    addParkBench(vbx, vbz, Math.atan2(-vbx, -vbz));
   }
 
   // Warm Vietnamese pastel wall palette (`vàng phố cổ, trắng kem, xanh cốm, cam đào, xanh nhạt`)
   const wallPalette = [0xf2dfaa, 0xf5eee0, 0xd7e8d4, 0xf5d6bf, 0xd5e4ee, 0xefe0b9];
 
-  // Row A: 8 spacious, detailed Vietnamese houses lining the outer side of the Village Alley (`extra = 23.2m`)
-  // Each house has its own private terracotta walkway connecting directly into the Village Alley!
+  // 8 spacious, detailed Vietnamese houses lining the outer side of the Village Alley (`extra = 24.4m`)
+  // Exact clearance: Alley outer edge = 18.0m | Garden gate = 20.1m | Porch = 21.0m | House body = 22.3m..26.5m
+  // -> ZERO house, porch, step, or fence EVER touches or overlaps the walkway!
   const outerAngles = [1.02, 1.16, 1.30, 1.44, 1.58, 1.72, 1.86, 2.00];
   outerAngles.forEach((a, idx) => {
-    const [hx, hz] = getShorePoint(a, 23.2);
-    const lanePt = getShorePoint(a, 17.5);
+    const [hx, hz] = getShorePoint(a, 24.4);
+    const lanePt = getShorePoint(a, 16.4);
     const faceLaneYaw = Math.atan2(lanePt[0] - hx, lanePt[1] - hz);
     const twoStory = idx % 2 === 1;
     addVietnameseHouse(
@@ -1091,28 +1098,6 @@ export function buildVietnameseVillageAndPark(
       wallPalette[idx % wallPalette.length],
       twoStory,
       idx % 2 === 0,
-      lanePt
-    );
-  });
-
-  // Row B: 3 charming boutique lakeside-view houses tucked in the wide open gaps (`extra = 13.8m`)
-  // Well clear of all staircases (0.84, 1.50, 2.08) and connected directly to the Village Alley!
-  const innerAngles = [1.18, 1.74, 1.92];
-  innerAngles.forEach((a, idx) => {
-    const [hx, hz] = getShorePoint(a, 13.8);
-    const lanePt = getShorePoint(a, 17.4);
-    const faceAlleyYaw = Math.atan2(lanePt[0] - hx, lanePt[1] - hz);
-    const twoStory = idx === 1;
-    addVietnameseHouse(
-      hx,
-      hz,
-      faceAlleyYaw,
-      4.0,
-      3.6,
-      twoStory ? 4.8 : 3.15,
-      wallPalette[(idx + 2) % wallPalette.length],
-      twoStory,
-      false,
       lanePt
     );
   });
