@@ -130,6 +130,24 @@ export function buildCityAndFarmExpansion(
   windowMaterials.push(sharedWinMat);
 
   /**
+   * Computes the EXACT 90-degree outward normal yaw perpendicular to the white lakeside promenade at `ang`
+   * so every T-junction ("ngã ba") meets the lakeside promenade at a crisp, symmetrical 90-degree right angle!
+   */
+  const getPerpendicularOutwardYaw = (ang: number, cx: number, cz: number): number => {
+    const [pPrevX, pPrevZ] = getShorePoint(ang - 0.08, 6.4);
+    const [pNextX, pNextZ] = getShorePoint(ang + 0.08, 6.4);
+    const tanX = pNextX - pPrevX;
+    const tanZ = pNextZ - pPrevZ;
+    let outX = tanZ;
+    let outZ = -tanX;
+    if (outX * cx + outZ * cz < 0) {
+      outX = -outX;
+      outZ = -outZ;
+    }
+    return Math.atan2(outX, outZ);
+  };
+
+  /**
    * Builds a pair of smooth concave quarter-circle T-junction corner fillets (`bo góc ngã ba`)
    * flaring seamlessly from a branch road's sides (`+-halfRoadW`) out along the main promenade curb (`zBase`).
    */
@@ -144,13 +162,11 @@ export function buildCityAndFarmExpansion(
       const shape = new THREE.Shape();
       const xInner = side * halfRoadW;
       const xOuter = side * (halfRoadW + flareRadius);
-      // Right-angle corner at (xInner, zBase), curving smoothly to (xOuter, zBase) and (xInner, zBase + flareRadius)
       shape.moveTo(xInner, zBase);
       shape.lineTo(xOuter, zBase);
-      const segs = 10;
+      const segs = 12;
       for (let i = 0; i <= segs; i++) {
         const a = (i / segs) * (Math.PI * 0.5);
-        // Quarter-circle arc centered at (xOuter, zBase + flareRadius)
         const cx = xOuter - side * Math.sin(a) * flareRadius;
         const cz = zBase + flareRadius - Math.cos(a) * flareRadius;
         shape.lineTo(cx, cz);
@@ -159,7 +175,7 @@ export function buildCityAndFarmExpansion(
       const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: false });
       geo.rotateX(Math.PI / 2);
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.y = 0.025;
+      mesh.position.y = 0.012;
       mesh.receiveShadow = true;
       g.add(mesh);
     }
@@ -172,12 +188,9 @@ export function buildCityAndFarmExpansion(
   {
     const cityAng = 3.10;
     const [startX, startZ] = getShorePoint(cityAng, 6.4);
-    const [endX, endZ] = getShorePoint(cityAng, 33.0);
-    const dx = endX - startX;
-    const dz = endZ - startZ;
-    const roadLen = Math.hypot(dx, dz);
-    const roadYaw = Math.atan2(dx, dz); // local +Z points outward toward the City!
-    const roadY = getGroundY((startX + endX) * 0.5, (startZ + endZ) * 0.5) + 0.056;
+    const roadLen = 26.6;
+    const roadYaw = getPerpendicularOutwardYaw(cityAng, startX, startZ);
+    const roadY = getGroundY(startX, startZ) + 0.056;
 
     const cityGroup = new THREE.Group();
     cityGroup.position.set(startX, roadY, startZ);
@@ -190,23 +203,22 @@ export function buildCityAndFarmExpansion(
       return [startX + lx * cos + lz * sin, startZ - lx * sin + lz * cos];
     };
 
-    // Main urban asphalt avenue (width 5.2m) starting flush at the outer edge of the white promenade (`lz = 1.60m`)
-    // + smooth concave quarter-circle T-junction fillets (`bo góc ngã ba`) on both sides!
+    // Main urban asphalt avenue (width 5.2m) meeting the white promenade at an EXACT 90-degree T-junction!
     const asphaltTex = createRoadAsphaltTexture();
     asphaltTex.repeat.set(1, Math.max(4, Math.round(roadLen / 4.2)));
     const asphaltMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.85 });
-    const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, roadLen - 1.55), asphaltMat);
-    roadMesh.position.set(0, -0.045, 1.55 + (roadLen - 1.55) * 0.5);
+    const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, roadLen - 1.45), asphaltMat);
+    roadMesh.position.set(0, -0.055, 1.45 + (roadLen - 1.45) * 0.5);
     roadMesh.receiveShadow = true;
     cityGroup.add(roadMesh);
 
-    // Smooth curved T-junction corner fillets (sidewalks flaring gracefully into the white promenade outer edge!)
-    cityGroup.add(createTJunctionCornerFillets(4.1, 2.2, 1.58, sidewalkMat));
+    // Smooth curved T-junction corner fillets (sidewalks flaring symmetrically into the white promenade outer edge!)
+    cityGroup.add(createTJunctionCornerFillets(4.1, 1.65, 1.42, sidewalkMat));
 
     // Crisp white zebra crosswalk stripes right at the T-junction entrance (`lz = 2.45m`)
     for (let sx = -2.0; sx <= 2.01; sx += 0.8) {
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 1.25), whiteTrimMat);
-      stripe.position.set(sx, 0.028, 2.45);
+      stripe.position.set(sx, 0.018, 2.45);
       cityGroup.add(stripe);
     }
 
@@ -222,8 +234,8 @@ export function buildCityAndFarmExpansion(
     }
 
     [-3.35, 3.35].forEach((sx) => {
-      const sw = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.16, roadLen - 1.58), sidewalkMat);
-      sw.position.set(sx, -0.042, 1.58 + (roadLen - 1.58) * 0.5);
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.16, roadLen - 1.42), sidewalkMat);
+      sw.position.set(sx, -0.052, 1.42 + (roadLen - 1.42) * 0.5);
       sw.receiveShadow = true;
       cityGroup.add(sw);
     });
@@ -346,12 +358,9 @@ export function buildCityAndFarmExpansion(
   {
     const farmAng = 4.32;
     const [startX, startZ] = getShorePoint(farmAng, 6.4);
-    const [endX, endZ] = getShorePoint(farmAng, 31.5);
-    const dx = endX - startX;
-    const dz = endZ - startZ;
-    const roadLen = Math.hypot(dx, dz);
-    const roadYaw = Math.atan2(dx, dz); // local +Z points outward into the Farm!
-    const roadY = getGroundY((startX + endX) * 0.5, (startZ + endZ) * 0.5) + 0.056;
+    const roadLen = 25.4;
+    const roadYaw = getPerpendicularOutwardYaw(farmAng, startX, startZ);
+    const roadY = getGroundY(startX, startZ) + 0.056;
 
     const farmGroup = new THREE.Group();
     farmGroup.position.set(startX, roadY, startZ);
@@ -364,18 +373,18 @@ export function buildCityAndFarmExpansion(
       return [startX + lx * cos + lz * sin, startZ - lx * sin + lz * cos];
     };
 
-    // Rustic country farm lane starting flush right at the outer edge of the white promenade (`lz = 1.60m`)
+    // Rustic country farm lane meeting the white promenade at an EXACT 90-degree T-junction!
     const dirtTex = createFarmDirtRoadTexture();
     dirtTex.repeat.set(1, Math.max(4, Math.round(roadLen / 3.8)));
     const dirtMat = new THREE.MeshStandardMaterial({ map: dirtTex, roughness: 0.92 });
-    const laneMesh = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, roadLen - 1.55), dirtMat);
-    laneMesh.position.set(0, -0.045, 1.55 + (roadLen - 1.55) * 0.5);
+    const laneMesh = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, roadLen - 1.45), dirtMat);
+    laneMesh.position.set(0, -0.055, 1.45 + (roadLen - 1.45) * 0.5);
     laneMesh.receiveShadow = true;
     farmGroup.add(laneMesh);
 
-    // Smooth curved T-junction corner fillets flaring cleanly from the farm road into the white promenade outer edge!
+    // Smooth curved T-junction corner fillets flaring symmetrically from the farm road into the white promenade outer edge!
     const farmFilletMat = new THREE.MeshStandardMaterial({ color: 0xc49d71, roughness: 0.92 });
-    farmGroup.add(createTJunctionCornerFillets(1.9, 1.85, 1.58, farmFilletMat));
+    farmGroup.add(createTJunctionCornerFillets(1.9, 1.45, 1.42, farmFilletMat));
 
     // Twin rustic corner wooden lantern posts flanking the curved Farm T-junction
     for (const bx of [-2.55, 2.55]) {
