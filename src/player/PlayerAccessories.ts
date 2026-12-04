@@ -1599,51 +1599,51 @@ export function createLongWavyChestnutHairGroup(
   const g = new THREE.Group();
   g.position.copy(headCenterInBone);
 
-  const hairMat =
-    sharedMat ??
-    new THREE.MeshToonMaterial({
-      color: 0x7d5438,
-      gradientMap: outfitGrad,
-      side: THREE.DoubleSide
-    });
+  // Use a dedicated matching silky chestnut material WITHOUT the root-space `uHairHeadY` shader
+  // so the side-lock roots stay 100% GLUED into the temples (never floating off the head!).
+  const sideLockMat = new THREE.MeshToonMaterial({
+    map: createWavyHairTexture(),
+    color: 0xffffff,
+    gradientMap: outfitGrad,
+    side: THREE.DoubleSide
+  });
+  void sharedMat;
 
   const addMesh = (geo: THREE.BufferGeometry) => {
-    const m = new THREE.Mesh(geo, hairMat);
+    const m = new THREE.Mesh(geo, sideLockMat);
     m.castShadow = true;
     m.receiveShadow = true;
     g.add(m);
     return m;
   };
 
-  // Build ONLY the two delicate, softly curved female face-framing side-locks (`tóc mai nữ hai bên`)
-  // in front of the ears, starting seamlessly inside the temple hairline and tapering gracefully
-  // inward past the cheekbones toward the chin/collarbone (sharing the exact animated `chestnutHairMat`!).
+  // Build ONLY the two delicate, face-hugging female side-locks (`tóc mai nữ hai bên`)
+  // rooted deeply inside the temple hairline and resting FLUSH along the cheek in front of each ear!
   for (const side of [-1, 1] as const) {
-    // Primary delicate cheek-framing side-lock (`tóc mai dài ôm má`)
+    // Primary cheek-hugging side-lock (`tóc mai nữ ôm sát má trước tai`)
     const ptsMain: THREE.Vector3[] = [];
     for (let k = 0; k <= 12; k++) {
       const t = k / 12;
-      // Tuck root cleanly inside temple -> hug cheekbone in front of ear -> gentle inward S-curve at chin/collarbone
-      const cheekArc = Math.sin(t * Math.PI * 0.78) * 0.014;
-      const tipCurlIn = Math.pow(Math.max(0, t - 0.45) / 0.55, 2.0) * 0.030;
-      const x = side * headR * THREE.MathUtils.lerp(0.76, 0.94, Math.sin(t * Math.PI * 0.55)) + side * (cheekArc - tipCurlIn);
-      const y = headR * 0.44 - t * (headR * 1.95);
-      const z = headR * THREE.MathUtils.lerp(0.28, 0.56, Math.sin(t * Math.PI * 0.72)) + Math.sin(t * Math.PI * 1.6) * 0.008;
+      // Starts deep inside temple (`0.68*headR`, `y=+0.42*headR`) -> glides flush along cheek -> curves softly inward at jaw
+      const jawTuck = Math.pow(Math.max(0, t - 0.35) / 0.65, 1.8) * 0.024;
+      const x = side * headR * THREE.MathUtils.lerp(0.70, 0.84, Math.sin(t * Math.PI * 0.60)) - side * jawTuck;
+      const y = headR * 0.42 - t * (headR * 1.62);
+      const z = headR * THREE.MathUtils.lerp(0.18, 0.46, Math.sin(t * Math.PI * 0.72));
       ptsMain.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsMain, 0.022, 0.011, 24, 10));
+    addMesh(buildSculptedHairLockGeometry(ptsMain, 0.020, 0.010, 24, 10));
 
-    // Secondary wispy inner strand (`sợi mai mảnh ôm gọn sát má`)
+    // Delicate inner wisp hugging just in front of the primary lock
     const ptsWisp: THREE.Vector3[] = [];
     for (let k = 0; k <= 10; k++) {
       const t = k / 10;
-      const tipCurlIn = Math.pow(Math.max(0, t - 0.40) / 0.60, 2.0) * 0.026;
-      const x = side * headR * THREE.MathUtils.lerp(0.72, 0.88, Math.sin(t * Math.PI * 0.55)) - side * tipCurlIn;
-      const y = headR * 0.48 - t * (headR * 1.45);
-      const z = headR * THREE.MathUtils.lerp(0.36, 0.66, Math.sin(t * Math.PI * 0.75));
+      const jawTuck = Math.pow(Math.max(0, t - 0.35) / 0.65, 1.8) * 0.020;
+      const x = side * headR * THREE.MathUtils.lerp(0.68, 0.79, Math.sin(t * Math.PI * 0.60)) - side * jawTuck;
+      const y = headR * 0.44 - t * (headR * 1.28);
+      const z = headR * THREE.MathUtils.lerp(0.28, 0.54, Math.sin(t * Math.PI * 0.75));
       ptsWisp.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsWisp, 0.014, 0.007, 20, 8));
+    addMesh(buildSculptedHairLockGeometry(ptsWisp, 0.013, 0.006, 20, 8));
   }
 
   return g;
