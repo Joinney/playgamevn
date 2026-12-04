@@ -1562,44 +1562,45 @@ export function buildBunFreeHair5BaseGeometry(
   }
 
   // 6. Seamlessly integrate the two female cheek side-locks (`tóc mai nữ hai bên`) directly into this SAME SkinnedMesh!
-  //    Each lock starts INSIDE the upper crown dome (`t=0`), hugs the temple hairline flush with zero horn/spike/gap,
-  //    glides smoothly down along the cheek in front of the ear, and tapers to a delicate inward-curving tip.
+  //    Each lock originates INSIDE the brown hair mass above the temple (NEVER piercing out through bare forehead skin!),
+  //    emerges seamlessly along the temple hairline right in front of the ear (ZERO bald gap behind it, ZERO eye overlap),
+  //    and glides smoothly down the outer cheek & jaw to a soft inward-curving tip.
   const appendCrownSideLock = (
     side: -1 | 1,
     widthScale: number,
     thicknessScale: number,
     dropScale: number,
     zShift: number,
-    xOffset: number
+    xShift: number
   ) => {
     const ctrlPts: THREE.Vector3[] = [];
     const SAMPLES = 14;
     for (let k = 0; k <= SAMPLES; k++) {
       const t = k / SAMPLES;
-      // Crown-to-temple-to-cheek S-curve in character-root space:
-      // t = 0.00..0.34: starts safely INSIDE the upper crown (`x = ±0.26R, y = +0.74R`), glides outward & down
-      //                 strictly inside/flush with the dome silhouette (NEVER poking out as a horn!)
-      // t = 0.34..1.00: emerges seamlessly at the temple hairline in front of the ear, hugs the cheek & jaw
-      const crownArc = THREE.MathUtils.smoothstep(t, 0.0, 0.44);
-      const jawTuck = Math.pow(Math.max(0, (t - 0.50) / 0.50), 1.65) * headR * 0.22;
+      // Path stays strictly along the BROWN temple hairline (in front of the ear, NOT over the eyebrow!):
+      // t = 0.00..0.30: buried inside the upper-side brown hair cap (`y = +0.64R -> +0.26R, z = +0.06R -> +0.18R`)
+      // t = 0.30..0.72: emerges seamlessly from the brown temple hairline right in front of the ear (`x ≈ ±0.88R, z ≈ +0.22..+0.30R`)
+      // t = 0.72..1.00: curves gracefully forward & inward along the lower cheek/jaw (`x -> ±0.68R, z -> +0.34R`)
+      const templeOut = THREE.MathUtils.smoothstep(t, 0.0, 0.38);
+      const jawTuck = Math.pow(Math.max(0, (t - 0.52) / 0.48), 1.6) * headR * 0.24;
       const lx =
-        side * headR * THREE.MathUtils.lerp(0.24, 0.80 + xOffset, crownArc) -
+        side * headR * THREE.MathUtils.lerp(0.56, 0.90 + xShift, templeOut) -
         side * jawTuck;
-      const ly = headR * (0.74 - t * dropScale);
-      // Forward arch: starts slightly inside crown (`z = +0.16R`), curves forward over temple & cheek (`+0.44R`), softens at jaw (`+0.34R`)
+      const ly = headR * (0.64 - t * dropScale);
       const lz =
         headR *
-        (0.16 +
+        (0.04 +
           zShift +
-          0.32 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.85) -
-          0.08 * Math.pow(t, 2.0));
+          0.26 * THREE.MathUtils.smoothstep(t, 0.08, 0.82) +
+          0.04 * Math.sin(t * Math.PI));
 
-      // Clamp upper crown segment (`t < 0.38`) strictly within the skull/hair dome radius so ZERO corners can protrude!
       const p = new THREE.Vector3(lx, ly, lz);
-      if (t < 0.42) {
-        const rel = new THREE.Vector3(lx, ly - headR * 0.04, lz + headR * 0.02);
-        const r = rel.length();
-        const maxR = headR * THREE.MathUtils.lerp(0.94, 1.07, t / 0.42);
+      // Keep the upper root (`t < 0.32`) tucked smoothly inside the brown crown dome so ZERO corners/horns stick out,
+      // while keeping the temple/cheek section (`t >= 0.32`) strictly flush OUTSIDE the cheek skin!
+      const rel = new THREE.Vector3(lx, ly - headR * 0.04, lz + headR * 0.02);
+      const r = rel.length();
+      if (t < 0.32) {
+        const maxR = headR * THREE.MathUtils.lerp(0.95, 1.07, t / 0.32);
         if (r > maxR && r > 1e-4) {
           rel.multiplyScalar(maxR / r);
           p.set(rel.x, rel.y + headR * 0.04, rel.z - headR * 0.02);
@@ -1623,18 +1624,18 @@ export function buildBunFreeHair5BaseGeometry(
       curve.getPointAt(t, pt);
       curve.getTangentAt(t, tangent).normalize();
 
-      // Surface-aligned outward normal (points radially away from head center) so the ribbon lies 100% FLAT on crown & cheek!
+      // Surface-aligned outward normal (points radially away from head center) so the ribbon lies 100% FLAT on temple & cheek!
       outNormal
-        .set(pt.x - headCenter.x, (pt.y - headCenter.y) * 0.35, pt.z - headCenter.z)
+        .set(pt.x - headCenter.x, (pt.y - headCenter.y) * 0.25, pt.z - headCenter.z)
         .normalize();
       sideBinormal.crossVectors(tangent, outNormal).normalize();
       outNormal.crossVectors(sideBinormal, tangent).normalize();
 
-      // Smooth crown-buried root taper (thin inside crown, full along cheek, silky pointed tip at jaw!)
-      const rootBlend = THREE.MathUtils.smoothstep(t, 0.0, 0.28);
-      const tipTaper = 1.0 - Math.pow(Math.max(0, (t - 0.50) / 0.50), 1.55);
-      const rw = Math.max(0.0018, widthScale * (0.28 + 0.72 * rootBlend) * tipTaper);
-      const rt = Math.max(0.0012, thicknessScale * (0.25 + 0.75 * rootBlend) * tipTaper);
+      // Wide, seamless root inside the brown temple hair -> sleek tapered anime hair tip at the jaw!
+      const rootBlend = THREE.MathUtils.smoothstep(t, 0.0, 0.22);
+      const tipTaper = 1.0 - Math.pow(Math.max(0, (t - 0.48) / 0.52), 1.55);
+      const rw = Math.max(0.0018, widthScale * (0.45 + 0.55 * rootBlend) * tipTaper);
+      const rt = Math.max(0.0012, thicknessScale * (0.35 + 0.65 * rootBlend) * tipTaper);
 
       for (let j = 0; j <= radialSegs; j++) {
         const ang = (j / radialSegs) * Math.PI * 2;
@@ -1674,10 +1675,10 @@ export function buildBunFreeHair5BaseGeometry(
   };
 
   for (const side of [-1, 1] as const) {
-    // Primary cheek-framing side-lock (`tóc mai nữ ôm má trước tai`, flows smoothly from upper crown down past jaw)
-    appendCrownSideLock(side, 0.022, 0.010, 1.92, 0.02, 0.00);
-    // Soft inner wisp nestled snugly along the inner edge of the primary lock
-    appendCrownSideLock(side, 0.013, 0.006, 1.56, 0.08, -0.05);
+    // Primary cheek-framing side-lock (`tóc mai nữ ôm sát thái dương trước tai`, seamless from brown temple hair!)
+    appendCrownSideLock(side, 0.026, 0.011, 1.84, 0.00, 0.00);
+    // Soft feathered front wisp blended tightly right beside the primary lock
+    appendCrownSideLock(side, 0.015, 0.007, 1.48, 0.06, -0.04);
   }
 
   const outGeo = new THREE.BufferGeometry();
