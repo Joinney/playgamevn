@@ -88,6 +88,7 @@ export class VehicleDrawer {
 
     const equippedId = this.controller.saveState.equippedColorway;
     const isBoating = this.controller.getLocomotionMode() === 'boating';
+    const isInWater = this.controller.isPlayerInWater();
 
     const tabsHtml = `
       <button type="button" class="wd-top-tab ${this.activeTab === 'boat' ? 'active' : ''}" data-tab="boat">
@@ -157,9 +158,9 @@ export class VehicleDrawer {
         <div class="wd-item-grid">${bodyHtml}</div>
       </div>
       <div class="wd-footer">
-        <span class="wd-spin-tip">⛵ Phím E để lên / xuống thuyền</span>
-        <button type="button" class="wd-save-btn" id="vh-action">
-          ${isBoating ? '🚶 Xuống Bờ (E)' : '⛵ Lên Thuyền (E)'}
+        <span class="wd-spin-tip">${isBoating ? '⛵ Đang chèo thuyền · E để xuống' : isInWater ? '🌊 Đang dưới nước · Bấm để gọi thuyền!' : '🌊 Đi xuống nước để gọi thuyền (E)'}</span>
+        <button type="button" class="wd-save-btn" id="vh-action" ${!isBoating && !isInWater ? 'style="opacity:0.72;"' : ''}>
+          ${isBoating ? '🚶 Xuống Thuyền (E)' : isInWater ? '⛵ Gọi & Lên Thuyền (E)' : '🌊 Xuống Nước Để Gọi'}
         </button>
       </div>
     `;

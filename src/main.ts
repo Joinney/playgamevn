@@ -285,7 +285,7 @@ mapManager.registerMap({
   onEnter: () => {
     env.group.visible = true;
     env.setOutdoorLightsVisible(true);
-    skiff.boatGroup.visible = true;
+    skiff.boatGroup.visible = controller.boatSummoned;
     wildlife.group.visible = true;
     vfx.group.visible = true;
   },

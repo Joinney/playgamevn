@@ -138,8 +138,17 @@ export class FishingController {
 
   public recentCatchColors: string[] = [];
   public activeMap: GameMapId = 'outdoor-cove';
+  public boatSummoned = false;
   public get isIndoors(): boolean {
     return this.activeMap === 'villa-interior';
+  }
+  public isPlayerInWater(): boolean {
+    return (
+      this.activeMap === 'outdoor-cove' &&
+      (this.skiff.locomotionMode === 'swimming' ||
+        this.skiff.locomotionMode === 'wading' ||
+        this.skiff.waterDepth > 0.06)
+    );
   }
   private doorCooldown = 0;
 
@@ -178,7 +187,9 @@ export class FishingController {
     this.turnVelocity = 0;
     this.skiff.waterDepth = 0;
     this.skiff.setLocomotionMode('onFoot', sx, surf.height, sz, yaw);
-    // Moor the wooden skiff gently in the lake right in front of the central beach staircase
+    // Keep boat stowed until the player walks into the water and summons it!
+    this.boatSummoned = false;
+    this.skiff.boatGroup.visible = false;
     const [bx, bz] = this.env.getShoreWorldPoint(1.50, -5.2);
     this.skiff.boatGroup.position.set(bx, 0.04, bz);
     this.skiff.boatGroup.rotation.y = Math.atan2(-bx, -bz) + 0.35;
@@ -253,6 +264,8 @@ export class FishingController {
       this.skiff.addHullImpulse(-0.22, 0.06, 0.30);
 
       if (nextMode === 'swimming' || surf.waterDepth > 0.14) {
+        this.boatSummoned = true;
+        boat.visible = true;
         this.vfx.spawnSplashShards(spot.x, spot.z, 12, 1.45, 3.15, 0.92);
         this.vfx.spawnDashedRing(spot.x, spot.z, 0.32, 2.35, 1.5, 0.92, 16);
         this.vfx.spawnBubble(spot.x, spot.z);
@@ -262,36 +275,45 @@ export class FishingController {
         return 'Nhảy xuống nước · WASD bơi · Shift bơi nhanh · E lên thuyền';
       }
 
+      // Stepped onto dry land: cleanly stow the boat until summoned in the water again
+      this.boatSummoned = false;
+      boat.visible = false;
       this.sound.playFootstep(surf.surface === 'water' ? 'sand' : surf.surface, false);
       this.onStateChanged?.();
-      return 'Đã xuống thuyền · WASD đi bộ · Shift chạy · Space nhảy · E lên thuyền';
+      return 'Đã lên bờ · Thuyền đã được cất · Xuống nước để gọi thuyền lại';
     }
 
-    // Re-boarding the skiff from land, dock, or water
+    // Summoning & boarding the boat: STRICTLY allowed ONLY when the player is in the water!
+    if (!this.isPlayerInWater()) {
+      return '🌊 Hãy đi xuống nước trước rồi mới gọi thuyền ra được nhé!';
+    }
+
     const px = this.skiff.playerWorldPos.x;
     const pz = this.skiff.playerWorldPos.z;
-    const distToBoat = Math.hypot(px - boat.position.x, pz - boat.position.z);
-
-    if (distToBoat > 4.6) {
-      // If the player explored far away along the shore, bring the skiff alongside the nearest navigable water if close!
-      for (const r of [2.3, 3.2, 4.1]) {
-        let moored = false;
-        for (let i = 0; i < 10; i++) {
-          const ang = this.skiff.playerYaw + (i / 10) * Math.PI * 2;
+    // Place summoned boat right under the player if navigable, or on the nearest navigable water spot!
+    if (this.env.isNavigableWater(px, pz, 1.28)) {
+      boat.position.set(px, 0.04, pz);
+      boat.rotation.y = this.skiff.playerYaw;
+    } else {
+      let placed = false;
+      for (const r of [1.6, 2.5, 3.5, 4.6]) {
+        for (let i = 0; i < 12; i++) {
+          const ang = this.skiff.playerYaw + (i / 12) * Math.PI * 2;
           const cx = px + Math.sin(ang) * r;
           const cz = pz + Math.cos(ang) * r;
           if (this.env.isNavigableWater(cx, cz, 1.28)) {
-            boat.position.x = cx;
-            boat.position.z = cz;
-            boat.rotation.y = ang + Math.PI * 0.5;
-            moored = true;
+            boat.position.set(cx, 0.04, cz);
+            boat.rotation.y = this.skiff.playerYaw;
+            placed = true;
             break;
           }
         }
-        if (moored) break;
+        if (placed) break;
       }
     }
 
+    this.boatSummoned = true;
+    boat.visible = true;
     this.charVelX = 0;
     this.charVelZ = 0;
     this.skiff.setLocomotionMode('boating');
@@ -300,7 +322,7 @@ export class FishingController {
     this.waveSim.addWorldImpulse(boat.position.x, boat.position.z, 0.92, -0.32);
     this.sound.playFootstep('wood', false);
     this.onStateChanged?.();
-    return 'Đã lên thuyền · WASD chèo thuyền · E xuống thuyền';
+    return '⛵ Đã gọi thuyền ra mặt nước · WASD chèo thuyền · E xuống thuyền';
   }
 
   public cycleTimeOfDay(): TimeOfDay {
