@@ -1069,18 +1069,54 @@ export function buildVietnameseVillageAndPark(
   pavGroup.add(pavLantern);
   group.add(pavGroup);
 
-  // Lakeside benches & vintage lamps cleanly spaced along the Lower Promenade (extra = 8.4m)
-  for (const bAng of [0.62, 1.14, 1.32, 1.76, 1.94]) {
-    const [bx, bz] = getShorePoint(bAng, 8.4);
+  // Lakeside stone benches & vintage street lamps cleanly spaced along the ENTIRE 360-degree White Promenade!
+  const benchSpecs: [number, number][] = [
+    // South / Village promenade
+    [0.62, 8.4],
+    [1.14, 8.4],
+    [1.32, 8.4],
+    [1.76, 8.4],
+    [1.94, 8.4],
+    // West Shore promenade
+    [2.72, 8.4],
+    [3.08, 8.4],
+    [3.42, 8.4],
+    // North Shore promenade
+    [3.78, 8.4],
+    [4.14, 8.4],
+    [4.50, 8.4],
+    [4.88, 8.4],
+    // NE Waterfall Scenic Overlook & East Shore promenade
+    [5.64, 14.8],
+    [6.18, 9.0],
+    [0.18, 8.5]
+  ];
+  for (const [bAng, bExtra] of benchSpecs) {
+    const [bx, bz] = getShorePoint(bAng, bExtra);
     addParkBench(bx, bz, Math.atan2(-bx, -bz));
   }
   for (const [a, extra, lit] of [
+    // South / Village promenade
     [0.52, 8.3, true],
     [0.98, 8.3, false],
     [1.42, 8.3, true],
     [1.64, 8.3, false],
     [2.00, 8.3, true],
-    [0.64, 27.4, true]
+    [0.64, 27.4, true],
+    // West Shore promenade
+    [2.56, 8.3, false],
+    [2.90, 8.3, false],
+    [3.26, 8.3, false],
+    // North Shore promenade
+    [3.60, 8.3, false],
+    [3.96, 8.3, false],
+    [4.32, 8.3, false],
+    [4.68, 8.3, false],
+    [5.04, 8.5, false],
+    // NE Waterfall detour & East Shore promenade
+    [5.38, 12.4, false],
+    [5.88, 12.2, false],
+    [0.02, 8.5, false]
   ] as [number, number, boolean][]) {
     const [lx, lz] = getShorePoint(a, extra);
     addStreetLamp(lx, lz, lit);
