@@ -1482,91 +1482,136 @@ export class FishingController {
    * - Commits to completing started strokes smoothly when keys are released (zero mid-air snap!).
    */
   private applyRowSurgePhysics(dt: number, throttle: number, turn: number): void {
+    const isMotorboating = this.skiff.isMotorboat && this.skiff.locomotionMode === 'boating';
     const hasInput = Math.abs(throttle) > 0.05 || Math.abs(turn) > 0.05;
-    if (Math.abs(throttle) > 0.05) {
-      this.lastThrottleDir = throttle >= 0 ? 1 : -1;
-    } else if (hasInput) {
-      this.lastThrottleDir = 1;
-    }
-
-    if (hasInput && this.fishingState === 'idle') {
-      this.strokeFinishing = true;
-    }
-
-    // Differential oar effort & torso twist when turning left (`A`: starboard right oar heaves hard!) or right (`D`)
-    const targetLeftEffort = turn > 0.1 ? 0.25 : turn < -0.1 ? 1.32 : 1.0;
-    const targetRightEffort = turn < -0.1 ? 0.25 : turn > 0.1 ? 1.32 : 1.0;
-    const targetTwist = turn > 0.1 ? 1.0 : turn < -0.1 ? -1.0 : 0.0;
-
-    this.skiff.leftOarEffort += (targetLeftEffort - this.skiff.leftOarEffort) * Math.min(1, dt * 9);
-    this.skiff.rightOarEffort += (targetRightEffort - this.skiff.rightOarEffort) * Math.min(1, dt * 9);
-    this.skiff.rowTorsoTwist += (targetTwist - this.skiff.rowTorsoTwist) * Math.min(1, dt * 8);
 
     let forwardThrust = 0;
     let turnImpulse = 0;
 
-    if ((hasInput || this.strokeFinishing) && this.fishingState === 'idle') {
-      this.skiff.oarActivity += (1.0 - this.skiff.oarActivity) * Math.min(1, dt * 10.0);
+    if (isMotorboating) {
+      // Smooth continuous outboard motorboat driving (1.5x faster, planing pitch, prop-wash wake & engine sound!)
+      this.strokeFinishing = false;
+      this.skiff.oarActivity += (0 - this.skiff.oarActivity) * Math.min(1, dt * 8.0);
+      const isBoost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+      const targetThrottle =
+        this.fishingState === 'idle'
+          ? Math.min(1, Math.abs(throttle) * (isBoost ? 1.0 : 0.78) + Math.abs(turn) * 0.18)
+          : 0;
+      const targetSteer = this.fishingState === 'idle' ? turn : 0;
 
-      const curCos = Math.cos(this.skiff.oarPhase);
-      const curSin = Math.sin(this.skiff.oarPhase);
+      this.skiff.motorThrottle += (targetThrottle - this.skiff.motorThrottle) * Math.min(1, dt * 7.5);
+      this.skiff.motorSteer += (targetSteer - this.skiff.motorSteer) * Math.min(1, dt * 9.0);
 
-      // ASYMMETRIC STROKE SPEED:
-      // Recovery in air (curCos > 0) is brisk (5.2 rad/s);
-      // Underwater heavy bite (curCos < 0) resists strongly at peak catch (-curCos ~ 1 -> 2.75 rad/s) so you SEE the heavy water load!
-      const inWaterLoad = curCos < 0 ? Math.pow(-curCos, 0.8) : 0;
-      const strokeRate = (curCos > 0 ? 5.15 : 4.2 - inWaterLoad * 1.55) * this.lastThrottleDir;
-      this.skiff.oarPhase += dt * strokeRate;
-
-      const newCos = Math.cos(this.skiff.oarPhase);
-
-      // Detect exact moment blades plunge into the water (Catch!)
-      if (
-        (this.lastThrottleDir > 0 && this.prevStrokeCos > 0 && newCos <= 0) ||
-        (this.lastThrottleDir < 0 && this.prevStrokeCos < 0 && newCos >= 0)
-      ) {
-        // Hull slightly squats & rocks as blades bite into heavy water!
-        this.skiff.addHullImpulse(-0.14, -0.34 * this.lastThrottleDir, -turn * 0.24);
-
-        if (this.skiff.leftOarEffort > 0.45) {
-          const lp = this.skiff.getOarBladeWorldPos('left');
-          this.vfx.spawnDashedRing(lp.x, lp.z, 0.24, 1.62, 1.6, 0.88, 16);
-          this.vfx.spawnSplashShards(lp.x, lp.z, 5, 0.85, 1.85, 0.68);
-          this.waveSim.addWorldImpulse(lp.x, lp.z, 0.72, -0.42);
+      if (this.fishingState === 'idle') {
+        const speedMul = isBoost ? 1.24 : 1.0;
+        if (Math.abs(throttle) > 0.05) {
+          forwardThrust = throttle * 16.5 * speedMul;
+          // Gentle bow-up planing pitch when accelerating forward
+          if (throttle > 0.1) {
+            this.skiff.addHullImpulse(0, -0.055 * dt * 16 * throttle, -turn * 0.045 * dt * 16);
+          }
         }
-        if (this.skiff.rightOarEffort > 0.45) {
-          const rp = this.skiff.getOarBladeWorldPos('right');
-          this.vfx.spawnDashedRing(rp.x, rp.z, 0.24, 1.62, 1.6, 0.88, 16);
-          this.vfx.spawnSplashShards(rp.x, rp.z, 5, 0.85, 1.85, 0.68);
-          this.waveSim.addWorldImpulse(rp.x, rp.z, 0.72, -0.42);
-        }
-        if (this.mode === 'play') {
-          this.sound.playOarSplash();
+        if (Math.abs(turn) > 0.05) {
+          const speedSteerAuthority = 1.0 + Math.min(0.65, Math.abs(this.forwardVelocity) * 0.14);
+          turnImpulse = turn * 5.6 * speedSteerAuthority;
         }
       }
-      this.prevStrokeCos = newCos;
 
-      // If player released keys, finish the stroke smoothly back to neutral feather (sin ~ 0, cos > 0)!
-      if (!hasInput && newCos > 0.75 && Math.abs(curSin) < 0.32) {
-        this.strokeFinishing = false;
-      }
-
-      // POWERFUL STROKE-PULSED PROPULSION & TURN TORQUE!
-      // Boat checks slightly on forward body reach, then surges dramatically during underwater heave!
-      const pullPower = this.lastThrottleDir > 0 ? Math.max(0, -newCos) : Math.max(0, newCos);
-      const bodyReachCheck = newCos > 0 ? -newCos * 0.85 : 0;
-
-      if (Math.abs(throttle) > 0.05 || this.strokeFinishing) {
-        const effThrottle = hasInput ? throttle : this.lastThrottleDir * 0.45;
-        forwardThrust = effThrottle * (Math.pow(pullPower, 1.25) * 14.8 + bodyReachCheck);
-      }
-
-      if (Math.abs(turn) > 0.05) {
-        // Stroke-pulsed turning heave (plus small baseline rudder authority so turning feels responsive AND physical!)
-        turnImpulse = turn * (0.95 + Math.pow(pullPower, 1.15) * 6.8);
+      if (this.mode === 'play') {
+        if (hasInput) {
+          this.sound.unlock();
+        }
+        this.sound.updateMotorboatEngine(true, this.skiff.motorThrottle, dt);
+      } else {
+        this.sound.updateMotorboatEngine(false, 0, dt);
       }
     } else {
-      this.skiff.oarActivity += (0 - this.skiff.oarActivity) * Math.min(1, dt * 6.0);
+      this.skiff.motorThrottle += (0 - this.skiff.motorThrottle) * Math.min(1, dt * 8.0);
+      this.skiff.motorSteer += (0 - this.skiff.motorSteer) * Math.min(1, dt * 8.0);
+      this.sound.updateMotorboatEngine(false, 0, dt);
+
+      if (Math.abs(throttle) > 0.05) {
+        this.lastThrottleDir = throttle >= 0 ? 1 : -1;
+      } else if (hasInput) {
+        this.lastThrottleDir = 1;
+      }
+
+      if (hasInput && this.fishingState === 'idle') {
+        this.strokeFinishing = true;
+      }
+
+      // Differential oar effort & torso twist when turning left (`A`: starboard right oar heaves hard!) or right (`D`)
+      const targetLeftEffort = turn > 0.1 ? 0.25 : turn < -0.1 ? 1.32 : 1.0;
+      const targetRightEffort = turn < -0.1 ? 0.25 : turn > 0.1 ? 1.32 : 1.0;
+      const targetTwist = turn > 0.1 ? 1.0 : turn < -0.1 ? -1.0 : 0.0;
+
+      this.skiff.leftOarEffort += (targetLeftEffort - this.skiff.leftOarEffort) * Math.min(1, dt * 9);
+      this.skiff.rightOarEffort += (targetRightEffort - this.skiff.rightOarEffort) * Math.min(1, dt * 9);
+      this.skiff.rowTorsoTwist += (targetTwist - this.skiff.rowTorsoTwist) * Math.min(1, dt * 8);
+
+      if ((hasInput || this.strokeFinishing) && this.fishingState === 'idle') {
+        this.skiff.oarActivity += (1.0 - this.skiff.oarActivity) * Math.min(1, dt * 10.0);
+
+        const curCos = Math.cos(this.skiff.oarPhase);
+        const curSin = Math.sin(this.skiff.oarPhase);
+
+        // ASYMMETRIC STROKE SPEED:
+        // Recovery in air (curCos > 0) is brisk (5.2 rad/s);
+        // Underwater heavy bite (curCos < 0) resists strongly at peak catch (-curCos ~ 1 -> 2.75 rad/s) so you SEE the heavy water load!
+        const inWaterLoad = curCos < 0 ? Math.pow(-curCos, 0.8) : 0;
+        const strokeRate = (curCos > 0 ? 5.15 : 4.2 - inWaterLoad * 1.55) * this.lastThrottleDir;
+        this.skiff.oarPhase += dt * strokeRate;
+
+        const newCos = Math.cos(this.skiff.oarPhase);
+
+        // Detect exact moment blades plunge into the water (Catch!)
+        if (
+          (this.lastThrottleDir > 0 && this.prevStrokeCos > 0 && newCos <= 0) ||
+          (this.lastThrottleDir < 0 && this.prevStrokeCos < 0 && newCos >= 0)
+        ) {
+          // Hull slightly squats & rocks as blades bite into heavy water!
+          this.skiff.addHullImpulse(-0.14, -0.34 * this.lastThrottleDir, -turn * 0.24);
+
+          if (this.skiff.leftOarEffort > 0.45) {
+            const lp = this.skiff.getOarBladeWorldPos('left');
+            this.vfx.spawnDashedRing(lp.x, lp.z, 0.24, 1.62, 1.6, 0.88, 16);
+            this.vfx.spawnSplashShards(lp.x, lp.z, 5, 0.85, 1.85, 0.68);
+            this.waveSim.addWorldImpulse(lp.x, lp.z, 0.72, -0.42);
+          }
+          if (this.skiff.rightOarEffort > 0.45) {
+            const rp = this.skiff.getOarBladeWorldPos('right');
+            this.vfx.spawnDashedRing(rp.x, rp.z, 0.24, 1.62, 1.6, 0.88, 16);
+            this.vfx.spawnSplashShards(rp.x, rp.z, 5, 0.85, 1.85, 0.68);
+            this.waveSim.addWorldImpulse(rp.x, rp.z, 0.72, -0.42);
+          }
+          if (this.mode === 'play') {
+            this.sound.playOarSplash();
+          }
+        }
+        this.prevStrokeCos = newCos;
+
+        // If player released keys, finish the stroke smoothly back to neutral feather (sin ~ 0, cos > 0)!
+        if (!hasInput && newCos > 0.75 && Math.abs(curSin) < 0.32) {
+          this.strokeFinishing = false;
+        }
+
+        // POWERFUL STROKE-PULSED PROPULSION & TURN TORQUE!
+        // Boat checks slightly on forward body reach, then surges dramatically during underwater heave!
+        const pullPower = this.lastThrottleDir > 0 ? Math.max(0, -newCos) : Math.max(0, newCos);
+        const bodyReachCheck = newCos > 0 ? -newCos * 0.85 : 0;
+
+        if (Math.abs(throttle) > 0.05 || this.strokeFinishing) {
+          const effThrottle = hasInput ? throttle : this.lastThrottleDir * 0.45;
+          forwardThrust = effThrottle * (Math.pow(pullPower, 1.25) * 14.8 + bodyReachCheck);
+        }
+
+        if (Math.abs(turn) > 0.05) {
+          // Stroke-pulsed turning heave (plus small baseline rudder authority so turning feels responsive AND physical!)
+          turnImpulse = turn * (0.95 + Math.pow(pullPower, 1.15) * 6.8);
+        }
+      } else {
+        this.skiff.oarActivity += (0 - this.skiff.oarActivity) * Math.min(1, dt * 6.0);
+      }
     }
 
     // Momentum glide & water resistance between strokes
@@ -1615,14 +1660,17 @@ export class FishingController {
 
       this.sternWakeTimer -= dt;
       if (this.sternWakeTimer <= 0) {
-        this.sternWakeTimer = 0.2;
+        this.sternWakeTimer = isMotorboating ? 0.11 : 0.2;
         const stern = this.skiff.getSternWorldPos();
-        if (speedMag > 0.35) {
-          this.vfx.spawnWakePlume(stern.x, stern.z, boat.rotation.y, Math.min(0.65, 0.25 + speedMag * 0.12));
+        if (speedMag > 0.35 || (isMotorboating && this.skiff.motorThrottle > 0.15)) {
+          const wakeScale = isMotorboating
+            ? Math.min(0.92, 0.34 + speedMag * 0.14)
+            : Math.min(0.65, 0.25 + speedMag * 0.12);
+          this.vfx.spawnWakePlume(stern.x, stern.z, boat.rotation.y, wakeScale);
         }
-        this.waveSim.addWorldImpulse(stern.x, stern.z, 0.88, 0.09 * Math.min(2.2, wakeDrive));
-        if (speedMag > 1.8 && Math.random() < 0.55) {
-          this.vfx.spawnDashedRing(stern.x, stern.z, 0.32, 1.65, 1.45, 0.55, 14);
+        this.waveSim.addWorldImpulse(stern.x, stern.z, isMotorboating ? 1.05 : 0.88, 0.09 * Math.min(2.6, wakeDrive));
+        if ((speedMag > 1.8 && Math.random() < 0.55) || (isMotorboating && speedMag > 2.2 && Math.random() < 0.72)) {
+          this.vfx.spawnDashedRing(stern.x, stern.z, 0.32, isMotorboating ? 1.95 : 1.65, 1.45, 0.58, 14);
         }
       }
     }

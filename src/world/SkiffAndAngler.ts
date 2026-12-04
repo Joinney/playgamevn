@@ -24,9 +24,21 @@ export class SkiffAndAngler {
 
   private leftOarPivot = new THREE.Group();
   private rightOarPivot = new THREE.Group();
+  private oarLocksGroup = new THREE.Group();
   private leftGripNode = new THREE.Object3D();
   private rightGripNode = new THREE.Object3D();
   private restingRodMesh = new THREE.Group();
+
+  // 3D Outboard Motorboat assembly (shown when colorway === 'outboard-motorboat')
+  public isMotorboat = false;
+  public motorThrottle = 0;
+  public motorSteer = 0;
+  private outboardMotorGroup = new THREE.Group();
+  private outboardPivot = new THREE.Group();
+  private propellerGroup = new THREE.Group();
+  private propWashMesh!: THREE.Mesh;
+  private motorGripLeftNode = new THREE.Object3D();
+  private motorGripRightNode = new THREE.Object3D();
 
   private anglerRig!: DetailedAnglerRig;
   private anglerPivot = new THREE.Group();
@@ -526,8 +538,9 @@ export class SkiffAndAngler {
       const lock = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.016, 6, 12, Math.PI), brassMat);
       lock.rotation.z = Math.PI;
       lock.position.set(ox, 0.63, 0.08);
-      this.boatGroup.add(lock);
+      this.oarLocksGroup.add(lock);
     });
+    this.boatGroup.add(this.oarLocksGroup);
 
     const centerSeat = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.075, 0.4), interiorMat);
     centerSeat.position.set(0, 0.42, -0.08);
@@ -631,6 +644,163 @@ export class SkiffAndAngler {
 
     this.bowLanternLight.position.set(-0.08, 1.02, 1.66);
     this.boatGroup.add(this.bowLanternLight);
+
+    this.buildOutboardMotor();
+  }
+
+  private buildOutboardMotor(): void {
+    this.outboardMotorGroup.visible = false;
+    this.boatGroup.add(this.outboardMotorGroup);
+
+    const cowlCoralMat = new THREE.MeshStandardMaterial({ color: 0xd8633e, roughness: 0.36, metalness: 0.14 });
+    const cowlCreamMat = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.44, metalness: 0.08 });
+    const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.48, metalness: 0.55 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x181b1f, roughness: 0.85, metalness: 0.08 });
+    const fuelRedMat = new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.42, metalness: 0.1 });
+    const coolerCoralMat = new THREE.MeshStandardMaterial({ color: 0xdf6b3b, roughness: 0.46 });
+    const ropeTanMat = new THREE.MeshStandardMaterial({ color: 0xc9aa78, roughness: 0.88 });
+
+    // 1. Transom Clamp Bracket mounted cleanly on the stern transom (-Z)
+    const clampBracket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.14), darkMetalMat);
+    clampBracket.position.set(0, 0.56, -1.72);
+    clampBracket.castShadow = true;
+    this.outboardMotorGroup.add(clampBracket);
+
+    // 2. Swiveling Outboard Motor Assembly
+    this.outboardPivot.position.set(0, 0.58, -1.79);
+    this.outboardMotorGroup.add(this.outboardPivot);
+
+    // Cream lower cowling pan / collar
+    const lowerCowl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.11, 0.36), cowlCreamMat);
+    lowerCowl.position.set(0, 0.19, -0.05);
+    lowerCowl.castShadow = true;
+    this.outboardPivot.add(lowerCowl);
+
+    // Coral-orange sculpted upper engine hood (matching reference outboard skiff)
+    const upperCowl = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.24, 0.40), cowlCoralMat);
+    upperCowl.position.set(0, 0.34, -0.06);
+    upperCowl.castShadow = true;
+    this.outboardPivot.add(upperCowl);
+
+    const cowlCrown = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.07, 0.34), cowlCoralMat);
+    cowlCrown.position.set(0, 0.48, -0.06);
+    this.outboardPivot.add(cowlCrown);
+
+    // Dark side air-intake louver accent strips
+    [-0.152, 0.152].forEach((sx) => {
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.045, 0.18), darkMetalMat);
+      vent.position.set(sx, 0.34, -0.04);
+      this.outboardPivot.add(vent);
+    });
+
+    // Mid-section leg & exhaust housing
+    const legShaft = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.54, 0.16), darkMetalMat);
+    legShaft.position.set(0, -0.14, -0.05);
+    legShaft.castShadow = true;
+    this.outboardPivot.add(legShaft);
+
+    // Anti-cavitation plate
+    const cavPlate = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.025, 0.26), darkMetalMat);
+    cavPlate.position.set(0, -0.34, -0.07);
+    this.outboardPivot.add(cavPlate);
+
+    // Lower gearcase torpedo + skeg fin
+    const torpedo = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.28, 10), darkMetalMat);
+    torpedo.rotation.x = Math.PI / 2;
+    torpedo.position.set(0, -0.45, -0.06);
+    this.outboardPivot.add(torpedo);
+
+    const skeg = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.15, 0.14), darkMetalMat);
+    skeg.position.set(0, -0.54, -0.05);
+    this.outboardPivot.add(skeg);
+
+    // Spinning 3-blade propeller
+    this.propellerGroup.position.set(0, -0.45, -0.21);
+    const propHub = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.026, 0.09, 10), darkMetalMat);
+    propHub.rotation.x = Math.PI / 2;
+    this.propellerGroup.add(propHub);
+    for (let b = 0; b < 3; b++) {
+      const bladeWrap = new THREE.Group();
+      bladeWrap.rotation.z = (b / 3) * Math.PI * 2;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.13, 0.012), cowlCreamMat);
+      blade.position.y = 0.08;
+      blade.rotation.y = 0.42;
+      bladeWrap.add(blade);
+      this.propellerGroup.add(bladeWrap);
+    }
+    this.outboardPivot.add(this.propellerGroup);
+
+    // Black tiller steering arm extending forward into the cockpit
+    const tillerArm = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.56, 8), darkMetalMat);
+    tillerArm.rotation.x = Math.PI / 2 - 0.14;
+    tillerArm.rotation.z = -0.16;
+    tillerArm.position.set(0.14, 0.24, 0.34);
+    this.outboardPivot.add(tillerArm);
+
+    const tillerGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.16, 8), rubberMat);
+    tillerGrip.rotation.x = Math.PI / 2 - 0.14;
+    tillerGrip.rotation.z = -0.16;
+    tillerGrip.position.set(0.18, 0.28, 0.62);
+    this.outboardPivot.add(tillerGrip);
+
+    // 3. Red Marine Fuel Tank on starboard stern floor + black fuel line
+    const fuelCan = new THREE.Group();
+    fuelCan.position.set(0.38, 0.27, -1.32);
+    fuelCan.rotation.y = -0.18;
+    const fuelBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.34), fuelRedMat);
+    fuelBody.castShadow = true;
+    const fuelCap = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.04, 10), rubberMat);
+    fuelCap.position.set(0, 0.125, 0.09);
+    const fuelHandle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.14), fuelRedMat);
+    fuelHandle.position.set(0, 0.125, -0.05);
+    fuelCan.add(fuelBody, fuelCap, fuelHandle);
+    this.outboardMotorGroup.add(fuelCan);
+
+    // 4. Coral-Orange Fishing Cooler / Tackle Box on port mid-ship side
+    const cooler = new THREE.Group();
+    cooler.position.set(-0.46, 0.56, -0.08);
+    const coolerBase = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.44), coolerCoralMat);
+    coolerBase.castShadow = true;
+    const coolerLid = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.048, 0.46), cowlCreamMat);
+    coolerLid.position.y = 0.135;
+    coolerLid.castShadow = true;
+    const coolerLatch = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.055, 0.06), darkMetalMat);
+    coolerLatch.position.set(0.175, 0.09, 0);
+    cooler.add(coolerBase, coolerLid, coolerLatch);
+    this.outboardMotorGroup.add(cooler);
+
+    // 5. Coiled Tan Mooring Rope & Dark Bow Cleat on bow foredeck
+    const ropeCoil1 = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 6, 16), ropeTanMat);
+    ropeCoil1.rotation.x = Math.PI / 2;
+    ropeCoil1.position.set(-0.08, 0.635, 1.18);
+    const ropeCoil2 = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.020, 6, 14), ropeTanMat);
+    ropeCoil2.rotation.x = Math.PI / 2;
+    ropeCoil2.position.set(-0.08, 0.65, 1.18);
+    const cleatBase = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.035, 0.13), darkMetalMat);
+    cleatBase.position.set(0.14, 0.635, 1.32);
+    const cleatTop = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.022, 0.20), darkMetalMat);
+    cleatTop.position.set(0.14, 0.66, 1.32);
+    this.outboardMotorGroup.add(ropeCoil1, ropeCoil2, cleatBase, cleatTop);
+
+    // 6. Frothy White Prop-Wash Foam Plume behind the stern
+    const washGeo = new THREE.ConeGeometry(0.34, 1.35, 12, 1, true);
+    washGeo.rotateX(-Math.PI / 2);
+    washGeo.scale(1.0, 0.08, 1.0);
+    const washMat = new THREE.MeshBasicMaterial({
+      color: 0xf4fbff,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    this.propWashMesh = new THREE.Mesh(washGeo, washMat);
+    this.propWashMesh.position.set(0, 0.05, -2.55);
+    this.outboardMotorGroup.add(this.propWashMesh);
+
+    // 7. Seated motorboat hand targets (calm relaxed posture on bench)
+    this.motorGripLeftNode.position.set(-0.26, 0.56, 0.14);
+    this.motorGripRightNode.position.set(0.28, 0.57, -0.02);
+    this.boatGroup.add(this.motorGripLeftNode, this.motorGripRightNode);
   }
 
   private buildOars(): void {
@@ -898,6 +1068,12 @@ export class SkiffAndAngler {
     this.interiorMats.forEach((m) => m.color.setHex(cw.interiorColor));
     this.ribbonMat.color.setHex(cw.ribbonColor);
     this.oarTipMat.color.setHex(cw.oarTipColor);
+
+    this.isMotorboat = id === 'outboard-motorboat';
+    this.outboardMotorGroup.visible = this.isMotorboat;
+    this.leftOarPivot.visible = !this.isMotorboat;
+    this.rightOarPivot.visible = !this.isMotorboat;
+    this.oarLocksGroup.visible = !this.isMotorboat;
   }
 
   public setLure(id: LureId): void {
@@ -1046,6 +1222,30 @@ export class SkiffAndAngler {
     this.leftOarPivot.rotation.z = THREE.MathUtils.lerp(rowDipL, tuckDipL, this.tuckBlend);
     this.rightOarPivot.rotation.y = THREE.MathUtils.lerp(rowSweepR, tuckSweepR, this.tuckBlend);
     this.rightOarPivot.rotation.z = THREE.MathUtils.lerp(rowDipR, tuckDipR, this.tuckBlend);
+
+    // 2b. Outboard Motorboat Kinematics (spinning propeller, swiveling outboard, prop-wash foam!)
+    if (this.isMotorboat) {
+      const motorActive = !isOffBoat;
+      const effThrottle = motorActive ? this.motorThrottle : 0;
+      const propSpeed = motorActive ? 7.0 + effThrottle * 44.0 : 0;
+      this.propellerGroup.rotation.z += dt * propSpeed;
+
+      const targetOutboardYaw = motorActive ? THREE.MathUtils.clamp(-this.motorSteer * 0.44, -0.46, 0.46) : 0;
+      this.outboardPivot.rotation.y += (targetOutboardYaw - this.outboardPivot.rotation.y) * Math.min(1, dt * 10);
+      this.outboardPivot.position.y =
+        0.58 + (motorActive ? Math.sin(elapsed * 52.0) * (0.0018 + effThrottle * 0.0032) : 0);
+
+      const washMat = this.propWashMesh.material as THREE.MeshBasicMaterial;
+      const showWash = motorActive && effThrottle > 0.05;
+      this.propWashMesh.visible = showWash;
+      if (showWash) {
+        const pulse = 0.88 + Math.sin(elapsed * 22.0) * 0.12;
+        this.propWashMesh.scale.set(0.75 + effThrottle * 0.55, 1.0, (0.55 + effThrottle * 0.95) * pulse);
+        washMat.opacity = Math.min(0.68, effThrottle * 0.62 * pulse);
+      } else {
+        washMat.opacity = 0;
+      }
+    }
 
     this.boatGroup.updateMatrixWorld(true);
 
@@ -1337,24 +1537,30 @@ export class SkiffAndAngler {
         handleForwardFactor > 0
           ? Math.pow(handleForwardFactor, 0.85) * 0.32
           : -Math.pow(-handleForwardFactor, 0.82) * 0.22;
-      const targetTorsoPitch = 0.05 + rowLean * this.oarActivity;
-      const targetTorsoYaw = -this.rowTorsoTwist * strokeSin * 0.22 * this.oarActivity;
+      const targetTorsoPitch = this.isMotorboat
+        ? 0.04 - this.motorThrottle * 0.08
+        : 0.05 + rowLean * this.oarActivity;
+      const targetTorsoYaw = this.isMotorboat
+        ? -this.motorSteer * 0.18
+        : -this.rowTorsoTwist * strokeSin * 0.22 * this.oarActivity;
 
       const stillSwivelingBack = Math.abs(this.shortestAngleDiff(0, rig.pelvisGroup.rotation.y)) > 0.28;
       const swingAct = setMultiSpinePose(targetTorsoYaw, targetTorsoPitch, 9.5, stillSwivelingBack);
 
-      const legDrive = handleForwardFactor * 0.11 * this.oarActivity;
+      const legDrive = this.isMotorboat ? 0 : handleForwardFactor * 0.11 * this.oarActivity;
       applySeatedLegKinematics(swingAct, legDrive);
-      rig.root.position.y = 0.44 + Math.max(0, -strokeCos) * 0.022 * this.oarActivity;
+      rig.root.position.y = this.isMotorboat ? 0.44 : 0.44 + Math.max(0, -strokeCos) * 0.022 * this.oarActivity;
 
       const activeTotalPitch = rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
-      const idleLookYaw = (1 - this.oarActivity) * Math.sin(elapsed * 0.65) * 0.14 - this.rowTorsoTwist * 0.16 * this.oarActivity;
+      const idleLookYaw = this.isMotorboat
+        ? -this.motorSteer * 0.22 + (1 - this.motorThrottle) * Math.sin(elapsed * 0.65) * 0.12
+        : (1 - this.oarActivity) * Math.sin(elapsed * 0.65) * 0.14 - this.rowTorsoTwist * 0.16 * this.oarActivity;
       rig.neckGroup.rotation.set(-activeTotalPitch * 0.22, idleLookYaw * 0.4, 0);
       rig.headGroup.rotation.set(-activeTotalPitch * 0.26, idleLookYaw * 0.6, Math.sin(elapsed * 0.9) * 0.025 * (1 - this.oarActivity));
 
       this.boatGroup.updateMatrixWorld(true);
-      const leftGripWorld = this.leftGripNode.getWorldPosition(new THREE.Vector3());
-      const rightGripWorld = this.rightGripNode.getWorldPosition(new THREE.Vector3());
+      const leftGripWorld = (this.isMotorboat ? this.motorGripLeftNode : this.leftGripNode).getWorldPosition(new THREE.Vector3());
+      const rightGripWorld = (this.isMotorboat ? this.motorGripRightNode : this.rightGripNode).getWorldPosition(new THREE.Vector3());
       const leftGripLocal = rig.chestGroup.worldToLocal(leftGripWorld.clone());
       const rightGripLocal = rig.chestGroup.worldToLocal(rightGripWorld.clone());
 
@@ -1368,8 +1574,8 @@ export class SkiffAndAngler {
         this.locomotionMode,
         this.locoSpeed,
         this.isJumping,
-        this.oarPhase,
-        this.oarActivity,
+        this.isMotorboat ? 0 : this.oarPhase,
+        this.isMotorboat ? 0 : this.oarActivity,
         rightGripWorld,
         leftGripWorld,
         false,

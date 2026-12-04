@@ -9,7 +9,7 @@ export type CoveZone =
   | 'Sanctuary Depths';
 
 export type LureId = 'cork-bobber' | 'willow-spinner' | 'lantern-fly';
-export type SkiffColorwayId = 'classic-cedar' | 'sage-pine' | 'midnight-indigo';
+export type SkiffColorwayId = 'classic-cedar' | 'sage-pine' | 'midnight-indigo' | 'outboard-motorboat';
 
 export interface SpeciesDef {
   id: string;

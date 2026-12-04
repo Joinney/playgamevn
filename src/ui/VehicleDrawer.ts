@@ -21,7 +21,25 @@ function makeLandVehicleSvg(mainHex: string, accentHex: string): string {
   </svg>`;
 }
 
-function makeBoatSvg(hullHex: string, trimHex: string, accentHex: string): string {
+function makeMotorboatSvg(hullHex: string, trimHex: string, accentHex: string): string {
+  return `<svg viewBox="0 0 64 64" width="54" height="54" xmlns="http://www.w3.org/2000/svg">
+    <path d="M12 36 L55 34 L48 47 Q32 51 15 47 Z" fill="${hullHex}" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M12 36 L55 34" fill="none" stroke="${trimHex}" stroke-width="3.2" stroke-linecap="round"/>
+    <rect x="27" y="29" width="11" height="6" rx="1.6" fill="${accentHex}" stroke="#1e293b" stroke-width="1.4"/>
+    <rect x="27" y="28" width="11" height="2.4" rx="1" fill="#f3efe6"/>
+    <rect x="7" y="23" width="9" height="10" rx="2.5" fill="${accentHex}" stroke="#1e293b" stroke-width="1.8"/>
+    <rect x="8" y="31" width="7" height="3.2" rx="1" fill="#f3efe6" stroke="#1e293b" stroke-width="1.2"/>
+    <rect x="10" y="34" width="3.6" height="13" rx="1" fill="#262b30" stroke="#1e293b" stroke-width="1.2"/>
+    <line x1="16" y1="30" x2="23" y2="33" stroke="#1e293b" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M4 51 Q12 47 22 52 T42 52 T58 51" fill="none" stroke="#38bdf8" stroke-width="2.3" stroke-linecap="round" opacity="0.88"/>
+    <path d="M4 46 Q9 44 13 47" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+  </svg>`;
+}
+
+function makeBoatSvg(hullHex: string, trimHex: string, accentHex: string, colorwayId?: string): string {
+  if (colorwayId === 'outboard-motorboat') {
+    return makeMotorboatSvg(hullHex, trimHex, accentHex);
+  }
   return `<svg viewBox="0 0 64 64" width="54" height="54" xmlns="http://www.w3.org/2000/svg">
     <path d="M10 38 Q32 48 54 38 L49 48 Q32 54 15 48 Z" fill="${hullHex}" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/>
     <path d="M10 38 Q32 43 54 38" fill="none" stroke="${trimHex}" stroke-width="3.2" stroke-linecap="round"/>
@@ -115,7 +133,7 @@ export class VehicleDrawer {
           const art = isImgUrl(v.anh_url)
             ? `<img src="${v.anh_url}" alt="${v.ten}" referrerpolicy="no-referrer" style="width:62px;height:62px;object-fit:contain;border-radius:10px;" />`
             : v.loai === 'boat'
-              ? makeBoatSvg(v.mau_chinh || '#c94538', v.mau_phu || '#f3efe4', v.mau_nhan || '#1d3342')
+              ? makeBoatSvg(v.mau_chinh || '#c94538', v.mau_phu || '#f3efe4', v.mau_nhan || '#1d3342', v.colorway_id)
               : makeLandVehicleSvg(v.mau_chinh || '#0ea5e9', v.mau_phu || '#f59e0b');
           const tip = v.mo_ta ? `${v.ten} — ${v.mo_ta}` : v.ten;
           return `
@@ -130,7 +148,7 @@ export class VehicleDrawer {
       bodyHtml = SKIFF_COLORWAYS.map((cw) => {
         const isEq = cw.id === equippedId;
         const locked = discovered < cw.unlockSpecies;
-        const art = makeBoatSvg(cw.swatchTop, cw.swatchMid, cw.swatchBot);
+        const art = makeBoatSvg(cw.swatchTop, cw.swatchMid, cw.swatchBot, cw.id);
         return `
           <button type="button" class="wd-item-card ${isEq ? 'equipped' : ''}" data-veh-type="boat" data-boat="${cw.id}" data-unlock="${cw.unlockSpecies}" data-name="${cw.name}" ${locked ? 'style="opacity:0.65;"' : ''} title="${cw.description}">
             ${isEq ? '<span class="wd-equipped-badge">Đang dùng</span>' : locked ? `<span class="wd-equipped-badge" style="background:#475569;">🔒 ${cw.unlockSpecies} loài</span>` : ''}

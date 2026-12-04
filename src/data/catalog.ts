@@ -1464,6 +1464,20 @@ export const SKIFF_COLORWAYS: SkiffColorwayDef[] = [
     interiorColor: 0xa9724d,
     ribbonColor: 0xd97d6c,
     oarTipColor: 0xe39b56
+  },
+  {
+    id: 'outboard-motorboat',
+    name: 'Thuyền Máy Câu Cá',
+    description: 'Thuyền máy gắn đuôi tăng tốc nhanh, kèm thùng đá cam & bình xăng đỏ',
+    unlockSpecies: 0,
+    swatchTop: '#d8dde0',
+    swatchMid: '#2a3238',
+    swatchBot: '#d8633e',
+    hullColor: 0xd8dde0,
+    trimColor: 0x2a3238,
+    interiorColor: 0xb99268,
+    ribbonColor: 0xd8633e,
+    oarTipColor: 0xd8633e
   }
 ];
 

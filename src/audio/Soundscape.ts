@@ -5,6 +5,15 @@ export class Soundscape {
   private masterGain: GainNode | null = null;
   private waterGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
+  private motorGain: GainNode | null = null;
+  private motorMainOsc: OscillatorNode | null = null;
+  private motorSubOsc: OscillatorNode | null = null;
+  private motorFilter: BiquadFilterNode | null = null;
+  private motorChugLfo: OscillatorNode | null = null;
+  private motorChugDepth: GainNode | null = null;
+  private motorWashGain: GainNode | null = null;
+  private motorWashFilter: BiquadFilterNode | null = null;
+  private motorSmoothedThrottle = 0;
   private muted: boolean;
   private initialized = false;
   private ambientTimer = 0;
@@ -91,6 +100,104 @@ export class Soundscape {
     rainFilter.connect(this.rainGain);
     this.rainGain.connect(this.masterGain);
     rainSrc.start();
+
+    // Outboard Motorboat Engine Layer (idle putt-putt chug -> smooth revving marine outboard + prop wash!)
+    this.motorGain = this.ctx.createGain();
+    this.motorGain.gain.value = 0.0;
+    this.motorGain.connect(this.masterGain);
+
+    this.motorFilter = this.ctx.createBiquadFilter();
+    this.motorFilter.type = 'lowpass';
+    this.motorFilter.frequency.value = 240;
+    this.motorFilter.Q.value = 2.2;
+
+    const motorChugModGain = this.ctx.createGain();
+    motorChugModGain.gain.value = 0.72;
+    this.motorFilter.connect(motorChugModGain);
+    motorChugModGain.connect(this.motorGain);
+
+    this.motorChugLfo = this.ctx.createOscillator();
+    this.motorChugLfo.type = 'sine';
+    this.motorChugLfo.frequency.value = 11.5;
+    this.motorChugDepth = this.ctx.createGain();
+    this.motorChugDepth.gain.value = 0.28;
+    this.motorChugLfo.connect(this.motorChugDepth);
+    this.motorChugDepth.connect(motorChugModGain.gain);
+    this.motorChugLfo.start();
+
+    this.motorMainOsc = this.ctx.createOscillator();
+    this.motorMainOsc.type = 'sawtooth';
+    this.motorMainOsc.frequency.value = 44;
+    const mainOscGain = this.ctx.createGain();
+    mainOscGain.gain.value = 0.52;
+    this.motorMainOsc.connect(mainOscGain);
+    mainOscGain.connect(this.motorFilter);
+    this.motorMainOsc.start();
+
+    this.motorSubOsc = this.ctx.createOscillator();
+    this.motorSubOsc.type = 'triangle';
+    this.motorSubOsc.frequency.value = 22;
+    const subOscGain = this.ctx.createGain();
+    subOscGain.gain.value = 0.78;
+    this.motorSubOsc.connect(subOscGain);
+    subOscGain.connect(this.motorFilter);
+    this.motorSubOsc.start();
+
+    // Stern prop-wash water hiss when revving the outboard
+    const washSrc = this.ctx.createBufferSource();
+    washSrc.buffer = noiseBuf;
+    washSrc.loop = true;
+    this.motorWashFilter = this.ctx.createBiquadFilter();
+    this.motorWashFilter.type = 'bandpass';
+    this.motorWashFilter.frequency.value = 980;
+    this.motorWashFilter.Q.value = 0.9;
+    this.motorWashGain = this.ctx.createGain();
+    this.motorWashGain.gain.value = 0.0;
+    washSrc.connect(this.motorWashFilter);
+    this.motorWashFilter.connect(this.motorWashGain);
+    this.motorWashGain.connect(this.masterGain);
+    washSrc.start();
+  }
+
+  public updateMotorboatEngine(active: boolean, throttle: number, dt: number): void {
+    if (!this.ctx || !this.initialized || !this.motorGain) return;
+    const now = this.ctx.currentTime;
+    const clampedThrottle = Math.max(0, Math.min(1, throttle));
+    this.motorSmoothedThrottle += (clampedThrottle - this.motorSmoothedThrottle) * Math.min(1, dt * 6.5);
+    const t = this.motorSmoothedThrottle;
+
+    if (!active || this.muted) {
+      this.motorGain.gain.setTargetAtTime(0.0, now, 0.14);
+      if (this.motorWashGain) {
+        this.motorWashGain.gain.setTargetAtTime(0.0, now, 0.14);
+      }
+      return;
+    }
+
+    // Idle putt-putt (0.11) -> Full throttle rev (0.26)
+    const targetEngineVol = 0.11 + t * 0.15;
+    this.motorGain.gain.setTargetAtTime(targetEngineVol, now, 0.09);
+
+    if (this.motorMainOsc) {
+      this.motorMainOsc.frequency.setTargetAtTime(44 + t * 84, now, 0.08);
+    }
+    if (this.motorSubOsc) {
+      this.motorSubOsc.frequency.setTargetAtTime(22 + t * 42, now, 0.08);
+    }
+    if (this.motorFilter) {
+      this.motorFilter.frequency.setTargetAtTime(220 + t * 680, now, 0.08);
+    }
+    if (this.motorChugLfo) {
+      this.motorChugLfo.frequency.setTargetAtTime(11.5 + t * 23.0, now, 0.08);
+    }
+    if (this.motorChugDepth) {
+      // Strong chug pulse at idle, smoother continuous hum at high RPM
+      this.motorChugDepth.gain.setTargetAtTime(0.28 - t * 0.14, now, 0.09);
+    }
+    if (this.motorWashGain && this.motorWashFilter) {
+      this.motorWashGain.gain.setTargetAtTime(0.012 + t * 0.14, now, 0.1);
+      this.motorWashFilter.frequency.setTargetAtTime(880 + t * 1050, now, 0.1);
+    }
   }
 
   public updateAmbience(dt: number, tod: TimeOfDay, weather: WeatherMode, waterfallProximity: number): void {
