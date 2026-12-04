@@ -14,6 +14,7 @@ import {
   createCustomBackpackGroup,
   createVdtLogoTexture,
   replaceTop1EmblemsWithVdt,
+  replaceTop2BackpackEmblemWithVdt,
   splitTopAndBagGeometry,
   tintBackwardCapGroup
 } from '../player/PlayerAccessories';
@@ -169,6 +170,7 @@ export class MessengerSkinnedPlayer {
   private dracoBagMeshes: (THREE.SkinnedMesh | null)[] = [];
   private top1ChestDecal: THREE.SkinnedMesh | null = null;
   private top1BagDecal: THREE.SkinnedMesh | null = null;
+  private top2BagDecal: THREE.SkinnedMesh | null = null;
   public bottomMeshes: THREE.SkinnedMesh[] = [];
   public shoesMeshes: THREE.SkinnedMesh[] = [];
 
@@ -420,6 +422,31 @@ export class MessengerSkinnedPlayer {
               bm.castShadow = false;
               this.top1BagDecal = bm;
             }
+          } else if (i === 2) {
+            const { shirtGeo, bagGeo } = splitTopAndBagGeometry(geo);
+            this.topMeshes.push(bindAccessory(shirtGeo, false));
+            if (bagGeo) {
+              const { cleanedBagGeo, bagDecalGeo } = replaceTop2BackpackEmblemWithVdt(bagGeo);
+              this.dracoBagMeshes.push(bindAccessory(cleanedBagGeo, false));
+              if (bagDecalGeo) {
+                const bagMat = new THREE.MeshToonMaterial({
+                  map: createVdtLogoTexture('#f6f6f6'),
+                  gradientMap: outfitGrad,
+                  color: new THREE.Color(0.95, 0.95, 0.96),
+                  transparent: true,
+                  alphaTest: 0.15,
+                  depthWrite: false,
+                  polygonOffset: true,
+                  polygonOffsetFactor: -3,
+                  side: THREE.DoubleSide
+                });
+                const bm = bindAccessory(bagDecalGeo, false, bagMat);
+                bm.castShadow = false;
+                this.top2BagDecal = bm;
+              }
+            } else {
+              this.dracoBagMeshes.push(null);
+            }
           } else {
             const { shirtGeo, bagGeo } = splitTopAndBagGeometry(geo);
             this.topMeshes.push(bindAccessory(shirtGeo, false));
@@ -616,6 +643,9 @@ export class MessengerSkinnedPlayer {
     });
     if (this.top1BagDecal) {
       this.top1BagDecal.visible = !customBag && activeDracoBagSlot === 0;
+    }
+    if (this.top2BagDecal) {
+      this.top2BagDecal.visible = !customBag && activeDracoBagSlot === 1;
     }
     if (this.customBackpack) {
       const show3DPack = effBagIdx >= 7;

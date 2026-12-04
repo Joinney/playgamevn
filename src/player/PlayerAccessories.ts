@@ -574,6 +574,274 @@ export function replaceTop1EmblemsWithVdt(geo: THREE.BufferGeometry): {
   return { cleanedGeo: geo, chestDecalGeo, bagDecalGeo };
 }
 
+/**
+ * Surgically removes the flat white "Hill" emblem polygon islands on the back of `top2.drc`'s red backpack
+ * and replaces them with a centered, surface-conformal curved VDT logo decal!
+ */
+export function replaceTop2BackpackEmblemWithVdt(bagGeo: THREE.BufferGeometry): {
+  cleanedBagGeo: THREE.BufferGeometry;
+  bagDecalGeo?: THREE.BufferGeometry;
+} {
+  const pos = bagGeo.attributes.position;
+  const idx = bagGeo.index;
+  const skinIdxAttr = bagGeo.attributes.skinIndex;
+  const skinWgtAttr = bagGeo.attributes.skinWeight;
+  if (!pos || !idx || !skinIdxAttr || !skinWgtAttr) {
+    return { cleanedBagGeo: bagGeo };
+  }
+
+  const triCount = Math.floor(idx.count / 3);
+  const arr = idx.array;
+
+  const vertToKey: string[] = new Array(pos.count);
+  for (let v = 0; v < pos.count; v++) {
+    vertToKey[v] = `${Math.round(pos.getX(v) * 1500)}_${Math.round(pos.getY(v) * 1500)}_${Math.round(pos.getZ(v) * 1500)}`;
+  }
+
+  const keyToTris = new Map<string, number[]>();
+  for (let t = 0; t < triCount; t++) {
+    for (let c = 0; c < 3; c++) {
+      const k = vertToKey[arr[t * 3 + c]];
+      let list = keyToTris.get(k);
+      if (!list) {
+        list = [];
+        keyToTris.set(k, list);
+      }
+      list.push(t);
+    }
+  }
+
+  const visited = new Uint8Array(triCount);
+  const emblemTris: number[] = [];
+  const removeSet = new Set<number>();
+
+  const p0 = new THREE.Vector3();
+  const p1 = new THREE.Vector3();
+  const p2 = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const nTmp = new THREE.Vector3();
+
+  for (let t = 0; t < triCount; t++) {
+    if (visited[t]) continue;
+    const comp: number[] = [];
+    const stack = [t];
+    visited[t] = 1;
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      comp.push(cur);
+      for (let c = 0; c < 3; c++) {
+        const k = vertToKey[arr[cur * 3 + c]];
+        const nbrs = keyToTris.get(k);
+        if (nbrs) {
+          for (const nt of nbrs) {
+            if (!visited[nt]) {
+              visited[nt] = 1;
+              stack.push(nt);
+            }
+          }
+        }
+      }
+    }
+
+    // Small flat floating emblem islands on the back face of the red backpack
+    if (comp.length > 64) continue;
+
+    const box = new THREE.Box3();
+    const avgN = new THREE.Vector3();
+    const verts: THREE.Vector3[] = [];
+    for (const ct of comp) {
+      const i0 = arr[ct * 3];
+      const i1 = arr[ct * 3 + 1];
+      const i2 = arr[ct * 3 + 2];
+      p0.fromBufferAttribute(pos, i0);
+      p1.fromBufferAttribute(pos, i1);
+      p2.fromBufferAttribute(pos, i2);
+      box.expandByPoint(p0);
+      box.expandByPoint(p1);
+      box.expandByPoint(p2);
+      verts.push(p0.clone(), p1.clone(), p2.clone());
+      e1.subVectors(p1, p0);
+      e2.subVectors(p2, p0);
+      nTmp.crossVectors(e1, e2);
+      avgN.add(nTmp);
+    }
+
+    const diag = box.min.distanceTo(box.max);
+    if (diag > 0.28 || avgN.lengthSq() < 1e-10) continue;
+    avgN.normalize();
+
+    const center = box.getCenter(new THREE.Vector3());
+    let minProj = Infinity;
+    let maxProj = -Infinity;
+    for (const v of verts) {
+      const proj = v.clone().sub(center).dot(avgN);
+      if (proj < minProj) minProj = proj;
+      if (proj > maxProj) maxProj = proj;
+    }
+    if (maxProj - minProj > 0.03) continue;
+
+    if (center.z < -0.08 && center.y > 0.72 && center.y < 1.48 && avgN.z < -0.35) {
+      for (const ct of comp) {
+        emblemTris.push(ct);
+        removeSet.add(ct);
+      }
+    }
+  }
+
+  const kept: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    if (!removeSet.has(t)) {
+      kept.push(arr[t * 3], arr[t * 3 + 1], arr[t * 3 + 2]);
+    }
+  }
+  if (removeSet.size > 0) {
+    bagGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(kept), 1));
+  }
+
+  if (emblemTris.length === 0) {
+    return { cleanedBagGeo: bagGeo };
+  }
+
+  const avgN = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  const pts: THREE.Vector3[] = [];
+  const refVertIdx = arr[emblemTris[0] * 3];
+
+  for (const ct of emblemTris) {
+    const i0 = arr[ct * 3];
+    const i1 = arr[ct * 3 + 1];
+    const i2 = arr[ct * 3 + 2];
+    p0.fromBufferAttribute(pos, i0);
+    p1.fromBufferAttribute(pos, i1);
+    p2.fromBufferAttribute(pos, i2);
+    pts.push(p0.clone(), p1.clone(), p2.clone());
+    e1.subVectors(p1, p0);
+    e2.subVectors(p2, p0);
+    nTmp.crossVectors(e1, e2);
+    avgN.add(nTmp);
+  }
+  for (const p of pts) center.add(p);
+  center.divideScalar(pts.length);
+  avgN.normalize();
+
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const U = new THREE.Vector3().crossVectors(worldUp, avgN).normalize();
+  const V = new THREE.Vector3().crossVectors(avgN, U).normalize();
+
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (const p of pts) {
+    const rel = p.clone().sub(center);
+    const du = rel.dot(U);
+    const dv = rel.dot(V);
+    if (du < minU) minU = du;
+    if (du > maxU) maxU = du;
+    if (dv < minV) minV = dv;
+    if (dv > maxV) maxV = dv;
+  }
+
+  center.addScaledVector(U, (minU + maxU) * 0.5).addScaledVector(V, (minV + maxV) * 0.5);
+
+  const targetW = 0.21;
+  const targetH = targetW / 1.62;
+  const hw = targetW * 0.5;
+  const hh = targetH * 0.5;
+
+  const nearbyTris: { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; n: THREE.Vector3 }[] = [];
+  const searchR = targetW * 1.65;
+  for (let k = 0; k < kept.length; k += 3) {
+    const ia = kept[k], ib = kept[k + 1], ic = kept[k + 2];
+    const va = new THREE.Vector3().fromBufferAttribute(pos, ia);
+    if (va.distanceTo(center) > searchR) continue;
+    const vb = new THREE.Vector3().fromBufferAttribute(pos, ib);
+    const vc = new THREE.Vector3().fromBufferAttribute(pos, ic);
+    const tn = new THREE.Vector3().subVectors(vb, va).cross(new THREE.Vector3().subVectors(vc, va));
+    if (tn.lengthSq() < 1e-12) continue;
+    tn.normalize();
+    if (tn.dot(avgN) > 0.20) {
+      nearbyTris.push({ a: va, b: vb, c: vc, n: tn });
+    }
+  }
+
+  const segU = 6;
+  const segV = 4;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const skinIndices: number[] = [];
+  const skinWeights: number[] = [];
+  const indices: number[] = [];
+
+  const ray = new THREE.Ray();
+  const rayDir = avgN.clone().negate();
+  const hitPt = new THREE.Vector3();
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const fv = iv / segV;
+    for (let iu = 0; iu <= segU; iu++) {
+      const fu = iu / segU;
+      const basePt = center
+        .clone()
+        .addScaledVector(U, (fu - 0.5) * 2 * hw)
+        .addScaledVector(V, (fv - 0.5) * 2 * hh);
+
+      ray.origin.copy(basePt).addScaledVector(avgN, 0.06);
+      ray.direction.copy(rayDir);
+
+      let bestDist = Infinity;
+      let snappedPt = basePt.clone().addScaledVector(avgN, 0.0038);
+      let snappedN = avgN.clone();
+
+      for (const tri of nearbyTris) {
+        if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
+          const d = hitPt.distanceTo(ray.origin);
+          if (d < bestDist && d < 0.14) {
+            bestDist = d;
+            snappedPt.copy(hitPt).addScaledVector(tri.n, 0.0038);
+            snappedN.copy(tri.n);
+          }
+        }
+      }
+
+      positions.push(snappedPt.x, snappedPt.y, snappedPt.z);
+      normals.push(snappedN.x, snappedN.y, snappedN.z);
+      uvs.push(fu, fv);
+      skinIndices.push(
+        skinIdxAttr.getX(refVertIdx),
+        skinIdxAttr.getY(refVertIdx),
+        skinIdxAttr.getZ(refVertIdx),
+        skinIdxAttr.getW(refVertIdx)
+      );
+      skinWeights.push(
+        skinWgtAttr.getX(refVertIdx),
+        skinWgtAttr.getY(refVertIdx),
+        skinWgtAttr.getZ(refVertIdx),
+        skinWgtAttr.getW(refVertIdx)
+      );
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * (segU + 1) + iu;
+      const b = a + 1;
+      const c = a + (segU + 1);
+      const d = c + 1;
+      indices.push(a, b, d, a, d, c);
+    }
+  }
+
+  const dGeo = new THREE.BufferGeometry();
+  dGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  dGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  dGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  dGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  dGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  dGeo.setIndex(indices);
+
+  return { cleanedBagGeo: bagGeo, bagDecalGeo: dGeo };
+}
+
 
 /**
  * Recolors a Backward Snapback Cap group to Red (0), Matte Black (2), or Navy Blue (3).
