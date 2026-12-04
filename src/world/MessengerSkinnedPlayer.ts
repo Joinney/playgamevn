@@ -641,7 +641,13 @@ export class MessengerSkinnedPlayer {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
             if (!mesh.userData.__origMat) mesh.userData.__origMat = mesh.material;
-            mesh.material = mat ?? (mesh.userData.__origMat as THREE.Material);
+            if (mesh.userData.__isAlphaBangs) {
+              const orig = mesh.userData.__origMat as THREE.MeshToonMaterial;
+              orig.color.set(customHair ? customHair.primaryColor : '#ffffff');
+              mesh.material = orig;
+            } else {
+              mesh.material = mat ?? (mesh.userData.__origMat as THREE.Material);
+            }
           }
         });
       }
