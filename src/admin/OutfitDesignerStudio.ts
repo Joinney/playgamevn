@@ -67,10 +67,11 @@ const BASE_SHAPES: Record<Exclude<CustomOutfitCategory, 'eye'>, { idx: number; l
     { idx: 7, label: 'Phom 7 — Tóc Dài Uốn Sóng Nâu' },
     { idx: 8, label: 'Phom 8 — Tóc Đuôi Ngựa Cao Sóng Nâu' }
   ],
-  accessory: [
-    { idx: 1, label: 'Phom 1 — Tai Nghe Chụp Tai' },
-    { idx: 2, label: 'Phom 2 — Khẩu Trang Ôm Mặt' },
-    { idx: 3, label: 'Phom 3 — Tai Nghe + Khẩu Trang' }
+  head_accessory: [
+    { idx: 1, label: 'Phom 1 — Tai Nghe Chụp Tai' }
+  ],
+  face_accessory: [
+    { idx: 1, label: 'Phom 1 — Khẩu Trang Ôm Mặt' }
   ]
 };
 

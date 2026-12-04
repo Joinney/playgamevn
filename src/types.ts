@@ -80,14 +80,18 @@ export interface WardrobeSelection {
   hatIndex?: number;
   bagIndex?: number;
   eyeIndex?: number;
-  accessoryIndex?: number;
+  headAccessoryIndex?: number;
+  faceAccessoryIndex?: number;
 }
 
-export const ACCESSORY_CATALOG: WardrobeItemDef[] = [
-  { id: 'no-accessory', name: 'Không Đeo Phụ Kiện' },
-  { id: 'white-headphones', name: 'Tai Nghe Chụp Tai Trắng' },
-  { id: 'white-mask', name: 'Khẩu Trang Trắng' },
-  { id: 'headphones-and-mask', name: 'Tai Nghe + Khẩu Trang' }
+export const HEAD_ACCESSORY_CATALOG: WardrobeItemDef[] = [
+  { id: 'no-head-accessory', name: 'Không Đeo Phụ Kiện Đầu' },
+  { id: 'white-headphones', name: 'Tai Nghe Chụp Tai Trắng' }
+];
+
+export const FACE_ACCESSORY_CATALOG: WardrobeItemDef[] = [
+  { id: 'no-face-accessory', name: 'Không Đeo Phụ Kiện Mặt' },
+  { id: 'white-mask', name: 'Khẩu Trang Trắng' }
 ];
 
 export const HAT_CATALOG: WardrobeItemDef[] = [

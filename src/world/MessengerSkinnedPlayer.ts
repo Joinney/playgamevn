@@ -725,7 +725,8 @@ export class MessengerSkinnedPlayer {
     const hatIdx = selection.hatIndex ?? 0;
     const bagIdx = selection.bagIndex ?? 0;
     const eyeIdx = selection.eyeIndex ?? 0;
-    const accIdx = selection.accessoryIndex ?? 0;
+    const headAccIdx = selection.headAccessoryIndex ?? 0;
+    const faceAccIdx = selection.faceAccessoryIndex ?? 0;
 
     const customTop = customOutfitRegistry.get('top', selection.topIndex);
     const customBottom = customOutfitRegistry.get('bottom', selection.bottomIndex);
@@ -734,7 +735,8 @@ export class MessengerSkinnedPlayer {
     const customHat = customOutfitRegistry.get('hat', hatIdx);
     const customBag = customOutfitRegistry.get('bag', bagIdx);
     const customEye = customOutfitRegistry.get('eye', eyeIdx);
-    const customAccessory = customOutfitRegistry.get('accessory', accIdx);
+    const customHeadAcc = customOutfitRegistry.get('head_accessory', headAccIdx);
+    const customFaceAcc = customOutfitRegistry.get('face_accessory', faceAccIdx);
 
     // 1. Eyes (Mắt)
     this.eyeController.setEyeStyle(customEye ? customEye.baseIndex : eyeIdx);
@@ -823,20 +825,22 @@ export class MessengerSkinnedPlayer {
         this.applyMeshSpec(this.highPonytailMesh, customHair);
       }
     }
-    // 3.5. Head & Face Accessories (Phụ kiện đầu - mặt: Tai nghe & Khẩu trang — independent of hair!)
-    const effAccIdx = customAccessory ? customAccessory.baseIndex : accIdx;
-    const wearHeadphones = effAccIdx === 1 || effAccIdx === 3;
-    const wearMask = effAccIdx === 2 || effAccIdx === 3;
+    // 3.5. Head Accessories (Phụ kiện đầu: Tai nghe — independent of hair & face!)
+    const effHeadAccIdx = customHeadAcc ? customHeadAcc.baseIndex : headAccIdx;
+    const wearHeadphones = effHeadAccIdx === 1;
     if (this.dracoHeadphonesMesh) {
       this.dracoHeadphonesMesh.visible = wearHeadphones;
       if (wearHeadphones) {
-        this.applyMeshSpec(this.dracoHeadphonesMesh, customAccessory);
+        this.applyMeshSpec(this.dracoHeadphonesMesh, customHeadAcc);
       }
     }
+    // 3.6. Face Accessories (Phụ kiện mặt: Khẩu trang — independent of hair & head!)
+    const effFaceAccIdx = customFaceAcc ? customFaceAcc.baseIndex : faceAccIdx;
+    const wearMask = effFaceAccIdx === 1;
     if (this.dracoMaskMesh) {
       this.dracoMaskMesh.visible = wearMask;
       if (wearMask) {
-        this.applyMeshSpec(this.dracoMaskMesh, customAccessory);
+        this.applyMeshSpec(this.dracoMaskMesh, customFaceAcc);
       }
     }
     if (this.customLongWavyHair) {

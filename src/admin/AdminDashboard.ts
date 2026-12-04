@@ -39,7 +39,8 @@ export class AdminDashboard {
     wardrobe_hats: [],
     wardrobe_hairs: [],
     wardrobe_eyes: [],
-    wardrobe_accessories: [],
+    wardrobe_head_accessories: [],
+    wardrobe_face_accessories: [],
     wardrobe_bottoms: [],
     wardrobe_shoes: []
   };
