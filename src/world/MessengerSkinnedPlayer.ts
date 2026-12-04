@@ -249,6 +249,9 @@ export class MessengerSkinnedPlayer {
   private sitElapsed = 0;
   private smoothPelvisYaw = 0;
   public boatSeatZOffset = 0;
+  public boatBodySwayRoll = 0;
+  public boatBodySwayPitch = 0;
+  public boatHeadLookYaw = 0;
 
   private currentAction: THREE.AnimationAction | null = null;
   private currentActionName = '';
@@ -1094,18 +1097,22 @@ export class MessengerSkinnedPlayer {
 
       // Torso & head (only natural anatomical spine twist, never 180-deg owl twist!)
       const safeSpineYaw = THREE.MathUtils.clamp(torsoYaw, -0.42, 0.42);
+      const swayRoll = this.boatBodySwayRoll;
+      const swayPitch = this.boatBodySwayPitch;
+      const headLook = this.boatHeadLookYaw;
       if (isFishing) {
-        this.bones[1].rotation.set(torsoPitch * 0.45, safeSpineYaw * 0.40, 0);
-        this.bones[2].rotation.set(torsoPitch * 0.35, safeSpineYaw * 0.35, 0);
-        this.bones[3].rotation.set(torsoPitch * 0.20, safeSpineYaw * 0.25, 0);
-        this.bones[4].rotation.set(-torsoPitch * 0.20, 0, 0);
-        this.bones[5].rotation.set(-torsoPitch * 0.20, 0, 0);
+        this.bones[1].rotation.set(torsoPitch * 0.45, safeSpineYaw * 0.40, swayRoll * 0.22);
+        this.bones[2].rotation.set(torsoPitch * 0.35, safeSpineYaw * 0.35, swayRoll * 0.18);
+        this.bones[3].rotation.set(torsoPitch * 0.20, safeSpineYaw * 0.25, swayRoll * 0.12);
+        this.bones[4].rotation.set(-torsoPitch * 0.20, 0, -swayRoll * 0.14);
+        this.bones[5].rotation.set(-torsoPitch * 0.20, 0, -swayRoll * 0.14);
       } else {
-        this.bones[1].rotation.set(rowPitch * 0.55, safeSpineYaw * 0.40, 0);
-        this.bones[2].rotation.set(rowPitch * 0.25, safeSpineYaw * 0.35, 0);
-        this.bones[3].rotation.set(rowPitch * 0.20, safeSpineYaw * 0.25, 0);
-        this.bones[4].rotation.set(-rowPitch * 0.35, 0, 0);
-        this.bones[5].rotation.set(-rowPitch * 0.35, 0, 0);
+        const effPitch = rowPitch + swayPitch;
+        this.bones[1].rotation.set(effPitch * 0.55, safeSpineYaw * 0.40, swayRoll * 0.42);
+        this.bones[2].rotation.set(effPitch * 0.25, safeSpineYaw * 0.35, swayRoll * 0.34);
+        this.bones[3].rotation.set(effPitch * 0.20, safeSpineYaw * 0.25, swayRoll * 0.24);
+        this.bones[4].rotation.set(-effPitch * 0.32, headLook * 0.45, -swayRoll * 0.28);
+        this.bones[5].rotation.set(-effPitch * 0.30, headLook * 0.55, -swayRoll * 0.28);
       }
 
       // Reset clavicles to exact rest quaternions so shoulder IK has a clean, reliable frame

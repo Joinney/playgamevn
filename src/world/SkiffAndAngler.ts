@@ -1915,6 +1915,28 @@ export class SkiffAndAngler {
       rig.leftWrist.rotation.set(0.22, 0, -0.18);
       rig.rightWrist.rotation.set(0.22, 0, 0.18);
 
+      const spd = THREE.MathUtils.clamp(this.motorSpeedNorm, 0, 1);
+      if (this.isMotorboat) {
+        // Gentle, realistic lagged driver sway & bounce riding the waves + leaning into turns!
+        const waveSwayRoll =
+          Math.sin(elapsed * 1.95 - 0.5) * 0.048 +
+          Math.sin(elapsed * 4.7 - 0.45) * 0.042 * spd -
+          this.motorSteer * (0.085 + spd * 0.095);
+        const waveSwayPitch =
+          Math.cos(elapsed * 1.85 - 0.4) * 0.036 +
+          Math.sin(elapsed * 5.8 - 0.5) * 0.058 * spd -
+          this.motorThrottle * 0.055;
+        const headLook =
+          this.motorSteer * 0.24 + (1 - this.motorThrottle) * Math.sin(elapsed * 0.72) * 0.09;
+        this.messengerPlayer.boatBodySwayRoll += (waveSwayRoll - this.messengerPlayer.boatBodySwayRoll) * Math.min(1, dt * 7.5);
+        this.messengerPlayer.boatBodySwayPitch += (waveSwayPitch - this.messengerPlayer.boatBodySwayPitch) * Math.min(1, dt * 7.5);
+        this.messengerPlayer.boatHeadLookYaw += (headLook - this.messengerPlayer.boatHeadLookYaw) * Math.min(1, dt * 6.5);
+      } else {
+        this.messengerPlayer.boatBodySwayRoll += (Math.sin(elapsed * 1.5) * 0.018 - this.messengerPlayer.boatBodySwayRoll) * Math.min(1, dt * 6.0);
+        this.messengerPlayer.boatBodySwayPitch += (0 - this.messengerPlayer.boatBodySwayPitch) * Math.min(1, dt * 6.0);
+        this.messengerPlayer.boatHeadLookYaw += (0 - this.messengerPlayer.boatHeadLookYaw) * Math.min(1, dt * 6.0);
+      }
+
       this.messengerPlayer.update(
         dt,
         this.locomotionMode,
