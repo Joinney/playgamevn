@@ -889,14 +889,22 @@ export function buildVietnameseVillageAndPark(
 
   // =========================================================================
   // 1. CONTINUOUS LAKESIDE TILED PROMENADE (Lower Terrace y = 1.15m)
-  //    Flows smoothly past the Villa front fence (`extra = 4.8m`) to directly in front of the red gate!
+  //    Flows smoothly past the Villa with a 3.1m green lawn setback and crisp straight T-entry into the red gate!
   // =========================================================================
-  const [villaX, villaZ] = getShorePoint(2.36, 16.0);
+  const [villaX, villaZ] = getShorePoint(2.36, 18.8);
   const villaYaw = Math.atan2(-villaX, -villaZ);
-  const gateCenterX = villaX + Math.sin(villaYaw) * 7.8;
-  const gateCenterZ = villaZ + Math.cos(villaYaw) * 7.8;
-  const gatePromenadeX = villaX + Math.sin(villaYaw) * 11.4;
-  const gatePromenadeZ = villaZ + Math.cos(villaYaw) * 11.4;
+  const fwdX = Math.sin(villaYaw);
+  const fwdZ = Math.cos(villaYaw);
+  // Right tangent along the Villa front fence (perpendicular to villaYaw)
+  const rightX = Math.cos(villaYaw);
+  const rightZ = -Math.sin(villaYaw);
+  const gateCenterX = villaX + fwdX * 7.8;
+  const gateCenterZ = villaZ + fwdZ * 7.8;
+  const gatePromenadeX = villaX + fwdX * 12.6;
+  const gatePromenadeZ = villaZ + fwdZ * 12.6;
+  // Extend Promenade 1.8m past the gate center so the straight gate entry forms a crisp T-junction with ZERO overhang!
+  const promEndX = gatePromenadeX + rightX * 1.8;
+  const promEndZ = gatePromenadeZ + rightZ * 1.8;
 
   const promenadePoints: [number, number][] = [
     getShorePoint(0.40, 6.4),
@@ -907,8 +915,9 @@ export function buildVietnameseVillageAndPark(
     getShorePoint(1.50, 6.4),
     getShorePoint(1.78, 6.4),
     getShorePoint(2.04, 6.4),
-    getShorePoint(2.22, 5.2),
-    [gatePromenadeX, gatePromenadeZ]
+    getShorePoint(2.22, 6.2),
+    [gatePromenadeX, gatePromenadeZ],
+    [promEndX, promEndZ]
   ];
   buildTiledPath(promenadePoints, 3.4, false, true, 0.0);
 
@@ -1047,7 +1056,7 @@ export function buildVietnameseVillageAndPark(
     [0.86, 25.2, 1.32, false],
     [0.34, 12.2, 1.16, true],
     [1.02, 14.2, 1.15, false],
-    [2.20, 11.4, 1.20, true],
+    [2.18, 13.8, 1.20, true],
     [1.56, 29.2, 1.28, false]
   ];
   for (const [a, extra, sc, flamb] of treeSpecs) {
