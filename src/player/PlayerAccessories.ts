@@ -1158,7 +1158,9 @@ export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
       `#include <begin_vertex>
       // Hair physics weight: 0 at crown/bangs (locked to skull), smoothly 1 toward lower wavy tips!
       float hairDrop = clamp((uHairHeadY - 0.02 - position.y) / 0.40, 0.0, 1.0);
-      float hairFlex = hairDrop * hairDrop;
+      // Keep front cheek-hugging side-locks glued neatly onto the face (subtle breeze only, zero jaw clipping!)
+      float frontCheekDamp = mix(1.0, 0.22, smoothstep(0.02, 0.08, position.z));
+      float hairFlex = hairDrop * hairDrop * frontCheekDamp;
       if (hairFlex > 0.001) {
         // 1. Lively, visible lakeside breeze ripple (graceful flowing motion even while standing!)
         float breezeWave = sin(uHairTime * 2.7 + position.x * 8.5 - hairDrop * 3.8);
@@ -1514,6 +1516,148 @@ export function buildBunFreeHair5BaseGeometry(
     }
   }
 
+  const hair5VertCount = positions.length / 3;
+  // 4.5. Append two delicate, cheek-hugging female face-framing side-locks (`tóc mai nữ hai bên`)
+  //      DIRECTLY into this single unified SkinnedMesh in bind-pose space, conformed onto the actual
+  //      3D cheek/temple surface of `baseGeo` so they merge 100% seamlessly from the crown with ZERO gap!
+  const headTris: { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3 }[] = [];
+  if (baseGeo && baseGeo.attributes.position && baseGeo.index) {
+    const bp = baseGeo.attributes.position;
+    const bi = baseGeo.index.array;
+    const va = new THREE.Vector3();
+    const vb = new THREE.Vector3();
+    const vc = new THREE.Vector3();
+    const minHeadTriY = headCenter.y - headR * 1.25;
+    for (let t = 0; t < bi.length; t += 3) {
+      va.fromBufferAttribute(bp, bi[t]);
+      vb.fromBufferAttribute(bp, bi[t + 1]);
+      vc.fromBufferAttribute(bp, bi[t + 2]);
+      if ((va.y + vb.y + vc.y) / 3 > minHeadTriY) {
+        headTris.push({ a: va.clone(), b: vb.clone(), c: vc.clone() });
+      }
+    }
+  }
+
+  const ray = new THREE.Ray();
+  const hitPt = new THREE.Vector3();
+  const LOCK_SEGS = 18;
+  const LOCK_RAD = 8;
+
+  for (const side of [-1, 1] as const) {
+    const sampleY = new Float32Array(LOCK_SEGS + 1);
+    const sampleAz = new Float32Array(LOCK_SEGS + 1);
+    const sampleR = new Float32Array(LOCK_SEGS + 1);
+
+    let lastValidR = headR * 0.92;
+    for (let k = 0; k <= LOCK_SEGS; k++) {
+      const t = k / LOCK_SEGS;
+      // Starts high inside the upper temple/crown of hair5 -> glides down cheek -> tapers neatly along jaw
+      const y = headCenter.y + headR * 0.56 - t * (headR * 1.62);
+      // Azimuth from +Z (front) toward ±X (side): 66° at crown -> 57° on cheekbone -> 43° tapering onto lower jaw
+      const azDeg =
+        t < 0.5
+          ? THREE.MathUtils.lerp(66, 57, t / 0.5)
+          : THREE.MathUtils.lerp(57, 43, Math.pow((t - 0.5) / 0.5, 1.15));
+      const az = THREE.MathUtils.degToRad(azDeg);
+      const dirX = side * Math.sin(az);
+      const dirZ = Math.cos(az);
+
+      sampleY[k] = y;
+      sampleAz[k] = az;
+
+      // Raycast radially inward onto the actual 3D face/cheek surface of baseGeo
+      let bestHitDist = Infinity;
+      let hitR = -1;
+      if (headTris.length > 0) {
+        const castR = headR * 2.2;
+        ray.origin.set(headCenter.x + dirX * castR, y, headCenter.z + dirZ * castR);
+        ray.direction.set(-dirX, 0, -dirZ);
+        for (const tri of headTris) {
+          if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
+            const d = hitPt.distanceTo(ray.origin);
+            if (d < bestHitDist && d < castR * 0.92) {
+              bestHitDist = d;
+              hitR = Math.hypot(hitPt.x - headCenter.x, hitPt.z - headCenter.z);
+            }
+          }
+        }
+      }
+
+      if (hitR > headR * 0.58 && t < 0.78) {
+        sampleR[k] = hitR;
+        lastValidR = hitR;
+      } else {
+        // Below jawline or fallback: continue smoothly downward with subtle inward hug toward jaw/chin
+        const tailT = THREE.MathUtils.clamp((t - 0.72) / 0.28, 0, 1);
+        sampleR[k] = lastValidR * THREE.MathUtils.lerp(1.0, 0.90, tailT);
+      }
+    }
+
+    // Smooth radial profile so the ribbon glides over low-poly cheek facets without kinks
+    for (let pass = 0; pass < 2; pass++) {
+      const copy = sampleR.slice();
+      for (let k = 1; k < LOCK_SEGS; k++) {
+        sampleR[k] = copy[k - 1] * 0.25 + copy[k] * 0.5 + copy[k + 1] * 0.25;
+      }
+    }
+
+    const baseVertIdx = positions.length / 3;
+    const ringStride = LOCK_RAD + 1;
+
+    for (let k = 0; k <= LOCK_SEGS; k++) {
+      const t = k / LOCK_SEGS;
+      const y = sampleY[k];
+      const az = sampleAz[k];
+      const dirX = side * Math.sin(az);
+      const dirZ = Math.cos(az);
+      // Tangent across the cheek surface (perpendicular to radial outward normal)
+      const tanX = -side * dirZ;
+      const tanZ = side * dirX;
+
+      // Embed the top root smoothly INSIDE the crown/bangs shell of hair5 so it is 100% one seamless piece,
+      // then hug the cheek surface tightly (+3.5mm) all the way down to the tapered tip!
+      const rootEmbed = THREE.MathUtils.lerp(-0.009, 0.0032, THREE.MathUtils.smoothstep(t, 0.0, 0.24));
+      const spineR = sampleR[k] + rootEmbed;
+      const cx = headCenter.x + dirX * spineR;
+      const cz = headCenter.z + dirZ * spineR;
+
+      // Sleek flat ribbon profile: broad enough to merge into temple, tapering to a delicate pointed anime tip
+      const rootBlend = 0.78 + 0.22 * THREE.MathUtils.smoothstep(t, 0.0, 0.16);
+      const tipTaper = 1.0 - Math.pow(Math.max(0, (t - 0.35) / 0.65), 1.45);
+      const profile = Math.max(0.04, rootBlend * tipTaper);
+      const halfW = headR * 0.155 * profile;
+      const halfT = headR * 0.036 * profile;
+
+      for (let j = 0; j <= LOCK_RAD; j++) {
+        const ang = (j / LOCK_RAD) * Math.PI * 2;
+        const cA = Math.cos(ang); // +1 = outer face, -1 = inner cheek-facing side
+        const sA = Math.sin(ang); // -1..+1 across ribbon width
+        // Domed outer face, flat inner face hugging the cheek, edges curved gently inward onto the cheek!
+        const outOffset = cA >= 0 ? cA * halfT * 1.15 : cA * halfT * 0.35;
+        const edgeWrapIn = -sA * sA * halfW * 0.16;
+        const nShift = outOffset + edgeWrapIn;
+        const bShift = sA * halfW;
+
+        positions.push(cx + dirX * nShift + tanX * bShift, y, cz + dirZ * nShift + tanZ * bShift);
+        uvs.push(0, 0); // overwritten immediately below with exact crown-to-tip cylindrical UVs!
+        if (hasSkin) {
+          skinIndices.push(5, 0, 0, 0);
+          skinWeights.push(1, 0, 0, 0);
+        }
+      }
+    }
+
+    for (let k = 0; k < LOCK_SEGS; k++) {
+      for (let j = 0; j < LOCK_RAD; j++) {
+        const a = baseVertIdx + k * ringStride + j;
+        const b = baseVertIdx + (k + 1) * ringStride + j;
+        const c = baseVertIdx + (k + 1) * ringStride + (j + 1);
+        const d = baseVertIdx + k * ringStride + (j + 1);
+        curIndices.push(a, b, d, b, c, d);
+      }
+    }
+  }
+
   // Recompute clean cylindrical hair-flow UVs so the 512px silky wavy strand texture wraps crisply from crown to tips!
   const topUvY = headCenter.y + headR * 1.18;
   const botUvY = headCenter.y - headR * 3.25;
@@ -1527,11 +1671,12 @@ export function buildBunFreeHair5BaseGeometry(
     uvs[i * 2 + 1] = THREE.MathUtils.clamp((topUvY - uy) / uvSpanY, 0, 1);
   }
 
-  // 5. Gentle 2-pass Laplacian smoothing on the upper-crown & temple transition zone so the dome flows seamlessly!
-  const vCount = positions.length / 3;
+  // 5. Gentle 2-pass Laplacian smoothing on the upper-crown bun-removal zone only (preserve exact cheek-conformal side-locks!)
+  const vCount = hair5VertCount;
   const neighbors: Set<number>[] = Array.from({ length: vCount }, () => new Set<number>());
   for (let i = 0; i < curIndices.length; i += 3) {
     const a = curIndices[i], b = curIndices[i + 1], c = curIndices[i + 2];
+    if (a >= vCount || b >= vCount || c >= vCount) continue;
     neighbors[a].add(b); neighbors[a].add(c);
     neighbors[b].add(a); neighbors[b].add(c);
     neighbors[c].add(a); neighbors[c].add(b);
@@ -1541,10 +1686,7 @@ export function buildBunFreeHair5BaseGeometry(
     for (let i = 0; i < vCount; i++) {
       const dy = positions[i * 3 + 1] - headCenter.y;
       const dx = Math.abs(positions[i * 3] - headCenter.x);
-      const dz = positions[i * 3 + 2] - headCenter.z;
-      // Preserve crisp front forehead bangs (`dz > 0.35 * headR && dx < 0.62 * headR`), smooth crown + temple seam!
-      const isFrontBangs = dz > headR * 0.35 && dx < headR * 0.62 && dy < headR * 0.42;
-      if (!isFrontBangs && dy > headR * 0.08 && dx > headR * 0.22 && neighbors[i].size >= 3) {
+      if (dy > headR * 0.26 && dx > headR * 0.26 && neighbors[i].size >= 3) {
         let sx = 0, sy = 0, sz = 0;
         for (const n of neighbors[i]) {
           sx += positions[n * 3];
@@ -1552,133 +1694,12 @@ export function buildBunFreeHair5BaseGeometry(
           sz += positions[n * 3 + 2];
         }
         const inv = 1 / neighbors[i].size;
-        const blend = dy > headR * 0.26 ? 0.48 : 0.30;
-        nextPos[i * 3] = positions[i * 3] * (1 - blend) + sx * inv * blend;
-        nextPos[i * 3 + 1] = positions[i * 3 + 1] * (1 - blend) + sy * inv * blend;
-        nextPos[i * 3 + 2] = positions[i * 3 + 2] * (1 - blend) + sz * inv * blend;
+        nextPos[i * 3] = positions[i * 3] * 0.55 + sx * inv * 0.45;
+        nextPos[i * 3 + 1] = positions[i * 3 + 1] * 0.55 + sy * inv * 0.45;
+        nextPos[i * 3 + 2] = positions[i * 3 + 2] * 0.55 + sz * inv * 0.45;
       }
     }
     for (let i = 0; i < positions.length; i++) positions[i] = nextPos[i];
-  }
-
-  // 6. Seamlessly integrate the two female cheek side-locks (`tóc mai nữ hai bên`) directly into this SAME SkinnedMesh!
-  //    Each lock originates INSIDE the brown hair mass above the temple (NEVER piercing out through bare forehead skin!),
-  //    emerges seamlessly along the temple hairline right in front of the ear (ZERO bald gap behind it, ZERO eye overlap),
-  //    and glides smoothly down the outer cheek & jaw to a soft inward-curving tip.
-  const appendCrownSideLock = (
-    side: -1 | 1,
-    widthScale: number,
-    thicknessScale: number,
-    dropScale: number,
-    zShift: number,
-    xShift: number
-  ) => {
-    const ctrlPts: THREE.Vector3[] = [];
-    const SAMPLES = 14;
-    for (let k = 0; k <= SAMPLES; k++) {
-      const t = k / SAMPLES;
-      // Path stays strictly along the BROWN temple hairline (in front of the ear, NOT over the eyebrow!):
-      // t = 0.00..0.30: buried inside the upper-side brown hair cap (`y = +0.64R -> +0.26R, z = +0.06R -> +0.18R`)
-      // t = 0.30..0.72: emerges seamlessly from the brown temple hairline right in front of the ear (`x ≈ ±0.88R, z ≈ +0.22..+0.30R`)
-      // t = 0.72..1.00: curves gracefully forward & inward along the lower cheek/jaw (`x -> ±0.68R, z -> +0.34R`)
-      const templeOut = THREE.MathUtils.smoothstep(t, 0.0, 0.38);
-      const jawTuck = Math.pow(Math.max(0, (t - 0.52) / 0.48), 1.6) * headR * 0.24;
-      const lx =
-        side * headR * THREE.MathUtils.lerp(0.56, 0.90 + xShift, templeOut) -
-        side * jawTuck;
-      const ly = headR * (0.64 - t * dropScale);
-      const lz =
-        headR *
-        (0.04 +
-          zShift +
-          0.26 * THREE.MathUtils.smoothstep(t, 0.08, 0.82) +
-          0.04 * Math.sin(t * Math.PI));
-
-      const p = new THREE.Vector3(lx, ly, lz);
-      // Keep the upper root (`t < 0.32`) tucked smoothly inside the brown crown dome so ZERO corners/horns stick out,
-      // while keeping the temple/cheek section (`t >= 0.32`) strictly flush OUTSIDE the cheek skin!
-      const rel = new THREE.Vector3(lx, ly - headR * 0.04, lz + headR * 0.02);
-      const r = rel.length();
-      if (t < 0.32) {
-        const maxR = headR * THREE.MathUtils.lerp(0.95, 1.07, t / 0.32);
-        if (r > maxR && r > 1e-4) {
-          rel.multiplyScalar(maxR / r);
-          p.set(rel.x, rel.y + headR * 0.04, rel.z - headR * 0.02);
-        }
-      }
-      ctrlPts.push(p.add(headCenter));
-    }
-
-    const curve = new THREE.CatmullRomCurve3(ctrlPts);
-    const tubularSegs = 24;
-    const radialSegs = 8;
-    const baseVertIdx = positions.length / 3;
-    const pt = new THREE.Vector3();
-    const tangent = new THREE.Vector3();
-    const outNormal = new THREE.Vector3();
-    const sideBinormal = new THREE.Vector3();
-    const vPos = new THREE.Vector3();
-
-    for (let i = 0; i <= tubularSegs; i++) {
-      const t = i / tubularSegs;
-      curve.getPointAt(t, pt);
-      curve.getTangentAt(t, tangent).normalize();
-
-      // Surface-aligned outward normal (points radially away from head center) so the ribbon lies 100% FLAT on temple & cheek!
-      outNormal
-        .set(pt.x - headCenter.x, (pt.y - headCenter.y) * 0.25, pt.z - headCenter.z)
-        .normalize();
-      sideBinormal.crossVectors(tangent, outNormal).normalize();
-      outNormal.crossVectors(sideBinormal, tangent).normalize();
-
-      // Wide, seamless root inside the brown temple hair -> sleek tapered anime hair tip at the jaw!
-      const rootBlend = THREE.MathUtils.smoothstep(t, 0.0, 0.22);
-      const tipTaper = 1.0 - Math.pow(Math.max(0, (t - 0.48) / 0.52), 1.55);
-      const rw = Math.max(0.0018, widthScale * (0.45 + 0.55 * rootBlend) * tipTaper);
-      const rt = Math.max(0.0012, thicknessScale * (0.35 + 0.65 * rootBlend) * tipTaper);
-
-      for (let j = 0; j <= radialSegs; j++) {
-        const ang = (j / radialSegs) * Math.PI * 2;
-        vPos
-          .copy(pt)
-          .addScaledVector(outNormal, Math.cos(ang) * rt)
-          .addScaledVector(sideBinormal, Math.sin(ang) * rw);
-        positions.push(vPos.x, vPos.y, vPos.z);
-
-        // Exact matching cylindrical UVs so the 512px silky chestnut strand texture flows seamlessly from crown to tip!
-        const ux = vPos.x - headCenter.x;
-        const uz = vPos.z - headCenter.z;
-        const uvAng = Math.atan2(ux, -uz);
-        uvs.push(
-          ((uvAng + Math.PI) / (Math.PI * 2)) * 4.0,
-          THREE.MathUtils.clamp((topUvY - vPos.y) / uvSpanY, 0, 1)
-        );
-
-        if (hasSkin) {
-          // 100% bound to Head (bone 5) so side-locks track head rotation with zero lag or drift!
-          skinIndices.push(5, 0, 0, 0);
-          skinWeights.push(1, 0, 0, 0);
-        }
-      }
-    }
-
-    const ringStride = radialSegs + 1;
-    for (let i = 0; i < tubularSegs; i++) {
-      for (let j = 0; j < radialSegs; j++) {
-        const a = baseVertIdx + i * ringStride + j;
-        const b = baseVertIdx + (i + 1) * ringStride + j;
-        const c = baseVertIdx + (i + 1) * ringStride + (j + 1);
-        const d = baseVertIdx + i * ringStride + (j + 1);
-        curIndices.push(a, b, d, b, c, d);
-      }
-    }
-  };
-
-  for (const side of [-1, 1] as const) {
-    // Primary cheek-framing side-lock (`tóc mai nữ ôm sát thái dương trước tai`, seamless from brown temple hair!)
-    appendCrownSideLock(side, 0.026, 0.011, 1.84, 0.00, 0.00);
-    // Soft feathered front wisp blended tightly right beside the primary lock
-    appendCrownSideLock(side, 0.015, 0.007, 1.48, 0.06, -0.04);
   }
 
   const outGeo = new THREE.BufferGeometry();
@@ -1694,15 +1715,83 @@ export function buildBunFreeHair5BaseGeometry(
 }
 
 export function createLongWavyChestnutHairGroup(
-  _root: THREE.Group,
-  _headBone: THREE.Bone,
-  _baseGeo: THREE.BufferGeometry | null,
-  _outfitGrad: THREE.DataTexture,
-  _sharedMat?: THREE.Material
+  root: THREE.Group,
+  headBone: THREE.Bone,
+  baseGeo: THREE.BufferGeometry | null,
+  outfitGrad: THREE.DataTexture,
+  sharedMat?: THREE.Material
 ): THREE.Group {
-  // All crown, bangs, cheek side-locks (`tóc mai nữ`), and wavy back hair are now unified into ONE
-  // single 100% seamless skinned mesh inside `buildBunFreeHair5BaseGeometry`!
-  return new THREE.Group();
+  root.updateMatrixWorld(true);
+  const headCenterWorld = new THREE.Vector3(0, 1.54, 0.01);
+  let headR = 0.145;
+  if (baseGeo && baseGeo.attributes.position) {
+    const p = baseGeo.attributes.position;
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      if (v.y > 1.34) box.expandByPoint(v);
+    }
+    if (!box.isEmpty()) {
+      const c = box.getCenter(new THREE.Vector3());
+      const sz = box.getSize(new THREE.Vector3());
+      headCenterWorld.copy(c);
+      headR = Math.max(0.125, Math.min(0.165, (sz.x + sz.z) * 0.25));
+    }
+  }
+
+  const headCenterInBone = headBone.worldToLocal(root.localToWorld(headCenterWorld.clone()));
+  const g = new THREE.Group();
+  g.position.copy(headCenterInBone);
+
+  const hairMat =
+    sharedMat ??
+    new THREE.MeshToonMaterial({
+      color: 0x7d5438,
+      gradientMap: outfitGrad,
+      side: THREE.DoubleSide
+    });
+
+  const addMesh = (geo: THREE.BufferGeometry) => {
+    const m = new THREE.Mesh(geo, hairMat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+
+  // Build ONLY the two delicate, softly curved female face-framing side-locks (`tóc mai nữ hai bên`)
+  // in front of the ears, starting seamlessly inside the temple hairline and tapering gracefully
+  // inward past the cheekbones toward the chin/collarbone (sharing the exact animated `chestnutHairMat`!).
+  for (const side of [-1, 1] as const) {
+    // Primary delicate cheek-framing side-lock (`tóc mai dài ôm má`)
+    const ptsMain: THREE.Vector3[] = [];
+    for (let k = 0; k <= 12; k++) {
+      const t = k / 12;
+      // Tuck root cleanly inside temple -> hug cheekbone in front of ear -> gentle inward S-curve at chin/collarbone
+      const cheekArc = Math.sin(t * Math.PI * 0.78) * 0.014;
+      const tipCurlIn = Math.pow(Math.max(0, t - 0.45) / 0.55, 2.0) * 0.030;
+      const x = side * headR * THREE.MathUtils.lerp(0.76, 0.94, Math.sin(t * Math.PI * 0.55)) + side * (cheekArc - tipCurlIn);
+      const y = headR * 0.44 - t * (headR * 1.95);
+      const z = headR * THREE.MathUtils.lerp(0.28, 0.56, Math.sin(t * Math.PI * 0.72)) + Math.sin(t * Math.PI * 1.6) * 0.008;
+      ptsMain.push(new THREE.Vector3(x, y, z));
+    }
+    addMesh(buildSculptedHairLockGeometry(ptsMain, 0.022, 0.011, 24, 10));
+
+    // Secondary wispy inner strand (`sợi mai mảnh ôm gọn sát má`)
+    const ptsWisp: THREE.Vector3[] = [];
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      const tipCurlIn = Math.pow(Math.max(0, t - 0.40) / 0.60, 2.0) * 0.026;
+      const x = side * headR * THREE.MathUtils.lerp(0.72, 0.88, Math.sin(t * Math.PI * 0.55)) - side * tipCurlIn;
+      const y = headR * 0.48 - t * (headR * 1.45);
+      const z = headR * THREE.MathUtils.lerp(0.36, 0.66, Math.sin(t * Math.PI * 0.75));
+      ptsWisp.push(new THREE.Vector3(x, y, z));
+    }
+    addMesh(buildSculptedHairLockGeometry(ptsWisp, 0.014, 0.007, 20, 8));
+  }
+
+  return g;
 }
 
 

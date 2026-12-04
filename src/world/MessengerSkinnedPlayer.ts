@@ -741,19 +741,8 @@ export class MessengerSkinnedPlayer {
       }
     }
     if (this.customLongWavyHair) {
-      // Delicate female face-framing side-locks (`tóc mai nữ hai bên`) in front of both ears
-      this.customLongWavyHair.visible = isLongWavyHair;
-      if (isLongWavyHair) {
-        const mat = customHair ? getCustomOutfitMaterial(customHair) : null;
-        this.customLongWavyHair.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            const mesh = obj as THREE.Mesh;
-            if (!mesh.userData.__origMat) mesh.userData.__origMat = mesh.material;
-            mesh.material = mat ?? (mesh.userData.__origMat as THREE.Material);
-          }
-        });
-        applyGarmentLayerToObject(this.customLongWavyHair, GarmentLayer.Hair);
-      }
+      // TOC_07 (including both cheek-hugging face-framing side-locks) is now 100% ONE unified seamless SkinnedMesh (`longWavyBaseMesh`)!
+      this.customLongWavyHair.visible = false;
     }
 
     // 4. Tops (Áo) — supports built-in shirts AND custom JSON designed shirts!
