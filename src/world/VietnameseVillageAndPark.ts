@@ -889,22 +889,25 @@ export function buildVietnameseVillageAndPark(
 
   // =========================================================================
   // 1. CONTINUOUS LAKESIDE TILED PROMENADE (Lower Terrace y = 1.15m)
-  //    Flows smoothly past the Villa with a 3.1m green lawn setback and crisp straight T-entry into the red gate!
+  //    Flows smoothly past the Villa (`extra = 6.6m`) and meets a 4-step granite staircase
+  //    climbing cleanly up to the Villa's flat Upper Terrace gate (`y = 1.68m`, `extra = 12.8m`)!
   // =========================================================================
-  const [villaX, villaZ] = getShorePoint(2.36, 18.8);
+  const [villaX, villaZ] = getShorePoint(2.36, 20.6);
   const villaYaw = Math.atan2(-villaX, -villaZ);
   const fwdX = Math.sin(villaYaw);
   const fwdZ = Math.cos(villaYaw);
-  // Right tangent along the Villa front fence (perpendicular to villaYaw)
   const rightX = Math.cos(villaYaw);
   const rightZ = -Math.sin(villaYaw);
-  const gateCenterX = villaX + fwdX * 7.8;
-  const gateCenterZ = villaZ + fwdZ * 7.8;
-  const gatePromenadeX = villaX + fwdX * 12.6;
-  const gatePromenadeZ = villaZ + fwdZ * 12.6;
-  // Extend Promenade 1.8m past the gate center so the straight gate entry forms a crisp T-junction with ZERO overhang!
-  const promEndX = gatePromenadeX + rightX * 1.8;
-  const promEndZ = gatePromenadeZ + rightZ * 1.8;
+  const gateCenterX = villaX + fwdX * 7.6;
+  const gateCenterZ = villaZ + fwdZ * 7.6;
+  const gateStairTopX = villaX + fwdX * 8.5;
+  const gateStairTopZ = villaZ + fwdZ * 8.5;
+  const gateStairBotX = villaX + fwdX * 12.2;
+  const gateStairBotZ = villaZ + fwdZ * 12.2;
+  const gatePromenadeX = villaX + fwdX * 13.9;
+  const gatePromenadeZ = villaZ + fwdZ * 13.9;
+  const promEndX = gatePromenadeX + rightX * 1.9;
+  const promEndZ = gatePromenadeZ + rightZ * 1.9;
 
   const promenadePoints: [number, number][] = [
     getShorePoint(0.40, 6.4),
@@ -915,7 +918,7 @@ export function buildVietnameseVillageAndPark(
     getShorePoint(1.50, 6.4),
     getShorePoint(1.78, 6.4),
     getShorePoint(2.04, 6.4),
-    getShorePoint(2.22, 6.2),
+    getShorePoint(2.22, 6.4),
     [gatePromenadeX, gatePromenadeZ],
     [promEndX, promEndZ]
   ];
@@ -1147,10 +1150,12 @@ export function buildVietnameseVillageAndPark(
   lampGlassMaterials.push(...villa.lampGlassMaterials);
   lampLights.push(...villa.lampLights);
 
-  // Straight, zero-curve perpendicular entry walkway directly from the Promenade into the Villa gate center!
+  // Clean 4-step granite staircase from Promenade inner edge (y=1.15m) up to flat Villa Gate (y=1.68m)
+  // + flush threshold landing straight under the red gate roof!
+  buildStoneStaircase([gateStairBotX, gateStairBotZ], [gateStairTopX, gateStairTopZ], 2.6, 4);
   buildTiledPath(
     [
-      [gatePromenadeX, gatePromenadeZ],
+      [gateStairTopX, gateStairTopZ],
       [gateCenterX, gateCenterZ]
     ],
     2.6,
