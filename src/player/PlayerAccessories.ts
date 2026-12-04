@@ -2070,14 +2070,16 @@ export function buildHighWavyPonytailGeometry(
         const phi = (s / DOME_SEGS) * Math.PI * 2; // 0 = back (-Z), PI = front (+Z)
         const sinP = Math.sin(phi);
         const cosP = Math.cos(phi);
-        const frontFrac = Math.max(0, -cosP);
-        // Full natural hairline: extends all the way down to the nape in back (138°), cleanly behind ears (114°),
-        // and stops high behind the bangs in front (52°)!
-        const sideFrac = Math.abs(sinP);
-        const maxThetaDeg =
-          frontFrac > 0
-            ? THREE.MathUtils.lerp(92, 52, Math.pow(frontFrac, 1.05))
-            : THREE.MathUtils.lerp(138, 108, Math.pow(sideFrac, 1.25));
+        // Full natural hairline with clean ear-cutout arch:
+        // - Back of head (cosP = +1): extends all the way down to nape (136°)
+        // - Right over both ears (|sinP| = 1): arches cleanly ABOVE the ear (72°) so 100% of the ear is exposed!
+        // - Front forehead (cosP = -1): stops high behind the bangs (52°)
+        const earArch = Math.pow(Math.abs(sinP), 3.0);
+        const baseBackToFront =
+          cosP >= 0
+            ? THREE.MathUtils.lerp(136, 72, Math.pow(1 - cosP, 0.72))
+            : THREE.MathUtils.lerp(72, 52, Math.pow(-cosP, 0.85));
+        const maxThetaDeg = THREE.MathUtils.lerp(baseBackToFront, 72, earArch * 0.85);
         const theta = THREE.MathUtils.degToRad(Math.max(0.5, fr * maxThetaDeg));
         const sinT = Math.sin(theta);
         const cosT = Math.cos(theta);
