@@ -162,9 +162,29 @@ const enum GarmentLayer {
   Hat = 6       // Caps & hats (outermost over hair)
 }
 
+const LAYER_OFFSET_FACTOR: Record<GarmentLayer, number> = {
+  [GarmentLayer.Body]: 0,
+  [GarmentLayer.Bottom]: -0.25,
+  [GarmentLayer.Top]: -0.55,
+  [GarmentLayer.TopDecal]: -2.2,
+  [GarmentLayer.Bag]: -0.85,
+  [GarmentLayer.Hair]: -1.1,
+  [GarmentLayer.Hat]: -1.35
+};
+
+const LAYER_OFFSET_UNITS: Record<GarmentLayer, number> = {
+  [GarmentLayer.Body]: 0,
+  [GarmentLayer.Bottom]: -0.5,
+  [GarmentLayer.Top]: -1.0,
+  [GarmentLayer.TopDecal]: -2.0,
+  [GarmentLayer.Bag]: -1.5,
+  [GarmentLayer.Hair]: -2.0,
+  [GarmentLayer.Hat]: -2.5
+};
+
 function applyGarmentLayerToObject(obj: THREE.Object3D, layer: GarmentLayer): void {
-  const factor = -layer * 1.1;
-  const units = -layer * 1.2;
+  const factor = LAYER_OFFSET_FACTOR[layer];
+  const units = LAYER_OFFSET_UNITS[layer];
   obj.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) {
       const mesh = child as THREE.Mesh;
@@ -329,8 +349,8 @@ export class MessengerSkinnedPlayer {
       const m = this.material.clone();
       if (layer > GarmentLayer.Body) {
         m.polygonOffset = true;
-        m.polygonOffsetFactor = -layer * 1.1;
-        m.polygonOffsetUnits = -layer * 1.2;
+        m.polygonOffsetFactor = LAYER_OFFSET_FACTOR[layer];
+        m.polygonOffsetUnits = LAYER_OFFSET_UNITS[layer];
       }
       return m;
     };
