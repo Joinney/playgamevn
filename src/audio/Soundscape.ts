@@ -18,6 +18,7 @@ export class Soundscape {
   private initialized = false;
   private ambientTimer = 0;
   private reelTickTimer = 0;
+  private lastBoatBumpAt = 0;
 
   constructor(initialMuted = false) {
     this.muted = initialMuted;
@@ -258,6 +259,56 @@ export class Soundscape {
     g.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.24);
+  }
+
+  public playBoatBump(intensity = 0.75): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastBoatBumpAt < 0.36) return;
+    this.lastBoatBumpAt = now;
+
+    const power = Math.max(0.25, Math.min(1.0, intensity));
+
+    // 1. Deep resonant hollow fiberglass/wood hull "BẬM!" thump
+    const thumpOsc = this.ctx.createOscillator();
+    const thumpGain = this.ctx.createGain();
+    thumpOsc.type = 'triangle';
+    thumpOsc.frequency.setValueAtTime(118 + power * 36, now);
+    thumpOsc.frequency.exponentialRampToValueAtTime(38, now + 0.16);
+
+    thumpGain.gain.setValueAtTime(0.001, now);
+    thumpGain.gain.linearRampToValueAtTime(0.42 * power, now + 0.012);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+    const thumpFilter = this.ctx.createBiquadFilter();
+    thumpFilter.type = 'lowpass';
+    thumpFilter.frequency.setValueAtTime(280 + power * 180, now);
+
+    thumpOsc.connect(thumpFilter);
+    thumpFilter.connect(thumpGain);
+    thumpGain.connect(this.masterGain);
+    thumpOsc.start(now);
+    thumpOsc.stop(now + 0.24);
+
+    // 2. Crisp stone/wood hull contact knock transient
+    const knockBuf = this.createNoiseBuffer(0.14);
+    if (knockBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = knockBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(360 + power * 240, now);
+      bp.Q.value = 1.6;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.24 * power, now + 0.008);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + 0.12);
+    }
   }
 
   public playOarSplash(): void {

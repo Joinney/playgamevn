@@ -1918,8 +1918,20 @@ export class FishingController {
       // Dampen only the inward collision velocity component so tangential sliding stays smooth!
       const intoWall = -(dirX * moveRes.normalX + dirZ * moveRes.normalZ) * this.forwardVelocity;
       if (intoWall > 0.15) {
-        this.forwardVelocity -= Math.sign(this.forwardVelocity) * intoWall * 0.85;
-        this.skiff.addHullImpulse(-0.08, 0.14, 0);
+        const impactNorm = THREE.MathUtils.clamp(intoWall / 4.2, 0.25, 1.0);
+        this.forwardVelocity -= Math.sign(this.forwardVelocity) * intoWall * 0.88;
+        this.skiff.addHullImpulse(
+          -0.11 * impactNorm,
+          0.22 * impactNorm,
+          (moveRes.normalX * dirZ - moveRes.normalZ * dirX) * 0.24 * impactNorm
+        );
+        if (this.mode === 'play' && this.skiff.locomotionMode === 'boating' && intoWall > 0.32) {
+          this.sound.playBoatBump(impactNorm);
+          const hitX = boat.position.x + dirX * 1.65;
+          const hitZ = boat.position.z + dirZ * 1.65;
+          this.vfx.spawnSplashShards(hitX, hitZ, 6, 1.0, 2.2, 0.65);
+          this.waveSim.addWorldImpulse(hitX, hitZ, 0.9, -0.35 * impactNorm);
+        }
       }
     }
 
