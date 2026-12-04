@@ -372,24 +372,26 @@ export class MessengerSkinnedPlayer {
         `#include <begin_vertex>
         transformed += objectNormal * 0.0026;
         if (uHairHatFit > 0.5) {
-          vec3 hatC = vec3(0.0, 1.536, -0.012);
+          vec3 hatC = vec3(0.0, 1.538, -0.012);
           vec3 relH = transformed - hatC;
-          float aboveRim = smoothstep(-0.042, 0.018, relH.y);
+          float frontT = smoothstep(-0.08, 0.10, relH.z);
+          float rimY = mix(-0.018, 0.056, frontT);
+          float aboveRim = smoothstep(rimY - 0.025, rimY + 0.028, relH.y);
           if (aboveRim > 0.001) {
             float radXZ = length(relH.xz);
-            float maxXZ = mix(0.118, 0.112, clamp(relH.y / 0.12, 0.0, 1.0));
+            float maxXZ = mix(0.128, 0.138, frontT);
             if (radXZ > maxXZ && radXZ > 0.0001) {
               float targetXZ = mix(radXZ, maxXZ, aboveRim);
               transformed.xz = hatC.xz + relH.xz * (targetXZ / radXZ);
             }
-            if (relH.y > 0.088) {
-              transformed.y = mix(transformed.y, hatC.y + 0.088, aboveRim);
+            if (relH.y > 0.098) {
+              transformed.y = mix(transformed.y, hatC.y + 0.098, aboveRim);
             }
           }
-          if (uHairHatFit < 1.5 && relH.z < -0.02) {
-            float brimBand = smoothstep(-0.085, -0.025, relH.y) * (1.0 - smoothstep(0.020, 0.065, relH.y));
-            if (brimBand > 0.001 && transformed.z < -0.114) {
-              transformed.z = mix(transformed.z, -0.114, brimBand);
+          if (uHairHatFit < 1.5 && relH.z < -0.04) {
+            float brimBand = smoothstep(-0.082, -0.022, relH.y) * (1.0 - smoothstep(0.022, 0.068, relH.y));
+            if (brimBand > 0.001 && transformed.z < -0.124) {
+              transformed.z = mix(transformed.z, -0.124, brimBand);
             }
           }
         }`
