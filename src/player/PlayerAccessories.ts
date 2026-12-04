@@ -1326,7 +1326,7 @@ export function buildBunFreeHair5BaseGeometry(
     // STRICT guard: NEVER stretch front forehead bangs over the eyes!
     if (rz > headR * 0.28 && Math.abs(rx) < headR * 0.68) continue;
 
-    const backAndSideFactor = THREE.MathUtils.smoothstep(rz, headR * 0.42, headR * 0.04);
+    const backAndSideFactor = 1.0 - THREE.MathUtils.smoothstep(rz, headR * 0.04, headR * 0.42);
     const sideMask = THREE.MathUtils.smoothstep(Math.abs(rx), headR * 0.56, headR * 0.80);
     const regionMask = Math.max(backAndSideFactor, sideMask);
     if (regionMask <= 0.001) continue;
