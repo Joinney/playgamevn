@@ -105,15 +105,21 @@ export class MultiplayerClient {
   public readonly remotePlayers = new Map<string, RemotePlayerState>();
 
   private slotToId = new Map<number, string>();
+  private knownMetaBySlot = new Map<
+    number,
+    { id: string; name: string; colorway: SkiffColorwayId; wardrobe: WardrobeSelection }
+  >();
   private ws: WebSocket | null = null;
   private bc: BroadcastChannel | null = null;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
   private reconnectAttempt = 0;
   private lastSendMs = 0;
+  private lastMetaSentMs = 0;
   private lastMotionSig = '';
   private lastEventSig = '';
   private lastMetaSig = '';
+  private lastPublishedState: Omit<RemotePlayerState, 'id' | 'name' | 'updatedAt'> | null = null;
   private wsEndpoint: string | null = null;
 
   // Reusable 60-byte binary buffer (zero GC allocations per packet!)
@@ -157,6 +163,15 @@ export class MultiplayerClient {
         this.ws?.close();
       } catch {
         // ignore
+      }
+    });
+
+    // When returning to a previously backgrounded/paused tab, immediately force-resync real name, outfit & state!
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && this.lastPublishedState) {
+        this.lastMetaSig = '';
+        this.lastSendMs = 0;
+        this.publishLocalState(this.lastPublishedState);
       }
     });
   }
@@ -241,6 +256,10 @@ export class MultiplayerClient {
     const sendPing = () => {
       if (this.ws && this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 512) {
         this.ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+        // Keep backgrounded tabs alive (Chrome pauses requestAnimationFrame when tab is hidden!)
+        if (this.lastPublishedState && performance.now() - this.lastSendMs >= 2600) {
+          this.publishLocalState(this.lastPublishedState);
+        }
       }
     };
     sendPing();
@@ -274,11 +293,17 @@ export class MultiplayerClient {
    */
   public publishLocalState(state: Omit<RemotePlayerState, 'id' | 'name' | 'updatedAt'>): void {
     const now = performance.now();
+    this.lastPublishedState = state;
 
-    // 1. Metadata sync (ONLY when name / colorway / wardrobe changes!)
+    // 1. Metadata sync (on change OR every 12s keepalive so returning/late clients never see default "Cần Thủ"!)
     const metaSig = `${this.playerName}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${state.wardrobe.hatIndex ?? 0}_${state.wardrobe.bagIndex ?? 0}_${state.wardrobe.eyeIndex ?? 0}_${state.wardrobe.headAccessoryIndex ?? 0}_${state.wardrobe.faceAccessoryIndex ?? 0}`;
-    if (metaSig !== this.lastMetaSig && this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (
+      (metaSig !== this.lastMetaSig || now - this.lastMetaSentMs >= 12000) &&
+      this.ws &&
+      this.ws.readyState === WebSocket.OPEN
+    ) {
       this.lastMetaSig = metaSig;
+      this.lastMetaSentMs = now;
       this.ws.send(
         JSON.stringify({
           type: 'meta',
@@ -427,7 +452,8 @@ export class MultiplayerClient {
   }
 
   public pruneStalePlayers(): void {
-    const timeoutMs = this.connectionMode === 'cloudflare-ws' ? 25000 : 12000;
+    // WebSocket already sends instant 'leave' when a tab closes; use generous 75s timeout for backgrounded tabs!
+    const timeoutMs = this.connectionMode === 'cloudflare-ws' ? 75000 : 25000;
     const now = Date.now();
     let changed = false;
     for (const [id, p] of this.remotePlayers.entries()) {
@@ -451,10 +477,13 @@ export class MultiplayerClient {
     const slot = bytes[1];
     if (slot === this.selfSlot) return;
 
-    let playerId = this.slotToId.get(slot);
+    const cachedMeta = this.knownMetaBySlot.get(slot);
+    let playerId = this.slotToId.get(slot) ?? cachedMeta?.id;
     if (!playerId) {
       // Fallback placeholder until `meta` arrives
       playerId = `slot_${slot}`;
+      this.slotToId.set(slot, playerId);
+    } else if (!this.slotToId.has(slot)) {
       this.slotToId.set(slot, playerId);
     }
 
@@ -467,7 +496,7 @@ export class MultiplayerClient {
     const target: RemotePlayerState = existing ?? {
       id: playerId,
       slot,
-      name: 'Cần Thủ',
+      name: cachedMeta?.name ?? 'Cần Thủ',
       mapId: 'outdoor-cove',
       locomotionMode: 'boating',
       boatX: f[0],
@@ -486,8 +515,18 @@ export class MultiplayerClient {
       fishingState: 'idle',
       bobberX: f[11],
       bobberZ: f[12],
-      colorway: 'classic-cedar',
-      wardrobe: { hairIndex: 6, topIndex: 0, bottomIndex: 0, shoesIndex: 0, hatIndex: 0, bagIndex: 0, eyeIndex: 0, headAccessoryIndex: 0, faceAccessoryIndex: 0 },
+      colorway: cachedMeta?.colorway ?? 'classic-cedar',
+      wardrobe: cachedMeta?.wardrobe ?? {
+        hairIndex: 6,
+        topIndex: 0,
+        bottomIndex: 0,
+        shoesIndex: 0,
+        hatIndex: 0,
+        bagIndex: 0,
+        eyeIndex: 0,
+        headAccessoryIndex: 0,
+        faceAccessoryIndex: 0
+      },
       updatedAt: Date.now()
     };
 
@@ -540,6 +579,12 @@ export class MultiplayerClient {
           nextIds.add(p.id);
           if (typeof p.slot === 'number') {
             this.slotToId.set(p.slot, p.id);
+            this.knownMetaBySlot.set(p.slot, {
+              id: p.id,
+              name: p.name,
+              colorway: p.colorway,
+              wardrobe: p.wardrobe
+            });
           }
           this.remotePlayers.set(p.id, { ...p, updatedAt: Date.now() });
         }
@@ -563,6 +608,12 @@ export class MultiplayerClient {
           this.onPlayerLeave?.(oldTempId);
         }
         this.slotToId.set(incoming.slot, incoming.id);
+        this.knownMetaBySlot.set(incoming.slot, {
+          id: incoming.id,
+          name: incoming.name,
+          colorway: incoming.colorway,
+          wardrobe: incoming.wardrobe
+        });
       }
       const existing = this.remotePlayers.get(incoming.id);
       if (existing) {
