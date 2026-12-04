@@ -165,6 +165,7 @@ export class MessengerSkinnedPlayer {
   private customBackwardCapHair: THREE.Group | null = null;
   private customBucketHat: THREE.Group | null = null;
   private customLongWavyHair: THREE.Group | null = null;
+  private longWavyBaseMesh: THREE.SkinnedMesh | null = null;
   private customBackpack: { group: THREE.Group; setStyle: (bagIndex: number) => void } | null = null;
   private customCapBaseHairMesh: THREE.SkinnedMesh[] | THREE.SkinnedMesh | null = null;
   private pendingWardrobe: WardrobeSelection | null = null;
@@ -348,11 +349,13 @@ export class MessengerSkinnedPlayer {
 
     // 5. Load Hairs (1..6) + build Custom Hair #7: Sideburn-trimmed short black boy hair + Backward Red Cap!
     let hair1RawGeo: THREE.BufferGeometry | null = null;
+    let hair5RawGeo: THREE.BufferGeometry | null = null;
     for (let i = 1; i <= 6; i++) {
       try {
         const geo = await this.client.load(`/assets/avatar/accessories/hair${i}.drc`);
         if (geo) {
           if (i === 1) hair1RawGeo = geo;
+          if (i === 5) hair5RawGeo = geo;
           this.hairMeshes.push(bindAccessory(geo, false));
         }
       } catch (e) {
@@ -362,6 +365,15 @@ export class MessengerSkinnedPlayer {
     if (hair1RawGeo) {
       const trimmedGeo = buildTrimmedCapHairGeometry(hair1RawGeo, baseGeo);
       this.customCapBaseHairMesh = bindAccessory(trimmedGeo, true);
+    }
+    const chestnutHairMat = new THREE.MeshToonMaterial({
+      color: 0x7d5438,
+      gradientMap: outfitGrad,
+      side: THREE.DoubleSide
+    });
+    if (hair5RawGeo) {
+      // Base TOC_07 crown/bangs/cheeks on the real artist-sculpted `hair5.drc` bob (ZERO high forehead!)
+      this.longWavyBaseMesh = bindAccessory(hair5RawGeo.clone(), false, chestnutHairMat);
     }
     if (this.bones[5]) {
       const capGroup = createBackwardRedCapGroup(this.root, this.bones[5], baseGeo, outfitGrad);
@@ -374,7 +386,13 @@ export class MessengerSkinnedPlayer {
       this.bones[5].add(bucketHat);
       this.customBucketHat = bucketHat;
 
-      const longWavyHair = createLongWavyChestnutHairGroup(this.root, this.bones[5], baseGeo, outfitGrad);
+      const longWavyHair = createLongWavyChestnutHairGroup(
+        this.root,
+        this.bones[5],
+        baseGeo,
+        outfitGrad,
+        chestnutHairMat
+      );
       longWavyHair.visible = false;
       this.bones[5].add(longWavyHair);
       this.customLongWavyHair = longWavyHair;
@@ -633,6 +651,12 @@ export class MessengerSkinnedPlayer {
         this.applyMeshSpec(this.customCapBaseHairMesh, customHair);
       }
     }
+    if (this.longWavyBaseMesh) {
+      this.longWavyBaseMesh.visible = isLongWavyHair;
+      if (isLongWavyHair) {
+        this.applyMeshSpec(this.longWavyBaseMesh, customHair);
+      }
+    }
     if (this.customLongWavyHair) {
       this.customLongWavyHair.visible = isLongWavyHair;
       if (isLongWavyHair) {
@@ -641,13 +665,7 @@ export class MessengerSkinnedPlayer {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
             if (!mesh.userData.__origMat) mesh.userData.__origMat = mesh.material;
-            if (mesh.userData.__isAlphaBangs) {
-              const orig = mesh.userData.__origMat as THREE.MeshToonMaterial;
-              orig.color.set(customHair ? customHair.primaryColor : '#ffffff');
-              mesh.material = orig;
-            } else {
-              mesh.material = mat ?? (mesh.userData.__origMat as THREE.Material);
-            }
+            mesh.material = mat ?? (mesh.userData.__origMat as THREE.Material);
           }
         });
       }
