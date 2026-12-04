@@ -988,8 +988,7 @@ export function createCustomBackpackGroup(outfitGrad: THREE.DataTexture): {
 }
 
 /**
- * Generates a rich painted chestnut-brown silky hair-strand texture with subtle warm highlights,
- * darker roots/tips, and a soft anime crown sheen.
+ * Generates a soft, warm milk-chocolate chestnut-brown silky hair texture matching the 4-view reference.
  */
 function createWavyHairTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -998,25 +997,25 @@ function createWavyHairTexture(): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, '#4f2f1b');
-  grad.addColorStop(0.18, '#6e4529');
-  grad.addColorStop(0.32, '#8b5c3b'); // soft warm crown highlight band
-  grad.addColorStop(0.50, '#6c4327');
-  grad.addColorStop(0.78, '#5f3920');
-  grad.addColorStop(1.0, '#422514');
+  grad.addColorStop(0.0, '#6a4730');
+  grad.addColorStop(0.16, '#845b3e');
+  grad.addColorStop(0.28, '#9f7556'); // soft warm crown sheen
+  grad.addColorStop(0.45, '#7c5439');
+  grad.addColorStop(0.75, '#6d482f');
+  grad.addColorStop(1.0, '#553622');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
-  // Fine vertical silky strand streaks
-  for (let i = 0; i < 64; i++) {
-    const x = (i / 64) * 256;
+  // Fine silky vertical strand lines for crisp anime hair flow
+  for (let i = 0; i < 84; i++) {
+    const x = (i / 84) * 256;
     const isLight = i % 3 === 0;
-    ctx.strokeStyle = isLight ? 'rgba(182, 132, 92, 0.24)' : 'rgba(42, 22, 10, 0.22)';
-    ctx.lineWidth = isLight ? 2.2 : 1.8;
+    ctx.strokeStyle = isLight ? 'rgba(205, 162, 126, 0.25)' : 'rgba(56, 33, 18, 0.22)';
+    ctx.lineWidth = isLight ? 1.8 : 1.4;
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    for (let y = 0; y <= 256; y += 32) {
-      ctx.lineTo(x + Math.sin(y * 0.045 + i * 0.7) * 2.5, y);
+    for (let y = 0; y <= 256; y += 24) {
+      ctx.lineTo(x + Math.sin(y * 0.05 + i * 0.6) * 2.0, y);
     }
     ctx.stroke();
   }
@@ -1030,14 +1029,13 @@ function createWavyHairTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Builds a sculpted, smoothly tapered elliptical 3D hair lock along a CatmullRomCurve3.
- * Gives lush anime-style flat-volumetric S-wave ribbons with soft pointed tips (zero blunt cylinder ends!).
+ * Builds a sleek, thin, tapered anime hair ribbon along a CatmullRomCurve3.
  */
 function buildSculptedHairLockGeometry(
   points: THREE.Vector3[],
   widthScale: number,
   thicknessScale: number,
-  tubularSegments = 20,
+  tubularSegments = 18,
   radialSegments = 8
 ): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points);
@@ -1053,10 +1051,9 @@ function buildSculptedHairLockGeometry(
     const t = i / tubularSegments;
     curve.getPointAt(t, pt);
 
-    // Smooth taper: slight root tuck -> full mid-volume -> soft pointed tip
-    const rootTaper = THREE.MathUtils.smoothstep(t, 0.0, 0.14);
-    const tipTaper = 1.0 - Math.pow(Math.max(0, (t - 0.52) / 0.48), 1.65);
-    const profile = Math.max(0.04, (0.52 + 0.48 * rootTaper) * tipTaper);
+    const rootTaper = THREE.MathUtils.smoothstep(t, 0.0, 0.12);
+    const tipTaper = 1.0 - Math.pow(Math.max(0, (t - 0.45) / 0.55), 1.5);
+    const profile = Math.max(0.03, (0.55 + 0.45 * rootTaper) * tipTaper);
     const rw = widthScale * profile;
     const rt = thicknessScale * profile;
 
@@ -1065,11 +1062,9 @@ function buildSculptedHairLockGeometry(
 
     for (let j = 0; j <= radialSegments; j++) {
       const ang = (j / radialSegments) * Math.PI * 2;
-      const cosA = Math.cos(ang);
-      const sinA = Math.sin(ang);
       v.copy(pt)
-        .addScaledVector(N, cosA * rt)
-        .addScaledVector(B, sinA * rw);
+        .addScaledVector(N, Math.cos(ang) * rt)
+        .addScaledVector(B, Math.sin(ang) * rw);
       positions.push(v.x, v.y, v.z);
       uvs.push(j / radialSegments, t);
     }
@@ -1095,12 +1090,11 @@ function buildSculptedHairLockGeometry(
 }
 
 /**
- * Builds the lush 3D Long Wavy Chestnut-Brown Female Hairstyle (`TOC_07` / `hairIndex = 7`),
- * mounted directly to `headBone` (`bones[5]`):
- * - Middle-parted sculpted crown dome with zero bald gaps
- * - Wispy layered forehead bangs framing the eyes cleanly
- * - Voluminous S-wave side locks cascading over shoulders (`Mặt Trước` / `Trái` / `Phải`)
- * - Two-tier overlapping wavy back curtain tapering into a soft V/U mid-back silhouette (`Mặt Sau`)
+ * Builds the sleek, fitted 3D Long Wavy Chestnut-Brown Female Hairstyle (`TOC_07` / `hairIndex = 7`)
+ * matching the 4 orthographic reference views (Front, Left, Right, Back):
+ * - Continuous parametric crown-to-mid-back sculpted wavy shell (ZERO gaps, ZERO spiky tentacles, ZERO bulky helmet!)
+ * - Delicate forehead-hugging wispy bangs framing the anime eyes cleanly
+ * - Slim cheek & front-shoulder S-wave curls tucked neatly to the body
  */
 export function createLongWavyChestnutHairGroup(
   root: THREE.Group,
@@ -1132,206 +1126,168 @@ export function createLongWavyChestnutHairGroup(
   g.position.copy(headCenterInBone);
 
   const hairTex = createWavyHairTexture();
-  const outerMat = new THREE.MeshToonMaterial({
+  const hairMat = new THREE.MeshToonMaterial({
     map: hairTex,
     color: 0xffffff,
     gradientMap: outfitGrad,
     side: THREE.DoubleSide
   });
-  const innerMat = new THREE.MeshToonMaterial({
-    map: hairTex,
-    color: 0xc2a894, // slightly deeper warm-brown underlayer for rich volumetric depth
-    gradientMap: outfitGrad,
-    side: THREE.DoubleSide
-  });
 
-  const addMesh = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
-    const m = new THREE.Mesh(geo, mat);
+  const addMesh = (geo: THREE.BufferGeometry) => {
+    const m = new THREE.Mesh(geo, hairMat);
     m.castShadow = true;
     m.receiveShadow = true;
     g.add(m);
     return m;
   };
 
-  // 1. Sculpted Scalp / Crown Dome (with gentle center-part contour & zero gaps)
-  const crownGeo = new THREE.SphereGeometry(headR * 1.11, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.66);
-  const cPos = crownGeo.attributes.position;
-  for (let i = 0; i < cPos.count; i++) {
-    let x = cPos.getX(i);
-    let y = cPos.getY(i);
-    let z = cPos.getZ(i);
-    // Subtle middle-part dip at the very top center + gentle volume boost on upper sides
-    const partDip = Math.exp(-(x * x) / (headR * headR * 0.04)) * Math.max(0, y / headR) * headR * 0.06;
-    const sideFullness = 1.0 + 0.08 * Math.min(1, Math.abs(x) / headR);
-    x *= sideFullness;
-    y = y * 1.04 - partDip;
-    // Slight back extension so the crown wraps smoothly over the occiput
-    if (z < 0) z *= 1.10;
-    cPos.setXYZ(i, x, y, z);
-  }
-  crownGeo.computeVertexNormals();
-  const crownMesh = addMesh(crownGeo, outerMat);
-  crownMesh.position.set(0, headR * 0.14, -headR * 0.04);
+  // 1. CONTINUOUS SCULPTED CROWN-TO-BACK WAVY HAIR SHELL (fitted cleanly to headR * 1.05!)
+  //    Parametric grid: u in [-1..+1] sweeps around back from left-front temple -> center-back -> right-front temple
+  //    v in [0..1] sweeps from the top center crown -> over skull -> cascading wavy down to mid-back V/U hem!
+  const segU = 44;
+  const segV = 28;
+  const shellPos: number[] = [];
+  const shellUvs: number[] = [];
+  const shellIdx: number[] = [];
 
-  // 2. Wispy Layered Forehead Bangs (9 curved strands leaving big anime eyes clearly visible)
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV; // 0 = top crown apex, 1 = bottom hem
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = (iu / segU) * 2 - 1; // -1 (left cheek/front) .. 0 (center back) .. +1 (right cheek/front)
+      const absU = Math.abs(u);
+      // Angle around head: u=0 is straight back (PI), u=±1 is front-side temple (±0.30*PI)
+      const phi = Math.PI - u * (Math.PI * 0.72);
+      const sinP = Math.sin(phi);
+      const cosP = Math.cos(phi);
+
+      let x = 0;
+      let y = 0;
+      let z = 0;
+
+      if (v <= 0.34) {
+        // Upper skull dome: hugs head tightly (`1.045 * headR`), smooth center-part contour
+        const t = v / 0.34; // 0..1 from apex to ear/temple level
+        const theta = t * (Math.PI * 0.52);
+        const rBase = headR * (1.04 + 0.03 * Math.sin(theta));
+        // Subtle center-part crease at top crown
+        const partDip = Math.exp(-Math.pow(sinP, 2) / 0.04) * (1 - t) * headR * 0.035;
+        // Soft vertical wave ribbing starting near ear level
+        const rib = Math.sin(u * Math.PI * 7.0) * 0.004 * t;
+        const r = rBase + rib;
+        x = sinP * Math.sin(theta) * r;
+        y = Math.cos(theta) * r * 1.03 + headR * 0.12 - partDip;
+        z = cosP * Math.sin(theta) * r - headR * 0.02;
+      } else {
+        // Lower cascading wavy skirt (v: 0.34 -> 1.0): sleek S-waves hugging shoulders & tapering into a soft V/U back!
+        const t = (v - 0.34) / 0.66; // 0 (ear level) .. 1 (bottom tips)
+
+        // Exact soft V/U length profile from Mặt Sau: longest at center back, slightly shorter at sides
+        const strandLen = headR * (2.55 - Math.pow(absU, 1.8) * 0.48);
+        // Subtle scalloped wavy bottom edge so tips look like natural layered locks (not a flat ruler cut!)
+        const tipScallop = Math.sin(u * Math.PI * 6.5) * 0.018 * Math.pow(t, 1.5);
+        y = headR * 0.10 - t * strandLen + tipScallop;
+
+        // Sleek natural silhouette: gentle fullness around shoulders (t=0.45), then gently tucking INWARD at bottom (t=1.0)
+        // matching Mặt Trái / Mặt Phải in reference image 4!
+        const shoulderSwell = Math.sin(t * Math.PI * 0.85) * 0.14;
+        const bottomTuck = Math.pow(t, 2.2) * 0.16;
+        const rProfile = headR * (1.06 + shoulderSwell - bottomTuck);
+
+        // Sculpted continuous S-wave undulations + layered lock fluting (zero gaps!)
+        const sWave = Math.sin(t * Math.PI * 2.5 + absU * 1.6) * headR * 0.095 * Math.sin(t * Math.PI * 0.92);
+        const lockFlute = Math.cos(u * Math.PI * 7.0 + Math.sin(t * Math.PI * 2.2) * 0.9) * headR * 0.042 * (0.25 + 0.75 * t);
+
+        const rFinal = rProfile + sWave + lockFlute;
+        // Keep side edges neatly framing the front cheeks/shoulders without flaring wide!
+        const widthPinch = 1.0 - 0.08 * Math.pow(t, 1.4);
+        x = sinP * rFinal * widthPinch;
+        // Slight backward clearance over the upper back so it drapes cleanly over the yellow shirt
+        const backClear = Math.max(0, -cosP) * headR * (0.14 * Math.sin(t * Math.PI * 0.85) + 0.05 * t);
+        z = cosP * rFinal - headR * 0.02 - backClear;
+      }
+
+      shellPos.push(x, y, z);
+      shellUvs.push((iu / segU) * 3.0, v);
+    }
+  }
+
+  const rowStride = segU + 1;
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * rowStride + iu;
+      const b = (iv + 1) * rowStride + iu;
+      const c = (iv + 1) * rowStride + (iu + 1);
+      const d = iv * rowStride + (iu + 1);
+      shellIdx.push(a, b, d, b, c, d);
+    }
+  }
+
+  const shellGeo = new THREE.BufferGeometry();
+  shellGeo.setAttribute('position', new THREE.Float32BufferAttribute(shellPos, 3));
+  shellGeo.setAttribute('uv', new THREE.Float32BufferAttribute(shellUvs, 2));
+  shellGeo.setIndex(shellIdx);
+  shellGeo.computeVertexNormals();
+  addMesh(shellGeo);
+
+  // 2. Fitted Top-Front Crown Cap (closes the front hairline smoothly above the forehead)
+  const capGeo = new THREE.SphereGeometry(headR * 1.045, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.46);
+  const capPos = capGeo.attributes.position;
+  for (let i = 0; i < capPos.count; i++) {
+    const cx = capPos.getX(i);
+    const cy = capPos.getY(i);
+    const cz = capPos.getZ(i);
+    const partDip = Math.exp(-(cx * cx) / (headR * headR * 0.035)) * Math.max(0, cy / headR) * headR * 0.035;
+    capPos.setXYZ(i, cx, cy * 1.03 - partDip, cz - headR * 0.02);
+  }
+  capGeo.computeVertexNormals();
+  const capMesh = addMesh(capGeo);
+  capMesh.position.set(0, headR * 0.12, 0);
+
+  // 3. Delicate Forehead-Hugging Wispy Bangs (flat, thin, hugging headR * 1.02 — ZERO bulky bulge!)
   const bangConfigs = [
-    { x0: 0.0, x1: 0.01, drop: 0.36, zOut: 1.12, w: 0.022 },
-    { x0: -0.025, x1: -0.055, drop: 0.34, zOut: 1.12, w: 0.025 },
-    { x0: 0.025, x1: 0.055, drop: 0.34, zOut: 1.12, w: 0.025 },
-    { x0: -0.055, x1: -0.105, drop: 0.24, zOut: 1.07, w: 0.032 },
-    { x0: 0.055, x1: 0.105, drop: 0.24, zOut: 1.07, w: 0.032 },
-    { x0: -0.085, x1: -0.155, drop: 0.04, zOut: 0.92, w: 0.038 },
-    { x0: 0.085, x1: 0.155, drop: 0.04, zOut: 0.92, w: 0.038 },
-    { x0: -0.115, x1: -0.175, drop: -0.22, zOut: 0.65, w: 0.042 },
-    { x0: 0.115, x1: 0.175, drop: -0.22, zOut: 0.65, w: 0.042 }
+    { x0: 0.0, x1: 0.012, drop: 0.34, zScale: 1.02, w: 0.016, th: 0.007 },
+    { x0: -0.022, x1: -0.044, drop: 0.32, zScale: 1.02, w: 0.018, th: 0.007 },
+    { x0: 0.022, x1: 0.044, drop: 0.32, zScale: 1.02, w: 0.018, th: 0.007 },
+    { x0: -0.048, x1: -0.088, drop: 0.24, zScale: 0.96, w: 0.022, th: 0.008 },
+    { x0: 0.048, x1: 0.088, drop: 0.24, zScale: 0.96, w: 0.022, th: 0.008 },
+    { x0: -0.075, x1: -0.125, drop: 0.08, zScale: 0.82, w: 0.025, th: 0.009 },
+    { x0: 0.075, x1: 0.125, drop: 0.08, zScale: 0.82, w: 0.025, th: 0.009 }
   ];
   for (const b of bangConfigs) {
     const pts = [
-      new THREE.Vector3(b.x0 * 0.45, headR * 1.16, headR * 0.25),
-      new THREE.Vector3(b.x0 * 0.95, headR * 0.96, headR * (b.zOut * 0.86)),
-      new THREE.Vector3((b.x0 + b.x1) * 0.55, headR * (0.55 + b.drop * 0.5), headR * b.zOut),
-      new THREE.Vector3(b.x1, headR * b.drop, headR * (b.zOut * 0.95))
+      new THREE.Vector3(b.x0 * 0.35, headR * 1.06, headR * 0.22),
+      new THREE.Vector3(b.x0 * 0.85, headR * 0.88, headR * (b.zScale * 0.82)),
+      new THREE.Vector3((b.x0 + b.x1) * 0.58, headR * (0.56 + b.drop * 0.45), headR * b.zScale),
+      new THREE.Vector3(b.x1, headR * b.drop, headR * (b.zScale * 0.96))
     ];
-    addMesh(buildSculptedHairLockGeometry(pts, b.w, b.w * 0.56, 12, 7), outerMat);
+    addMesh(buildSculptedHairLockGeometry(pts, b.w, b.th, 12, 6));
   }
 
-  // 3. Voluminous S-Wave Side & Shoulder Locks (5 layered locks per side: Mặt Trước / Trái / Phải)
-  const makeWavyLock = (
-    rootPt: THREE.Vector3,
-    midX: number,
-    midZ: number,
-    len: number,
-    waveAmpX: number,
-    waveAmpZ: number,
-    wavePhase: number,
-    w: number,
-    th: number,
-    mat: THREE.Material
-  ) => {
-    const pts: THREE.Vector3[] = [];
-    const steps = 7;
-    for (let k = 0; k <= steps; k++) {
-      const t = k / steps;
-      const wave = Math.sin(t * Math.PI * 2.65 + wavePhase) * Math.sin(t * Math.PI * 0.92);
-      const flareOut = Math.sin(t * Math.PI * 0.82) * 0.028;
-      const x = THREE.MathUtils.lerp(rootPt.x, midX, Math.pow(t, 0.72)) + wave * waveAmpX + Math.sign(midX || 1) * flareOut;
-      const y = rootPt.y - t * len;
-      const z = THREE.MathUtils.lerp(rootPt.z, midZ, Math.pow(t, 0.78)) + Math.cos(t * Math.PI * 2.4 + wavePhase) * waveAmpZ;
-      pts.push(new THREE.Vector3(x, y, z));
-    }
-    addMesh(buildSculptedHairLockGeometry(pts, w, th, 20, 8), mat);
-  };
-
+  // 4. Slim Front Cheek & Shoulder-Draping S-Wave Locks (2 sleek ribbons per side matching Mặt Trước!)
   for (const side of [-1, 1] as const) {
-    // Front cheek-framing wave cascading over front shoulder
-    makeWavyLock(
-      new THREE.Vector3(side * headR * 0.72, headR * 0.92, headR * 0.34),
-      side * headR * 1.38,
-      headR * 0.36,
-      headR * 3.15,
-      side * 0.028,
-      0.018,
-      0.4,
-      0.044,
-      0.032,
-      outerMat
-    );
-    // Mid-side lush wave framing jaw & upper arm
-    makeWavyLock(
-      new THREE.Vector3(side * headR * 0.92, headR * 0.88, headR * 0.02),
-      side * headR * 1.56,
-      headR * 0.04,
-      headR * 3.45,
-      side * 0.032,
-      0.022,
-      1.3,
-      0.050,
-      0.036,
-      outerMat
-    );
-    // Outer lower-side bounce wave
-    makeWavyLock(
-      new THREE.Vector3(side * headR * 0.96, headR * 0.76, -headR * 0.28),
-      side * headR * 1.50,
-      -headR * 0.38,
-      headR * 3.55,
-      side * 0.030,
-      0.024,
-      2.2,
-      0.052,
-      0.038,
-      outerMat
-    );
-    // Inner under-cheek depth lock
-    makeWavyLock(
-      new THREE.Vector3(side * headR * 0.80, headR * 0.60, -headR * 0.14),
-      side * headR * 1.24,
-      -headR * 0.18,
-      headR * 2.95,
-      side * 0.020,
-      0.016,
-      0.9,
-      0.042,
-      0.030,
-      innerMat
-    );
-  }
+    // Inner cheek-framing wave draping neatly onto front collarbone
+    const ptsA: THREE.Vector3[] = [];
+    for (let k = 0; k <= 7; k++) {
+      const t = k / 7;
+      const wave = Math.sin(t * Math.PI * 2.4 + 0.3) * 0.014 * Math.sin(t * Math.PI * 0.9);
+      const x = side * headR * THREE.MathUtils.lerp(0.86, 1.08, Math.pow(t, 0.7)) + side * wave;
+      const y = headR * 0.72 - t * (headR * 2.55);
+      const z = headR * THREE.MathUtils.lerp(0.46, 0.42, t) + Math.cos(t * Math.PI * 2.2) * 0.010;
+      ptsA.push(new THREE.Vector3(x, y, z));
+    }
+    addMesh(buildSculptedHairLockGeometry(ptsA, 0.028, 0.015, 18, 7));
 
-  // 4. Lush Layered Wavy Back Curtain (2 depth tiers tapering cleanly into a soft V/U mid-back silhouette!)
-  const backOuterCount = 9;
-  for (let i = 0; i < backOuterCount; i++) {
-    const frac = (i / (backOuterCount - 1)) * 2 - 1; // -1 .. +1
-    const absF = Math.abs(frac);
-    const angle = frac * Math.PI * 0.44;
-    const rootPt = new THREE.Vector3(
-      Math.sin(angle) * headR * 0.92,
-      headR * (0.94 - absF * 0.12),
-      -Math.cos(angle) * headR * 0.92
-    );
-    // Longest in center back (soft V/U silhouette matching Mặt Sau!), clearing torso cleanly
-    const len = headR * (3.92 - absF * absF * 0.62);
-    const midX = Math.sin(angle) * headR * 1.48;
-    const midZ = -Math.cos(angle) * headR * 1.38 - (1 - absF) * 0.038;
-    makeWavyLock(
-      rootPt,
-      midX,
-      midZ,
-      len,
-      0.022,
-      0.028,
-      i * 0.85,
-      0.054,
-      0.038,
-      outerMat
-    );
-  }
-
-  // Deeper shaded inner back layer for thick zero-gap silhouette from all 4 angles
-  const backInnerCount = 7;
-  for (let i = 0; i < backInnerCount; i++) {
-    const frac = (i / (backInnerCount - 1)) * 2 - 1;
-    const absF = Math.abs(frac);
-    const angle = frac * Math.PI * 0.38;
-    const rootPt = new THREE.Vector3(
-      Math.sin(angle) * headR * 0.80,
-      headR * 0.72,
-      -Math.cos(angle) * headR * 0.82
-    );
-    const len = headR * (3.55 - absF * absF * 0.55);
-    const midX = Math.sin(angle) * headR * 1.24;
-    const midZ = -Math.cos(angle) * headR * 1.15 - (1 - absF) * 0.025;
-    makeWavyLock(
-      rootPt,
-      midX,
-      midZ,
-      len,
-      0.016,
-      0.020,
-      i * 1.1 + 0.5,
-      0.052,
-      0.036,
-      innerMat
-    );
+    // Outer shoulder wave cascading gracefully along the side of the upper arm
+    const ptsB: THREE.Vector3[] = [];
+    for (let k = 0; k <= 7; k++) {
+      const t = k / 7;
+      const wave = Math.sin(t * Math.PI * 2.5 + 1.5) * 0.016 * Math.sin(t * Math.PI * 0.9);
+      const x = side * headR * THREE.MathUtils.lerp(0.98, 1.18, Math.sin(t * Math.PI * 0.75)) + side * wave;
+      const y = headR * 0.65 - t * (headR * 2.75);
+      const z = headR * THREE.MathUtils.lerp(0.18, 0.16, t) + Math.cos(t * Math.PI * 2.4 + 1.1) * 0.012;
+      ptsB.push(new THREE.Vector3(x, y, z));
+    }
+    addMesh(buildSculptedHairLockGeometry(ptsB, 0.032, 0.018, 18, 7));
   }
 
   return g;
