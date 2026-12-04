@@ -87,7 +87,7 @@ function generateSessionId(): string {
 
 function generateDefaultName(): string {
   const num = Math.floor(100 + Math.random() * 900);
-  return `Cần Thủ #${num}`;
+  return `Người Dùng #${num}`;
 }
 
 /**
@@ -297,7 +297,7 @@ export class MultiplayerClient {
     const now = performance.now();
     this.lastPublishedState = state;
 
-    // 1. Metadata sync (on change OR every 12s keepalive so returning/late clients never see default "Cần Thủ"!)
+    // 1. Metadata sync (on change OR every 12s keepalive so returning/late clients never see default "Người Dùng"!)
     const metaSig = `${this.playerName}_${state.colorway}_${state.wardrobe.hairIndex}_${state.wardrobe.topIndex}_${state.wardrobe.bottomIndex}_${state.wardrobe.shoesIndex}_${state.wardrobe.hatIndex ?? 0}_${state.wardrobe.bagIndex ?? 0}_${state.wardrobe.eyeIndex ?? 0}_${state.wardrobe.headAccessoryIndex ?? 0}_${state.wardrobe.faceAccessoryIndex ?? 0}`;
     if (
       (metaSig !== this.lastMetaSig || now - this.lastMetaSentMs >= 12000) &&
@@ -506,7 +506,7 @@ export class MultiplayerClient {
     const target: RemotePlayerState = existing ?? {
       id: playerId,
       slot,
-      name: cachedMeta?.name ?? 'Cần Thủ',
+      name: cachedMeta?.name ?? 'Người Dùng',
       mapId: 'outdoor-cove',
       locomotionMode: 'boating',
       boatX: f[0],
@@ -659,7 +659,7 @@ export class MultiplayerClient {
     } else if (type === 'chat' && typeof data.text === 'string') {
       this.onChatMessage?.({
         playerId: String(data.playerId || ''),
-        name: String(data.name || 'Cần Thủ'),
+        name: String(data.name || 'Người Dùng'),
         text: data.text,
         ts: Number(data.ts) || Date.now()
       });
@@ -673,7 +673,7 @@ export class MultiplayerClient {
       const lengthCm = Math.round(Number(data.lengthCm) || 20);
       this.onChatMessage?.({
         playerId: String(data.playerId || ''),
-        name: String(data.name || 'Cần Thủ'),
+        name: String(data.name || 'Người Dùng'),
         text: `🎣 Vừa câu được ${data.fishName} (${lengthCm} cm)!`,
         ts: Number(data.ts) || Date.now(),
         isSystem: true

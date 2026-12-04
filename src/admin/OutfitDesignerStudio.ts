@@ -63,7 +63,7 @@ const BASE_SHAPES: Record<Exclude<CustomOutfitCategory, 'eye'>, { idx: number; l
     { idx: 3, label: 'Phom 3 — Tóc Mùa Đông' },
     { idx: 4, label: 'Phom 4 — Tóc Bob Ngang Vai' },
     { idx: 5, label: 'Phom 5 — Tóc Ngắn Cá Tính' },
-    { idx: 6, label: 'Phom 6 — Tóc Đen Cần Thủ' },
+    { idx: 6, label: 'Phom 6 — Tóc Đen Người Dùng' },
     { idx: 7, label: 'Phom 7 — Tóc Dài Uốn Sóng Nâu' },
     { idx: 8, label: 'Phom 8 — Tóc Đuôi Ngựa Cao Sóng Nâu' }
   ],

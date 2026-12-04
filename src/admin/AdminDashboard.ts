@@ -975,7 +975,7 @@ export class AdminDashboard {
     this.root.querySelectorAll<HTMLButtonElement>('[data-save-player]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const pid = btn.dataset.savePlayer!;
-        const name = this.root.querySelector<HTMLInputElement>(`[data-pl-name="${pid}"]`)?.value.trim() || 'Cần Thủ';
+        const name = this.root.querySelector<HTMLInputElement>(`[data-pl-name="${pid}"]`)?.value.trim() || 'Người Dùng';
         const role = (this.root.querySelector<HTMLSelectElement>(`[data-pl-role="${pid}"]`)?.value as 'user' | 'admin') || 'user';
         try {
           await this.service.updatePlayerRoleAndName(pid, name, role);

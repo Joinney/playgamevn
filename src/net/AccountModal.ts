@@ -80,7 +80,7 @@ export class AccountModal {
     const header = document.createElement('div');
     header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;';
     const title = document.createElement('h3');
-    title.textContent = user ? '👤 Hồ Sơ Cần Thủ (Cloud)' : '👤 Tài Khoản & Lưu Trữ';
+    title.textContent = user ? '👤 Hồ Sơ Người Dùng (Cloud)' : '👤 Tài Khoản & Lưu Trữ';
     title.style.cssText = 'margin:0;font-size:17px;font-weight:700;';
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -319,7 +319,7 @@ export class AccountModal {
       lbWrap.style.cssText =
         'display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.1);';
       const lbTitle = document.createElement('div');
-      lbTitle.textContent = '🏆 Bảng Xếp Hạng Cần Thủ';
+      lbTitle.textContent = '🏆 Bảng Xếp Hạng Người Dùng';
       lbTitle.style.cssText = 'font-size:13px;font-weight:700;color:#fde68a;';
       lbWrap.appendChild(lbTitle);
 

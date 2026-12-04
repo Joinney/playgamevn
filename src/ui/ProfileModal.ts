@@ -44,11 +44,11 @@ function getAnglerTitle(level: number, discovered: number): { title: string; unl
   if (discovered >= 15 || level >= 8) return { title: 'BẬC THẦY SĂN CÁ', unlocked };
   if (discovered >= 8 || level >= 5) return { title: 'CAO THỦ HỒ SANCTUARY', unlocked };
   if (discovered >= 3 || level >= 2) return { title: 'NGƯ PHỦ TÀI NĂNG', unlocked };
-  return { title: 'CẦN THỦ TẬP SỰ', unlocked };
+  return { title: 'NGƯỜI DÙNG TẬP SỰ', unlocked };
 }
 
 /**
- * Sky-Blue 3-Column "HỒ SƠ CẦN THỦ" Modal (`src/ui/ProfileModal.ts`) matching Image 1:
+ * Sky-Blue 3-Column "HỒ SƠ NGƯỜI DÙNG" Modal (`src/ui/ProfileModal.ts`) matching Image 1:
  * - Left: Circular Avatar + Upload Photo + Name + Title + Level/EXP bar + UID copy
  * - Center: Personal Stats (Total Caught, Biggest Fish Record, Journal %, Titles)
  * - Right: Equipped Rod, Lure, Skiff & Power/Luck Stats
@@ -144,7 +144,7 @@ export class ProfileModal {
 
     this.panel.innerHTML = `
       <div class="pm-header">
-        <div class="pm-title">HỒ SƠ CẦN THỦ</div>
+        <div class="pm-title">HỒ SƠ NGƯỜI DÙNG</div>
         <button type="button" class="pm-close-btn" id="pm-close" title="Đóng (Esc)">✕</button>
       </div>
       <div class="pm-grid">

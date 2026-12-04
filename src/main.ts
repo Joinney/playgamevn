@@ -191,7 +191,7 @@ supabase.onCloudProfileLoaded = (profile) => {
   profileHud.sync();
 };
 supabase.onSignedOut = () => {
-  const guestName = `Cần Thủ #${Math.floor(100 + Math.random() * 900)}`;
+  const guestName = `Người Dùng #${Math.floor(100 + Math.random() * 900)}`;
   mpClient.setPlayerName(guestName);
   controller.resetToGuestDefault();
   controller.spawnGuestOnWater();

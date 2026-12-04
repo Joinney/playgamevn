@@ -284,7 +284,7 @@ export class SupabaseService {
         (this.user.user_metadata?.display_name as string | undefined)?.trim() || fallbackName;
       const initial: PlayerCloudProfile = {
         id: targetUserId,
-        display_name: metaName.slice(0, 20) || 'Cần Thủ',
+        display_name: metaName.slice(0, 20) || 'Người Dùng',
         avatar_url: allowSeedFromLocal ? this.localAvatarUrl : null,
         wardrobe: allowSeedFromLocal
           ? { ...localSave.wardrobe }
@@ -339,7 +339,7 @@ export class SupabaseService {
       return { ok: false, message: 'Chưa cấu hình VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY.' };
     }
     this.cancelPendingSave();
-    const cleanName = displayName.trim().slice(0, 20) || 'Cần Thủ';
+    const cleanName = displayName.trim().slice(0, 20) || 'Người Dùng';
     const { data, error } = await this.client.auth.signUp({
       email: email.trim(),
       password,
@@ -478,7 +478,7 @@ export class SupabaseService {
 
     this.pendingState = {
       userId: this.user.id,
-      displayName: displayName.trim().slice(0, 20) || 'Cần Thủ',
+      displayName: displayName.trim().slice(0, 20) || 'Người Dùng',
       saveState: {
         ...saveState,
         records: clonedRecords,

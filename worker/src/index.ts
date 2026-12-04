@@ -137,7 +137,7 @@ export class LakeRoomDO extends DurableObject<Env> {
     const url = new URL(request.url);
     const playerId =
       url.searchParams.get('id')?.slice(0, 32) || crypto.randomUUID().slice(0, 12);
-    const name = (url.searchParams.get('name') || 'Cần Thủ').trim().slice(0, 20) || 'Cần Thủ';
+    const name = (url.searchParams.get('name') || 'Người Dùng').trim().slice(0, 20) || 'Người Dùng';
 
     // Immediately kick any older/half-open socket with the same playerId (e.g. user hit F5!)
     for (const existingWs of this.ctx.getWebSockets()) {
