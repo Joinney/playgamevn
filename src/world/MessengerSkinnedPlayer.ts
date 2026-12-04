@@ -741,8 +741,19 @@ export class MessengerSkinnedPlayer {
       }
     }
     if (this.customLongWavyHair) {
-      // Single seamless continuous mesh (`longWavyBaseMesh`) replaces the old separate extension (ZERO seam!)
-      this.customLongWavyHair.visible = false;
+      // Delicate female face-framing side-locks (`tóc mai nữ hai bên`) in front of both ears
+      this.customLongWavyHair.visible = isLongWavyHair;
+      if (isLongWavyHair) {
+        const mat = customHair ? getCustomOutfitMaterial(customHair) : null;
+        this.customLongWavyHair.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.userData.__origMat) mesh.userData.__origMat = mesh.material;
+            mesh.material = mat ?? (mesh.userData.__origMat as THREE.Material);
+          }
+        });
+        applyGarmentLayerToObject(this.customLongWavyHair, GarmentLayer.Hair);
+      }
     }
 
     // 4. Tops (Áo) — supports built-in shirts AND custom JSON designed shirts!

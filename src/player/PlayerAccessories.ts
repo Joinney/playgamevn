@@ -1615,91 +1615,35 @@ export function createLongWavyChestnutHairGroup(
     return m;
   };
 
-  // 1. High-res continuous back-to-side wavy curtain tucked FLUSH INSIDE `hair5.drc` (ZERO hood arch above head!)
-  const segU = 52;
-  const segV = 30;
-  const shellPos: number[] = [];
-  const shellUvs: number[] = [];
-  const shellIdx: number[] = [];
-
-  for (let iv = 0; iv <= segV; iv++) {
-    const t = iv / segV; // 0 = tucked cleanly inside `hair5.drc` at mid-head -> 1 = wavy mid-back V/U hem
-    for (let iu = 0; iu <= segU; iu++) {
-      const u = (iu / segU) * 2 - 1; // -1 (left cheek) .. 0 (center back) .. +1 (right cheek)
-      const absU = Math.abs(u);
-      const phi = Math.PI - u * (Math.PI * 0.66);
-      const sinP = Math.sin(phi);
-      const cosP = Math.cos(phi);
-
-      const strandLen = headR * (2.68 - Math.pow(absU, 1.8) * 0.45);
-      const tipScallop = Math.sin(u * Math.PI * 6.0) * 0.014 * Math.pow(t, 1.4);
-      const y = headR * 0.16 - t * strandLen + tipScallop;
-
-      // Top rim (`t=0`) tucked strictly INSIDE `hair5.drc` (`0.90 * headR`) -> smoothly swells to shoulders -> curls inward at bottom!
-      const topTuck = (1 - THREE.MathUtils.smoothstep(t, 0.0, 0.24)) * 0.18;
-      const shoulderSwell = Math.sin(t * Math.PI * 0.85) * 0.14;
-      const bottomInwardCurl = Math.pow(t, 2.2) * 0.18;
-      const rProfile = headR * (1.06 - topTuck + shoulderSwell - bottomInwardCurl);
-
-      const sWave = Math.sin(t * Math.PI * 2.5 + absU * 1.3) * headR * 0.072 * Math.sin(t * Math.PI * 0.92);
-      const lockFlute = Math.cos(u * Math.PI * 8.0 + Math.sin(t * Math.PI * 2.2) * 0.8) * headR * 0.026 * THREE.MathUtils.smoothstep(t, 0.12, 0.45);
-
-      const rFinal = rProfile + sWave + lockFlute;
-      const widthPinch = 1.0 - 0.07 * Math.pow(t, 1.3);
-      const x = sinP * rFinal * widthPinch;
-      const backClear = Math.max(0, -cosP) * headR * (0.14 * Math.sin(t * Math.PI * 0.85) + 0.05 * t);
-      const z = cosP * rFinal - headR * 0.03 - backClear;
-
-      shellPos.push(x, y, z);
-      shellUvs.push((iu / segU) * 3.0, t);
-    }
-  }
-
-  const rowStride = segU + 1;
-  for (let iv = 0; iv < segV; iv++) {
-    for (let iu = 0; iu < segU; iu++) {
-      const a = iv * rowStride + iu;
-      const b = (iv + 1) * rowStride + iu;
-      const c = (iv + 1) * rowStride + (iu + 1);
-      const d = iv * rowStride + (iu + 1);
-      shellIdx.push(a, b, d, b, c, d);
-    }
-  }
-
-  const shellGeo = new THREE.BufferGeometry();
-  shellGeo.setAttribute('position', new THREE.Float32BufferAttribute(shellPos, 3));
-  shellGeo.setAttribute('uv', new THREE.Float32BufferAttribute(shellUvs, 2));
-  shellGeo.setIndex(shellIdx);
-  shellGeo.computeVertexNormals();
-  addMesh(shellGeo);
-
-  // 2. High-res cheek & collarbone S-wave curls emerging FLUSH from inside the sides of `hair5.drc` (NO arch above head!)
+  // Build ONLY the two delicate, softly curved female face-framing side-locks (`tóc mai nữ hai bên`)
+  // in front of the ears, starting seamlessly inside the temple hairline and tapering gracefully
+  // inward past the cheekbones toward the chin/collarbone (sharing the exact animated `chestnutHairMat`!).
   for (const side of [-1, 1] as const) {
-    // Inner cheek-framing wave curving gently INWARD over collarbone
-    const ptsFront: THREE.Vector3[] = [];
+    // Primary delicate cheek-framing side-lock (`tóc mai dài ôm má`)
+    const ptsMain: THREE.Vector3[] = [];
     for (let k = 0; k <= 12; k++) {
       const t = k / 12;
-      const wave = Math.sin(Math.max(0, t - 0.15) * Math.PI * 2.6 + 0.2) * 0.017 * THREE.MathUtils.smoothstep(t, 0.14, 0.38) * (1 - Math.pow(t, 3) * 0.4);
-      const tipCurlIn = Math.pow(Math.max(0, t - 0.55) / 0.45, 2.0) * 0.036;
-      const x = side * headR * THREE.MathUtils.lerp(0.74, 1.04, Math.sin(t * Math.PI * 0.64)) + side * (wave - tipCurlIn);
-      const y = headR * 0.26 - t * (headR * 2.80);
-      const z = headR * THREE.MathUtils.lerp(0.20, 0.33, t) + Math.cos(t * Math.PI * 2.4) * 0.010 * THREE.MathUtils.smoothstep(t, 0.18, 0.45);
-      ptsFront.push(new THREE.Vector3(x, y, z));
+      // Tuck root cleanly inside temple -> hug cheekbone in front of ear -> gentle inward S-curve at chin/collarbone
+      const cheekArc = Math.sin(t * Math.PI * 0.78) * 0.014;
+      const tipCurlIn = Math.pow(Math.max(0, t - 0.45) / 0.55, 2.0) * 0.030;
+      const x = side * headR * THREE.MathUtils.lerp(0.76, 0.94, Math.sin(t * Math.PI * 0.55)) + side * (cheekArc - tipCurlIn);
+      const y = headR * 0.44 - t * (headR * 1.95);
+      const z = headR * THREE.MathUtils.lerp(0.28, 0.56, Math.sin(t * Math.PI * 0.72)) + Math.sin(t * Math.PI * 1.6) * 0.008;
+      ptsMain.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsFront, 0.032, 0.016, 30, 14));
+    addMesh(buildSculptedHairLockGeometry(ptsMain, 0.022, 0.011, 24, 10));
 
-    // Outer shoulder wave cascading smoothly down past shoulder
-    const ptsMid: THREE.Vector3[] = [];
-    for (let k = 0; k <= 12; k++) {
-      const t = k / 12;
-      const wave = Math.sin(Math.max(0, t - 0.15) * Math.PI * 2.6 + 1.35) * 0.020 * THREE.MathUtils.smoothstep(t, 0.14, 0.38) * (1 - Math.pow(t, 3) * 0.35);
-      const tipCurlIn = Math.pow(Math.max(0, t - 0.55) / 0.45, 2.0) * 0.026;
-      const x = side * headR * THREE.MathUtils.lerp(0.80, 1.14, Math.sin(t * Math.PI * 0.64)) + side * (wave - tipCurlIn);
-      const y = headR * 0.24 - t * (headR * 2.95);
-      const z = headR * THREE.MathUtils.lerp(0.0, 0.13, t) + Math.cos(t * Math.PI * 2.4 + 1.0) * 0.012 * THREE.MathUtils.smoothstep(t, 0.18, 0.45);
-      ptsMid.push(new THREE.Vector3(x, y, z));
+    // Secondary wispy inner strand (`sợi mai mảnh ôm gọn sát má`)
+    const ptsWisp: THREE.Vector3[] = [];
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      const tipCurlIn = Math.pow(Math.max(0, t - 0.40) / 0.60, 2.0) * 0.026;
+      const x = side * headR * THREE.MathUtils.lerp(0.72, 0.88, Math.sin(t * Math.PI * 0.55)) - side * tipCurlIn;
+      const y = headR * 0.48 - t * (headR * 1.45);
+      const z = headR * THREE.MathUtils.lerp(0.36, 0.66, Math.sin(t * Math.PI * 0.75));
+      ptsWisp.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsMid, 0.036, 0.018, 30, 14));
+    addMesh(buildSculptedHairLockGeometry(ptsWisp, 0.014, 0.007, 20, 8));
   }
 
   return g;
