@@ -10,12 +10,13 @@ import {
 import {
   buildBunFreeHair5BaseGeometry,
   buildTrimmedCapHairGeometry,
+  createAnimatedWavyHairMaterial,
   createAnglerBucketHatGroup,
   createBackwardRedCapGroup,
   createCustomBackpackGroup,
   createLongWavyChestnutHairGroup,
   createVdtLogoTexture,
-  createWavyHairTexture,
+  HairPhysicsUniforms,
   replaceTop1EmblemsWithVdt,
   replaceTop2BackpackEmblemWithVdt,
   splitTopAndBagGeometry,
@@ -168,6 +169,9 @@ export class MessengerSkinnedPlayer {
   private customBucketHat: THREE.Group | null = null;
   private customLongWavyHair: THREE.Group | null = null;
   private longWavyBaseMesh: THREE.SkinnedMesh | null = null;
+  private hairPhysicsUniforms: HairPhysicsUniforms | null = null;
+  private hairPhysicsSpeed = 0;
+  private hairPhysicsAir = 0;
   private customBackpack: { group: THREE.Group; setStyle: (bagIndex: number) => void } | null = null;
   private customCapBaseHairMesh: THREE.SkinnedMesh[] | THREE.SkinnedMesh | null = null;
   private pendingWardrobe: WardrobeSelection | null = null;
@@ -368,12 +372,8 @@ export class MessengerSkinnedPlayer {
       const trimmedGeo = buildTrimmedCapHairGeometry(hair1RawGeo, baseGeo);
       this.customCapBaseHairMesh = bindAccessory(trimmedGeo, true);
     }
-    const chestnutHairMat = new THREE.MeshToonMaterial({
-      map: createWavyHairTexture(),
-      color: 0xffffff,
-      gradientMap: outfitGrad,
-      side: THREE.DoubleSide
-    });
+    const { material: chestnutHairMat, uniforms: hairUniforms } = createAnimatedWavyHairMaterial(outfitGrad);
+    this.hairPhysicsUniforms = hairUniforms;
     if (hair5RawGeo) {
       // Base TOC_07 crown/bangs/cheeks on `hair5.drc` with the 2 top space-buns surgically removed!
       const bunFreeHair5 = buildBunFreeHair5BaseGeometry(hair5RawGeo, baseGeo);
@@ -840,6 +840,17 @@ export class MessengerSkinnedPlayer {
     sitBlend = 0
   ): void {
     if (!this.isReady || this.bones.length < 22) return;
+
+    // Realtime GPU hair physics: lakeside breeze sway + dynamic running trail & bounce + jump float!
+    if (this.hairPhysicsUniforms) {
+      this.hairPhysicsUniforms.uHairTime.value += dt;
+      const targetSpeed = mode === 'boating' ? 0.16 : Math.min(1.35, locoSpeed * 1.15);
+      const targetAir = isJumping ? 1.0 : 0.0;
+      this.hairPhysicsSpeed += (targetSpeed - this.hairPhysicsSpeed) * Math.min(1, dt * 8.0);
+      this.hairPhysicsAir += (targetAir - this.hairPhysicsAir) * Math.min(1, dt * 9.0);
+      this.hairPhysicsUniforms.uHairSpeed.value = this.hairPhysicsSpeed;
+      this.hairPhysicsUniforms.uHairAir.value = this.hairPhysicsAir;
+    }
 
     // Detect water-entry plunge (jumping off boat, falling off dock/land, or wading into deep water)
     if (mode === 'swimming' && this.prevMode !== 'swimming') {

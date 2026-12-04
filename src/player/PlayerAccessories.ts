@@ -1106,6 +1106,88 @@ function buildSculptedHairLockGeometry(
  * - Delicate forehead-hugging wispy bangs framing the anime eyes cleanly
  * - Slim cheek & front-shoulder S-wave curls tucked neatly to the body
  */
+export interface HairPhysicsUniforms {
+  uHairTime: { value: number };
+  uHairSpeed: { value: number };
+  uHairAir: { value: number };
+  uHairHeadY: { value: number };
+}
+
+/**
+ * Creates a silky chestnut-brown MeshToonMaterial with realtime GPU vertex-shader hair physics:
+ * - Soft lakeside breeze sway while standing still (`idle`)
+ * - Dynamic trailing flow & bounce when walking / running / sprinting
+ * - Weightless upward float while jumping / airborne
+ * Roots above `uHairHeadY` stay 100% locked to the skull; tips flow freely!
+ */
+export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
+  material: THREE.MeshToonMaterial;
+  uniforms: HairPhysicsUniforms;
+} {
+  const uniforms: HairPhysicsUniforms = {
+    uHairTime: { value: 0 },
+    uHairSpeed: { value: 0 },
+    uHairAir: { value: 0 },
+    uHairHeadY: { value: 1.54 }
+  };
+
+  const material = new THREE.MeshToonMaterial({
+    map: createWavyHairTexture(),
+    color: 0xffffff,
+    gradientMap: outfitGrad,
+    side: THREE.DoubleSide
+  });
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uHairTime = uniforms.uHairTime;
+    shader.uniforms.uHairSpeed = uniforms.uHairSpeed;
+    shader.uniforms.uHairAir = uniforms.uHairAir;
+    shader.uniforms.uHairHeadY = uniforms.uHairHeadY;
+
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      `#include <common>
+      uniform float uHairTime;
+      uniform float uHairSpeed;
+      uniform float uHairAir;
+      uniform float uHairHeadY;`
+    );
+
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      // Hair physics weight: 0 at crown/bangs (locked to skull), smoothly 1 toward lower wavy tips!
+      float hairDrop = clamp((uHairHeadY - 0.04 - position.y) / 0.42, 0.0, 1.0);
+      float hairFlex = hairDrop * hairDrop;
+      if (hairFlex > 0.001) {
+        // 1. Gentle lakeside breeze ripple (always alive even when standing!)
+        float breezeWave = sin(uHairTime * 2.4 + position.x * 7.5 - hairDrop * 3.2);
+        float breezeSide = cos(uHairTime * 1.9 + position.z * 6.0 - hairDrop * 2.5);
+        transformed.x += breezeSide * 0.010 * hairFlex;
+        transformed.z += breezeWave * 0.012 * hairFlex;
+
+        // 2. Dynamic running/sprinting trail & lively bounce (streams cleanly backward away from shoulders!)
+        float runAmt = clamp(uHairSpeed, 0.0, 1.35);
+        if (runAmt > 0.01) {
+          float runBounce = sin(uHairTime * 11.5 - hairDrop * 4.2);
+          float runSway = cos(uHairTime * 6.2 + position.x * 5.0 - hairDrop * 3.0);
+          transformed.z -= (0.095 * runAmt + 0.022 * runBounce * runAmt) * hairFlex;
+          transformed.y += (0.026 * runAmt + 0.014 * abs(runBounce) * runAmt) * hairFlex;
+          transformed.x += runSway * 0.018 * runAmt * hairFlex;
+        }
+
+        // 3. Airborne float while jumping
+        if (uHairAir > 0.01) {
+          transformed.y += 0.065 * uHairAir * hairFlex;
+          transformed.z -= 0.075 * uHairAir * hairFlex;
+        }
+      }`
+    );
+  };
+
+  return { material, uniforms };
+}
+
 /**
  * Builds `TOC_07` (Long Wavy Chestnut-Brown Female Hair) as ONE SINGLE 100% SEAMLESS CONTINUOUS MESH
  * directly from the real artist-sculpted `hair5.drc`:
@@ -1387,28 +1469,28 @@ export function buildBunFreeHair5BaseGeometry(
     const flute = Math.cos(phi * 9.0 + Math.sin(u * Math.PI * 2.3) * 0.9) * headR * 0.052 * u;
 
     const radialDelta = (earCoverSwell + shoulderSwell - tipCurlIn + sWave + flute) * weight;
-    // Generous torso & strap clearance so back hair drapes cleanly OUTSIDE the white shirt (ZERO clipping!)
-    const backClear = backBias * headR * (0.44 * Math.sin(u * Math.PI * 0.84) + 0.24 * u) * regionMask;
+    // Generous torso, shoulder-sleeve & backpack clearance so hair drapes cleanly OUTSIDE clothes (ZERO clipping!)
+    const backClear = backBias * headR * (0.58 * Math.sin(u * Math.PI * 0.84) + 0.34 * u) * regionMask;
 
     let nx = px + dirX * radialDelta;
     let ny = stretchedY;
     let nz = pz + dirZ * radialDelta - backClear;
 
-    // Smooth continuous anti-clipping neck & torso guard (zero sharp branch step along jaw/shoulders!)
-    if (ny < headCenter.y - headR * 0.48) {
-      const torsoT = THREE.MathUtils.clamp((headCenter.y - headR * 0.48 - ny) / (headR * 1.8), 0, 1);
-      const minRadX = headR * THREE.MathUtils.lerp(0.60, 1.22, Math.pow(torsoT, 0.72));
-      const minRadZ = headR * THREE.MathUtils.lerp(0.58, 1.04, Math.pow(torsoT, 0.75));
+    // Smooth continuous anti-clipping neck, jacket-shoulder & back guard (zero sleeve/shirt poke-through!)
+    if (ny < headCenter.y - headR * 0.44) {
+      const torsoT = THREE.MathUtils.clamp((headCenter.y - headR * 0.44 - ny) / (headR * 1.65), 0, 1);
+      // Wide enough to clear puffy jacket shoulders (~0.24m half-width) & back cleanly
+      const minRadX = headR * THREE.MathUtils.lerp(0.64, 1.56, Math.pow(torsoT, 0.65));
+      const minRadZ = headR * THREE.MathUtils.lerp(0.62, 1.24, Math.pow(torsoT, 0.68));
       const tx = nx - headCenter.x;
       const tz = nz - (headCenter.z - headR * 0.06);
       const ellip = Math.hypot(tx / minRadX, tz / minRadZ);
       if (ellip < 1.0 && ellip > 1e-4) {
-        // Smoothly push outward & slightly backward along the surface normal (never forward into the chest!)
-        const backWeight = 1.0 - THREE.MathUtils.smoothstep(Math.abs(tx) / minRadX, 0.35, 0.85);
-        const push = 1.05 / ellip;
+        const backWeight = 1.0 - THREE.MathUtils.smoothstep(Math.abs(tx) / minRadX, 0.32, 0.82);
+        const push = 1.08 / ellip;
         const pushedX = headCenter.x + tx * push;
-        const pushedZ = headCenter.z - headR * 0.06 + Math.min(tz * push, -minRadZ * 0.22 * backWeight);
-        nx = THREE.MathUtils.lerp(pushedX, headCenter.x + tx, backWeight * 0.5);
+        const pushedZ = headCenter.z - headR * 0.06 + Math.min(tz * push, -minRadZ * 0.30 * backWeight);
+        nx = THREE.MathUtils.lerp(pushedX, headCenter.x + tx, backWeight * 0.45);
         nz = Math.min(nz, pushedZ);
       }
     }
@@ -1416,6 +1498,20 @@ export function buildBunFreeHair5BaseGeometry(
     positions[i * 3] = nx;
     positions[i * 3 + 1] = ny;
     positions[i * 3 + 2] = nz;
+
+    // Blend lower hair skinning smoothly from Head (bone 5) -> Upper Chest (bone 2)
+    // so tipping/nodding the head NEVER plunges the long back hair through the torso!
+    if (hasSkin && u > 0.32) {
+      const chestBlend = THREE.MathUtils.smoothstep(u, 0.32, 0.95) * 0.38 * regionMask;
+      skinIndices[i * 4] = 5;
+      skinIndices[i * 4 + 1] = 2;
+      skinIndices[i * 4 + 2] = 0;
+      skinIndices[i * 4 + 3] = 0;
+      skinWeights[i * 4] = 1 - chestBlend;
+      skinWeights[i * 4 + 1] = chestBlend;
+      skinWeights[i * 4 + 2] = 0;
+      skinWeights[i * 4 + 3] = 0;
+    }
   }
 
   // Recompute clean cylindrical hair-flow UVs so the 512px silky wavy strand texture wraps crisply from crown to tips!
