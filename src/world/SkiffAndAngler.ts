@@ -42,7 +42,7 @@ export class SkiffAndAngler {
   private propWashMesh!: THREE.Mesh;
   private sideWakeLeft!: THREE.Mesh;
   private sideWakeRight!: THREE.Mesh;
-  private motorGripLeftNode = new THREE.Object3D();
+  private tillerGripNode = new THREE.Object3D();
   private motorGripRightNode = new THREE.Object3D();
 
   private anglerRig!: DetailedAnglerRig;
@@ -659,121 +659,175 @@ export class SkiffAndAngler {
     this.outboardMotorGroup.visible = false;
     this.boatGroup.add(this.outboardMotorGroup);
 
-    // 1:1 Materials matching Last Cast (https://tests.jazii.dev/tests/step-5-last-cast/)
+    // 1:1 Materials matching Last Cast close-up screenshots
     const fiberglassMat = new THREE.MeshStandardMaterial({
-      color: 0xe4e9ed,
+      color: 0xe8ecef,
       roughness: 0.34,
       metalness: 0.06,
       side: THREE.DoubleSide
     });
+    const hullBottomRedMat = new THREE.MeshStandardMaterial({
+      color: 0xd45b3b,
+      roughness: 0.45,
+      metalness: 0.06,
+      side: THREE.DoubleSide
+    });
     const deckFloorMat = new THREE.MeshStandardMaterial({
-      color: 0xc5ced4,
+      color: 0xd5dde1,
       roughness: 0.62,
       metalness: 0.04
     });
     const floorRibMat = new THREE.MeshStandardMaterial({
-      color: 0xb1bcc4,
+      color: 0xc2ccd2,
       roughness: 0.68
     });
     const rubRailMat = new THREE.MeshStandardMaterial({
-      color: 0x252c33,
+      color: 0x262e35,
       roughness: 0.56,
       metalness: 0.16
     });
     const teakBenchMat = new THREE.MeshStandardMaterial({
-      color: 0xc48e58,
+      color: 0xc49562,
       roughness: 0.68,
       metalness: 0.04
+    });
+    const bracketTealMat = new THREE.MeshStandardMaterial({
+      color: 0x27424a,
+      roughness: 0.55,
+      metalness: 0.35
     });
     const cowlCoralMat = new THREE.MeshStandardMaterial({ color: 0xe36234, roughness: 0.34, metalness: 0.12 });
     const cowlCreamMat = new THREE.MeshStandardMaterial({ color: 0xf7f4ec, roughness: 0.38, metalness: 0.06 });
     const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x242a30, roughness: 0.45, metalness: 0.55 });
     const rubberMat = new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.85, metalness: 0.08 });
     const fuelRedMat = new THREE.MeshStandardMaterial({ color: 0xd12c2c, roughness: 0.40, metalness: 0.10 });
-    const coolerCoralMat = new THREE.MeshStandardMaterial({ color: 0xe66434, roughness: 0.42 });
-    const ropeTanMat = new THREE.MeshStandardMaterial({ color: 0xc8a36c, roughness: 0.88 });
-    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd9e1e8, roughness: 0.25, metalness: 0.85 });
+    const ropeTanMat = new THREE.MeshStandardMaterial({ color: 0xd1b36b, roughness: 0.88 });
+    const oarWoodMat = new THREE.MeshStandardMaterial({ color: 0xc89a64, roughness: 0.65 });
+    const rodDarkMat = new THREE.MeshStandardMaterial({ color: 0x2c333a, roughness: 0.45, metalness: 0.35 });
 
     // =========================================================================
-    // 1. DEDICATED SLEEK V-BOW FIBERGLASS HULL (4.25m long, squared transom, sharp pointed bow)
+    // 1. SLEEK V-BOW FIBERGLASS HULL (4.15m long, clean curved sides, red bottom stripe)
     // =========================================================================
     const zSteps = 28;
-    const length = 4.25;
-    const halfBeam = 0.86;
+    const length = 4.15;
+    const halfBeam = 0.84;
     const hullHeight = 0.54;
-    const zOffset = 0.47; // stern at -2.00m, bow tip at +2.25m
+    const zOffset = 0.47; // stern at -1.95m, bow tip at +2.20m
 
     const profileWidth = (t: number): number => {
       if (t < 0.38) {
-        return halfBeam * (0.84 + (t / 0.38) * 0.16);
+        return halfBeam * (0.82 + (t / 0.38) * 0.18);
       }
-      // Sleek sharp V-bow taper matching Last Cast top-down silhouette
-      return halfBeam * Math.pow(Math.cos(((t - 0.38) / 0.62) * (Math.PI * 0.5)), 0.72);
+      return halfBeam * Math.pow(Math.cos(((t - 0.38) / 0.62) * (Math.PI * 0.5)), 0.74);
     };
 
     const sheerLift = (t: number): number => {
-      return (t > 0.55 ? Math.pow((t - 0.55) / 0.45, 1.8) * 0.16 : 0) + (t < 0.15 ? 0.02 : 0);
+      return (t > 0.55 ? Math.pow((t - 0.55) / 0.45, 1.8) * 0.15 : 0) + (t < 0.15 ? 0.02 : 0);
     };
 
-    const vertices: number[] = [];
-    const indices: number[] = [];
+    // Upper white fiberglass hull shell + lower coral-red antifouling bottom shell
+    const upperVerts: number[] = [];
+    const upperIdx: number[] = [];
+    const lowerVerts: number[] = [];
+    const lowerIdx: number[] = [];
+
     for (let i = 0; i <= zSteps; i++) {
       const t = i / zSteps;
       const z = (t - zOffset) * length;
       const w = Math.max(0.02, profileWidth(t));
       const lift = sheerLift(t);
-      const bottomY = 0.03 + (t > 0.72 ? (t - 0.72) * 0.32 : 0);
+      const bottomY = 0.03 + (t > 0.72 ? (t - 0.72) * 0.28 : 0);
       const topY = hullHeight + lift;
-      const chineY = bottomY + 0.14;
+      const waterlineY = bottomY + 0.15;
 
-      vertices.push(
+      // Upper white wall (gunwale -> waterline)
+      upperVerts.push(
         -w, topY, z,
-        -w * 0.92, (topY + chineY) * 0.5, z,
-        -w * 0.78, chineY, z,
-        0, bottomY, z,
-        w * 0.78, chineY, z,
-        w * 0.92, (topY + chineY) * 0.5, z,
+        -w * 0.94, (topY + waterlineY) * 0.5, z,
+        -w * 0.82, waterlineY, z,
+        w * 0.82, waterlineY, z,
+        w * 0.94, (topY + waterlineY) * 0.5, z,
         w, topY, z
       );
+
+      // Lower coral-red hull bottom (waterline -> keel)
+      lowerVerts.push(
+        -w * 0.82, waterlineY, z,
+        -w * 0.56, bottomY + 0.04, z,
+        0, bottomY, z,
+        w * 0.56, bottomY + 0.04, z,
+        w * 0.82, waterlineY, z
+      );
     }
+
     for (let i = 0; i < zSteps; i++) {
-      const rowA = i * 7;
-      const rowB = (i + 1) * 7;
-      for (let j = 0; j < 6; j++) {
-        indices.push(rowA + j, rowB + j, rowA + j + 1);
-        indices.push(rowA + j + 1, rowB + j, rowB + j + 1);
+      // Port upper wall (0->1->2) and Starboard upper wall (3->4->5)
+      const uA = i * 6;
+      const uB = (i + 1) * 6;
+      for (const j of [0, 1, 3, 4]) {
+        upperIdx.push(uA + j, uB + j, uA + j + 1);
+        upperIdx.push(uA + j + 1, uB + j, uB + j + 1);
+      }
+      // Bottom red shell (0..4)
+      const lA = i * 5;
+      const lB = (i + 1) * 5;
+      for (let j = 0; j < 4; j++) {
+        lowerIdx.push(lA + j, lB + j, lA + j + 1);
+        lowerIdx.push(lA + j + 1, lB + j, lB + j + 1);
       }
     }
-    const hullGeo = new THREE.BufferGeometry();
-    hullGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    hullGeo.setIndex(indices);
-    hullGeo.computeVertexNormals();
-    const hullMesh = new THREE.Mesh(hullGeo, fiberglassMat);
-    hullMesh.castShadow = true;
-    hullMesh.receiveShadow = true;
-    this.outboardMotorGroup.add(hullMesh);
 
-    // Squared fiberglass stern transom
+    const upperGeo = new THREE.BufferGeometry();
+    upperGeo.setAttribute('position', new THREE.Float32BufferAttribute(upperVerts, 3));
+    upperGeo.setIndex(upperIdx);
+    upperGeo.computeVertexNormals();
+    const upperHullMesh = new THREE.Mesh(upperGeo, fiberglassMat);
+    upperHullMesh.castShadow = true;
+    upperHullMesh.receiveShadow = true;
+    this.outboardMotorGroup.add(upperHullMesh);
+
+    const lowerGeo = new THREE.BufferGeometry();
+    lowerGeo.setAttribute('position', new THREE.Float32BufferAttribute(lowerVerts, 3));
+    lowerGeo.setIndex(lowerIdx);
+    lowerGeo.computeVertexNormals();
+    const lowerHullMesh = new THREE.Mesh(lowerGeo, hullBottomRedMat);
+    lowerHullMesh.receiveShadow = true;
+    this.outboardMotorGroup.add(lowerHullMesh);
+
+    // Tapered fiberglass stern transom (fits strictly inside stern profile — ZERO sticking out!)
     const sternZ = -zOffset * length;
-    const sternW = profileWidth(0) * 1.94;
-    const transom = new THREE.Mesh(new THREE.BoxGeometry(sternW, 0.52, 0.10), fiberglassMat);
-    transom.position.set(0, 0.31, sternZ);
-    transom.castShadow = true;
-    this.outboardMotorGroup.add(transom);
+    const sternHalfW = profileWidth(0);
+    const transomShape = new THREE.Shape();
+    transomShape.moveTo(-sternHalfW, hullHeight + 0.02);
+    transomShape.lineTo(-sternHalfW * 0.82, 0.18);
+    transomShape.lineTo(0, 0.04);
+    transomShape.lineTo(sternHalfW * 0.82, 0.18);
+    transomShape.lineTo(sternHalfW, hullHeight + 0.02);
+    transomShape.closePath();
+    const transomGeo = new THREE.ExtrudeGeometry(transomShape, { depth: 0.08, bevelEnabled: false });
+    const transomMesh = new THREE.Mesh(transomGeo, fiberglassMat);
+    transomMesh.position.set(0, 0, sternZ - 0.02);
+    transomMesh.castShadow = true;
+    this.outboardMotorGroup.add(transomMesh);
+
+    // Subtle red bottom accent on transom lower edge
+    const transomRed = new THREE.Mesh(new THREE.BoxGeometry(sternHalfW * 1.56, 0.12, 0.095), hullBottomRedMat);
+    transomRed.position.set(0, 0.11, sternZ + 0.01);
+    this.outboardMotorGroup.add(transomRed);
 
     // Cool-gray recessed fiberglass cockpit floor
     const floorShape = new THREE.Shape();
     for (let i = 0; i <= zSteps; i++) {
       const t = i / zSteps;
-      const z = (t - zOffset) * (length - 0.24);
-      const w = Math.max(0.02, profileWidth(t) * 0.80);
+      const z = (t - zOffset) * (length - 0.22);
+      const w = Math.max(0.02, profileWidth(t) * 0.78);
       if (i === 0) floorShape.moveTo(-w, z);
       else floorShape.lineTo(-w, z);
     }
     for (let i = zSteps; i >= 0; i--) {
       const t = i / zSteps;
-      const z = (t - zOffset) * (length - 0.24);
-      const w = Math.max(0.02, profileWidth(t) * 0.80);
+      const z = (t - zOffset) * (length - 0.22);
+      const w = Math.max(0.02, profileWidth(t) * 0.78);
       floorShape.lineTo(w, z);
     }
     const floorGeo = new THREE.ShapeGeometry(floorShape);
@@ -783,14 +837,14 @@ export class SkiffAndAngler {
     floorMesh.receiveShadow = true;
     this.outboardMotorGroup.add(floorMesh);
 
-    // Subtle non-skid longitudinal floor drainage strakes
-    [-0.36, -0.18, 0, 0.18, 0.36].forEach((rx) => {
-      const strake = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.014, 2.35), floorRibMat);
-      strake.position.set(rx, 0.168, -0.35);
+    // Longitudinal cockpit floorboards ribs (fits cleanly inside floor)
+    [-0.34, -0.17, 0, 0.17, 0.34].forEach((rx) => {
+      const strake = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.012, 2.55), floorRibMat);
+      strake.position.set(rx, 0.168, -0.45);
       this.outboardMotorGroup.add(strake);
     });
 
-    // Thick dark charcoal rubber rub-rail + crisp white inner gunwale cap
+    // Dark charcoal rubber rub-rail + crisp white inner gunwale rim
     const leftRailPts: THREE.Vector3[] = [];
     const rightRailPts: THREE.Vector3[] = [];
     const leftInnerPts: THREE.Vector3[] = [];
@@ -800,189 +854,194 @@ export class SkiffAndAngler {
       const z = (t - zOffset) * length;
       const w = Math.max(0.02, profileWidth(t));
       const y = hullHeight + sheerLift(t);
-      leftRailPts.push(new THREE.Vector3(-w - 0.015, y, z));
-      rightRailPts.push(new THREE.Vector3(w + 0.015, y, z));
-      leftInnerPts.push(new THREE.Vector3(-w * 0.90, y + 0.012, z));
-      rightInnerPts.push(new THREE.Vector3(w * 0.90, y + 0.012, z));
+      leftRailPts.push(new THREE.Vector3(-w - 0.012, y, z));
+      rightRailPts.push(new THREE.Vector3(w + 0.012, y, z));
+      leftInnerPts.push(new THREE.Vector3(-w * 0.92, y + 0.008, z));
+      rightInnerPts.push(new THREE.Vector3(w * 0.92, y + 0.008, z));
     }
     this.outboardMotorGroup.add(
-      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftRailPts), 32, 0.044, 8, false), rubRailMat),
-      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightRailPts), 32, 0.044, 8, false), rubRailMat),
-      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftInnerPts), 32, 0.052, 8, false), fiberglassMat),
-      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightInnerPts), 32, 0.052, 8, false), fiberglassMat)
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftRailPts), 32, 0.040, 8, false), rubRailMat),
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightRailPts), 32, 0.040, 8, false), rubRailMat),
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftInnerPts), 32, 0.044, 8, false), fiberglassMat),
+      new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightInnerPts), 32, 0.044, 8, false), fiberglassMat)
     );
 
-    const sternRubRail = new THREE.Mesh(new THREE.BoxGeometry(sternW + 0.10, 0.075, 0.11), rubRailMat);
-    sternRubRail.position.set(0, hullHeight + 0.02, sternZ);
+    const sternRubRail = new THREE.Mesh(new THREE.BoxGeometry(sternHalfW * 2.04, 0.068, 0.095), rubRailMat);
+    sternRubRail.position.set(0, hullHeight + 0.02, sternZ + 0.01);
     this.outboardMotorGroup.add(sternRubRail);
 
     // =========================================================================
-    // 2. RAISED TRIANGULAR WHITE BOW CASTING DECK + COILED TAN ROPE + CLEAT
+    // 2. RAISED TRIANGULAR WHITE BOW DECK + COILED TAN ROPE + DARK BOW CLEAT
     // =========================================================================
     const bowShape = new THREE.Shape();
-    const bowStartIdx = Math.floor(zSteps * 0.67);
+    const bowStartIdx = Math.floor(zSteps * 0.72);
     for (let i = bowStartIdx; i <= zSteps; i++) {
       const t = i / zSteps;
       const z = (t - zOffset) * length;
-      const w = Math.max(0.01, profileWidth(t) * 0.95);
+      const w = Math.max(0.01, profileWidth(t) * 0.92);
       if (i === bowStartIdx) bowShape.moveTo(-w, z);
       else bowShape.lineTo(-w, z);
     }
     for (let i = zSteps; i >= bowStartIdx; i--) {
       const t = i / zSteps;
       const z = (t - zOffset) * length;
-      const w = Math.max(0.01, profileWidth(t) * 0.95);
+      const w = Math.max(0.01, profileWidth(t) * 0.92);
       bowShape.lineTo(w, z);
     }
-    const bowDeckGeo = new THREE.ExtrudeGeometry(bowShape, { depth: 0.06, bevelEnabled: false });
+    const bowDeckGeo = new THREE.ExtrudeGeometry(bowShape, { depth: 0.045, bevelEnabled: false });
     bowDeckGeo.rotateX(Math.PI / 2);
     const bowDeckMesh = new THREE.Mesh(bowDeckGeo, fiberglassMat);
-    bowDeckMesh.position.y = 0.62;
-    bowDeckMesh.castShadow = true;
+    bowDeckMesh.position.y = 0.59;
     bowDeckMesh.receiveShadow = true;
     this.outboardMotorGroup.add(bowDeckMesh);
 
-    // Vertical bulkhead wall under bow casting deck
-    const bowBulkheadW = profileWidth(bowStartIdx / zSteps) * 1.82;
-    const bowBulkhead = new THREE.Mesh(new THREE.BoxGeometry(bowBulkheadW, 0.44, 0.06), fiberglassMat);
-    bowBulkhead.position.set(0, 0.38, (bowStartIdx / zSteps - zOffset) * length);
-    this.outboardMotorGroup.add(bowBulkhead);
-
-    // Coiled tan mooring rope resting prominently on the triangular bow deck (matches Last Cast!)
-    const ropeCoilOuter = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.028, 7, 18), ropeTanMat);
+    // Coiled tan mooring rope on bow deck (exact match to Last Cast images 1 & 2)
+    const ropeCoilOuter = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.024, 7, 18), ropeTanMat);
     ropeCoilOuter.rotation.x = Math.PI / 2;
-    ropeCoilOuter.position.set(0.0, 0.642, 1.44);
-    const ropeCoilMid = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.026, 7, 16), ropeTanMat);
+    ropeCoilOuter.position.set(0.0, 0.608, 1.56);
+    const ropeCoilMid = new THREE.Mesh(new THREE.TorusGeometry(0.102, 0.022, 7, 16), ropeTanMat);
     ropeCoilMid.rotation.x = Math.PI / 2;
-    ropeCoilMid.position.set(0.0, 0.654, 1.44);
-    const ropeCoilInner = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.022, 6, 14), ropeTanMat);
+    ropeCoilMid.position.set(0.0, 0.616, 1.56);
+    const ropeCoilInner = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.019, 6, 14), ropeTanMat);
     ropeCoilInner.rotation.x = Math.PI / 2;
-    ropeCoilInner.position.set(0.0, 0.662, 1.44);
+    ropeCoilInner.position.set(0.0, 0.622, 1.56);
     this.outboardMotorGroup.add(ropeCoilOuter, ropeCoilMid, ropeCoilInner);
 
-    // Chrome bow cleat near tip + small dark nav light housing
-    const cleatBase = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.032, 0.14), chromeMat);
-    cleatBase.position.set(0, 0.645, 1.92);
-    const cleatBar = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.022, 0.22), chromeMat);
-    cleatBar.position.set(0, 0.668, 1.92);
+    // Dark bow cleat near tip (exact match to Last Cast images 1 & 2)
+    const cleatBase = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.032, 0.12), darkMetalMat);
+    cleatBase.position.set(-0.04, 0.618, 1.96);
+    const cleatBar = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.022, 0.20), darkMetalMat);
+    cleatBar.position.set(-0.04, 0.642, 1.96);
     this.outboardMotorGroup.add(cleatBase, cleatBar);
 
     // =========================================================================
-    // 3. TWO WARM-TEAK TRANSVERSE BENCHES + STERN SPLASHWELL
+    // 3. THREE WARM-WOOD TRANSVERSE BENCHES WITH TEAL BRACKETS (EXACTLY LIKE LAST CAST!)
+    //    - Front narrow bench right behind bow deck (z = +0.96)
+    //    - Middle bench (z = +0.20)
+    //    - REAR DRIVER BENCH (z = -1.06, y = 0.42) — where the player sits & steers the motor!
     // =========================================================================
-    // Forward teak bench
-    const fwdBench = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.068, 0.34), teakBenchMat);
-    fwdBench.position.set(0, 0.44, 0.62);
-    fwdBench.castShadow = true;
-    fwdBench.receiveShadow = true;
-    this.outboardMotorGroup.add(fwdBench);
+    const addMotorboatBench = (zPos: number, yPos: number, depth: number) => {
+      const t = THREE.MathUtils.clamp(zPos / length + zOffset, 0.02, 0.96);
+      const innerSpan = profileWidth(t) * 1.76; // Strictly inside hull — zero poking out!
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(innerSpan, 0.064, depth), teakBenchMat);
+      plank.position.set(0, yPos, zPos);
+      plank.castShadow = true;
+      plank.receiveShadow = true;
+      this.outboardMotorGroup.add(plank);
 
-    // Mid-ship teak bench (exact height/z where the seated angler sits!)
-    const midBench = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.072, 0.38), teakBenchMat);
-    midBench.position.set(0, 0.42, -0.08);
-    midBench.castShadow = true;
-    midBench.receiveShadow = true;
-    this.outboardMotorGroup.add(midBench);
+      // Dark-teal end mounting brackets visible on top of each bench end (images 1 & 2!)
+      [-innerSpan * 0.45, innerSpan * 0.45].forEach((bx) => {
+        const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.074, 0.09), bracketTealMat);
+        bracket.position.set(bx, yPos + 0.004, zPos);
+        this.outboardMotorGroup.add(bracket);
+      });
+    };
 
-    // Stern side bench wings flanking the recessed motorwell
-    [-0.50, 0.50].forEach((sx) => {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.46), fiberglassMat);
-      wing.position.set(sx, 0.30, -1.72);
-      wing.receiveShadow = true;
-      this.outboardMotorGroup.add(wing);
-    });
-    const splashwellFloor = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.06, 0.42), deckFloorMat);
-    splashwellFloor.position.set(0, 0.24, -1.74);
-    this.outboardMotorGroup.add(splashwellFloor);
+    addMotorboatBench(0.96, 0.48, 0.22);   // Front bow-edge wooden thwart
+    addMotorboatBench(0.20, 0.43, 0.34);   // Middle wooden bench
+    addMotorboatBench(-1.06, 0.42, 0.36);  // Rear DRIVER bench (player sits right here!)
 
     // =========================================================================
-    // 4. EXACT LAST CAST COCKPIT PROPS: CORAL-ORANGE COOLER (PORT) + RED FUEL CAN (STARBOARD STERN)
+    // 4. EXACT LAST CAST COCKPIT PROPS:
+    //    - WHITE COOLER WITH CORAL-ORANGE LID (port/left floor between mid & rear bench!)
+    //    - RED FUEL CAN WITH WHITE CAP (starboard/right stern floor behind rear bench!)
+    //    - STOWED FISHING ROD + SPARE WOODEN OAR neatly along starboard/right gunwale!
     // =========================================================================
-    // Prominent Coral-Orange Fishing Cooler with crisp white lid on port (left) side
     const cooler = new THREE.Group();
-    cooler.position.set(-0.42, 0.32, -0.66);
-    const coolerBody = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.30, 0.54), coolerCoralMat);
+    cooler.position.set(-0.36, 0.31, -0.44);
+    const coolerBody = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.50), fiberglassMat);
     coolerBody.castShadow = true;
-    const coolerLid = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.058, 0.57), cowlCreamMat);
-    coolerLid.position.y = 0.172;
+    const coolerLid = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.065, 0.53), cowlCoralMat);
+    coolerLid.position.y = 0.168;
     coolerLid.castShadow = true;
-    const coolerLatch1 = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.065, 0.055), darkMetalMat);
-    coolerLatch1.position.set(0.22, 0.11, -0.14);
-    const coolerLatch2 = coolerLatch1.clone();
-    coolerLatch2.position.z = 0.14;
-    cooler.add(coolerBody, coolerLid, coolerLatch1, coolerLatch2);
+    const coolerHandleSlot = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.018, 0.16), darkMetalMat);
+    coolerHandleSlot.position.set(0, 0.204, 0);
+    cooler.add(coolerBody, coolerLid, coolerHandleSlot);
     this.outboardMotorGroup.add(cooler);
 
-    // Red Marine Fuel Tank on starboard (right) stern corner next to motor
+    // Red Marine Fuel Tank with white cap on starboard stern floor (behind rear driver bench)
     const fuelCan = new THREE.Group();
-    fuelCan.position.set(0.42, 0.28, -1.40);
-    fuelCan.rotation.y = -0.12;
-    const fuelBody = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.36), fuelRedMat);
+    fuelCan.position.set(0.32, 0.28, -1.52);
+    const fuelBody = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.24, 0.34), fuelRedMat);
     fuelBody.castShadow = true;
-    const fuelCap = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.045, 10), rubberMat);
-    fuelCap.position.set(0, 0.135, 0.10);
-    const fuelHandle = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.16), fuelRedMat);
-    fuelHandle.position.set(0, 0.135, -0.05);
+    const fuelCap = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.036, 12), cowlCreamMat);
+    fuelCap.position.set(0, 0.132, 0.05);
+    const fuelHandle = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.14), fuelRedMat);
+    fuelHandle.position.set(0, 0.132, -0.07);
     fuelCan.add(fuelBody, fuelCap, fuelHandle);
     this.outboardMotorGroup.add(fuelCan);
 
+    // Spare wooden paddle resting neatly along the starboard (right) gunwale (images 1 & 2!)
+    const spareOarGroup = new THREE.Group();
+    spareOarGroup.position.set(0.56, 0.54, 0.18);
+    spareOarGroup.rotation.y = -0.09;
+    const spareShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 2.35, 8), oarWoodMat);
+    spareShaft.rotation.x = Math.PI / 2;
+    const spareBlade = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.52), oarWoodMat);
+    spareBlade.position.set(0, 0, 1.24);
+    spareOarGroup.add(spareShaft, spareBlade);
+    this.outboardMotorGroup.add(spareOarGroup);
+
+    // Stowed sleek black fishing rod along the starboard side (zero overlap with driver!)
+    const stowedMotorRod = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.020, 2.65, 6), rodDarkMat);
+    stowedMotorRod.rotation.x = Math.PI / 2;
+    stowedMotorRod.position.set(0.38, 0.50, 0.42);
+    this.outboardMotorGroup.add(stowedMotorRod);
+
     // =========================================================================
-    // 5. ICONIC CORAL-ORANGE & CREAM-TOP OUTBOARD MOTOR (STERN CENTER)
+    // 5. ICONIC CORAL-ORANGE & CREAM-TOP OUTBOARD MOTOR + TILLER HANDLE IN DRIVER'S HAND!
     // =========================================================================
-    const clampBracket = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.16), darkMetalMat);
-    clampBracket.position.set(0, 0.54, sternZ - 0.04);
+    const clampBracket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.14), darkMetalMat);
+    clampBracket.position.set(0, 0.52, sternZ - 0.02);
     clampBracket.castShadow = true;
     this.outboardMotorGroup.add(clampBracket);
 
-    this.outboardPivot.position.set(0, 0.56, sternZ - 0.12);
+    this.outboardPivot.position.set(0, 0.54, sternZ - 0.10);
     this.outboardMotorGroup.add(this.outboardPivot);
 
-    // Bold Coral-Orange lower/side engine cowling (clearly visible from top-down!)
-    const cowlBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.48), cowlCoralMat);
-    cowlBody.position.set(0, 0.28, -0.10);
+    // Bold Coral-Orange engine cowling body
+    const cowlBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.30, 0.46), cowlCoralMat);
+    cowlBody.position.set(0, 0.27, -0.09);
     cowlBody.castShadow = true;
     this.outboardPivot.add(cowlBody);
 
-    // Crisp bright cream/white top cap framed by the coral-orange sides (EXACT Last Cast signature!)
-    const cowlTopCap = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.065, 0.40), cowlCreamMat);
-    cowlTopCap.position.set(0, 0.455, -0.10);
+    // Bright cream/white top cap framed cleanly by the coral-orange sides (EXACT Last Cast look!)
+    const cowlTopCap = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.06, 0.38), cowlCreamMat);
+    cowlTopCap.position.set(0, 0.44, -0.09);
     cowlTopCap.castShadow = true;
     this.outboardPivot.add(cowlTopCap);
 
-    // Cream racing collar stripe around lower cowling
-    const cowlCollar = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.06, 0.49), cowlCreamMat);
-    cowlCollar.position.set(0, 0.15, -0.10);
-    this.outboardPivot.add(cowlCollar);
-
-    // Dark side air-intake vents
-    [-0.194, 0.194].forEach((sx) => {
-      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.05, 0.20), darkMetalMat);
-      vent.position.set(sx, 0.30, -0.08);
-      this.outboardPivot.add(vent);
+    // Two small angled side tilt/carry handles at rear corners (visible in image 2!)
+    [-0.18, 0.18].forEach((sx) => {
+      const sideHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.18, 6), oarWoodMat);
+      sideHandle.rotation.z = sx < 0 ? 1.15 : -1.15;
+      sideHandle.rotation.y = sx < 0 ? 0.35 : -0.35;
+      sideHandle.position.set(sx * 1.18, 0.34, -0.14);
+      this.outboardPivot.add(sideHandle);
     });
 
     // Mid-section leg, anti-cavitation plate, lower gearcase & skeg
-    const legShaft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.54, 0.18), darkMetalMat);
-    legShaft.position.set(0, -0.14, -0.08);
+    const legShaft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.16), darkMetalMat);
+    legShaft.position.set(0, -0.14, -0.07);
     legShaft.castShadow = true;
     this.outboardPivot.add(legShaft);
 
-    const cavPlate = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.028, 0.28), darkMetalMat);
-    cavPlate.position.set(0, -0.34, -0.10);
+    const cavPlate = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.026, 0.26), darkMetalMat);
+    cavPlate.position.set(0, -0.34, -0.09);
     this.outboardPivot.add(cavPlate);
 
-    const torpedo = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.050, 0.30, 10), darkMetalMat);
+    const torpedo = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.28, 10), darkMetalMat);
     torpedo.rotation.x = Math.PI / 2;
-    torpedo.position.set(0, -0.45, -0.09);
+    torpedo.position.set(0, -0.44, -0.08);
     this.outboardPivot.add(torpedo);
 
-    const skeg = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.15, 0.15), darkMetalMat);
-    skeg.position.set(0, -0.54, -0.08);
+    const skeg = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.14, 0.14), darkMetalMat);
+    skeg.position.set(0, -0.53, -0.07);
     this.outboardPivot.add(skeg);
 
     // Spinning 3-blade propeller
-    this.propellerGroup.position.set(0, -0.45, -0.25);
-    const propHub = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.028, 0.095, 10), darkMetalMat);
+    this.propellerGroup.position.set(0, -0.44, -0.23);
+    const propHub = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.026, 0.09, 10), darkMetalMat);
     propHub.rotation.x = Math.PI / 2;
     this.propellerGroup.add(propHub);
     for (let b = 0; b < 3; b++) {
@@ -996,18 +1055,22 @@ export class SkiffAndAngler {
     }
     this.outboardPivot.add(this.propellerGroup);
 
-    // Black tiller steering handle reaching forward into the cockpit
-    const tillerArm = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.024, 0.68, 8), darkMetalMat);
-    tillerArm.rotation.x = Math.PI / 2 - 0.14;
-    tillerArm.rotation.z = -0.14;
-    tillerArm.position.set(0.16, 0.24, 0.36);
+    // Black tiller steering handle reaching forward from the outboard directly into the DRIVER'S LEFT HAND!
+    const tillerArm = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.023, 0.66, 8), darkMetalMat);
+    tillerArm.rotation.x = Math.PI / 2 - 0.10;
+    tillerArm.rotation.z = 0.24;
+    tillerArm.position.set(-0.14, 0.21, 0.36);
     this.outboardPivot.add(tillerArm);
 
-    const tillerGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.18, 8), rubberMat);
-    tillerGrip.rotation.x = Math.PI / 2 - 0.14;
-    tillerGrip.rotation.z = -0.14;
-    tillerGrip.position.set(0.20, 0.29, 0.70);
+    const tillerGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.18, 8), rubberMat);
+    tillerGrip.rotation.x = Math.PI / 2 - 0.10;
+    tillerGrip.rotation.z = 0.24;
+    tillerGrip.position.set(-0.22, 0.24, 0.68);
     this.outboardPivot.add(tillerGrip);
+
+    // Exact hand IK anchor on the black tiller throttle grip (moves WITH the swiveling outboard!)
+    this.tillerGripNode.position.set(-0.23, 0.25, 0.72);
+    this.outboardPivot.add(this.tillerGripNode);
 
     // =========================================================================
     // 6. VIVID FROTHY WHITE PROP-WASH PLUME & BOW-WAVE FOAM STREAKS
@@ -1023,10 +1086,10 @@ export class SkiffAndAngler {
       side: THREE.DoubleSide
     });
     this.propWashMesh = new THREE.Mesh(washGeo, washMat);
-    this.propWashMesh.position.set(0, 0.05, sternZ - 1.05);
+    this.propWashMesh.position.set(0, 0.05, sternZ - 1.02);
     this.outboardMotorGroup.add(this.propWashMesh);
 
-    const sideWakeGeo = new THREE.PlaneGeometry(0.24, 3.2);
+    const sideWakeGeo = new THREE.PlaneGeometry(0.24, 3.1);
     sideWakeGeo.rotateX(-Math.PI / 2);
     const sideWakeMat = new THREE.MeshBasicMaterial({
       color: 0xf4fbff,
@@ -1035,17 +1098,16 @@ export class SkiffAndAngler {
       depthWrite: false
     });
     this.sideWakeLeft = new THREE.Mesh(sideWakeGeo, sideWakeMat);
-    this.sideWakeLeft.position.set(-0.92, 0.045, -0.35);
+    this.sideWakeLeft.position.set(-0.90, 0.045, -0.32);
     this.sideWakeLeft.rotation.y = 0.14;
     this.sideWakeRight = new THREE.Mesh(sideWakeGeo, sideWakeMat.clone());
-    this.sideWakeRight.position.set(0.92, 0.045, -0.35);
+    this.sideWakeRight.position.set(0.90, 0.045, -0.32);
     this.sideWakeRight.rotation.y = -0.14;
     this.outboardMotorGroup.add(this.sideWakeLeft, this.sideWakeRight);
 
-    // Seated motorboat driver hand targets
-    this.motorGripLeftNode.position.set(-0.26, 0.56, 0.14);
-    this.motorGripRightNode.position.set(0.28, 0.57, -0.02);
-    this.outboardMotorGroup.add(this.motorGripLeftNode, this.motorGripRightNode);
+    // Driver's right hand resting naturally forward on the bench/knee at the rear driver seat (z = -1.06)
+    this.motorGripRightNode.position.set(0.26, 0.56, -0.82);
+    this.outboardMotorGroup.add(this.motorGripRightNode);
   }
 
   private buildOars(): void {
@@ -1320,6 +1382,7 @@ export class SkiffAndAngler {
     this.leftOarPivot.visible = !this.isMotorboat;
     this.rightOarPivot.visible = !this.isMotorboat;
     this.oarLocksGroup.visible = !this.isMotorboat;
+    this.messengerPlayer.boatSeatZOffset = this.isMotorboat ? -0.98 : 0;
   }
 
   public setLure(id: LureId): void {
@@ -1441,7 +1504,7 @@ export class SkiffAndAngler {
     const shouldTuck = fishingState !== 'idle' || isOffBoat;
     const targetTuck = shouldTuck ? 1.0 : 0.0;
     this.tuckBlend += (targetTuck - this.tuckBlend) * Math.min(1, dt * 8.5);
-    this.restingRodMesh.visible = fishingState === 'idle' && !isOffBoat;
+    this.restingRodMesh.visible = fishingState === 'idle' && !isOffBoat && !this.isMotorboat;
 
     // Asymmetric Biomechanical Oar Stroke:
     // strokeSin > 0 = forward reach (blades high out of water), strokeSin < 0 = aft pull finish
@@ -1591,9 +1654,9 @@ export class SkiffAndAngler {
       rig.lumbarSpine.rotation.y = spineTwist * 0.52;
       rig.chestGroup.rotation.y = spineTwist * 0.48;
 
-      // Scoot seat naturally across the 0.40m wooden bench so legs clear the front edge (0 deg),
-      // straddle the thwart cleanly at 90 deg, and drop into the aft footwell when facing 180 deg astern!
-      rig.root.position.z = -0.085 + Math.cos(newPelvisYaw) * 0.055;
+      // Scoot seat naturally across the wooden bench (rear stern bench when driving motorboat!)
+      const seatZOffset = this.isMotorboat ? -0.98 : 0;
+      rig.root.position.z = -0.085 + seatZOffset + Math.cos(newPelvisYaw) * 0.055;
 
       const breath = Math.sin(elapsed * 2.15) * 0.014;
       rig.lumbarSpine.rotation.x += (totalPitch * 0.56 - rig.lumbarSpine.rotation.x) * rate;
@@ -1793,10 +1856,10 @@ export class SkiffAndAngler {
           ? Math.pow(handleForwardFactor, 0.85) * 0.32
           : -Math.pow(-handleForwardFactor, 0.82) * 0.22;
       const targetTorsoPitch = this.isMotorboat
-        ? 0.04 - this.motorThrottle * 0.08
+        ? 0.06 - this.motorThrottle * 0.06
         : 0.05 + rowLean * this.oarActivity;
       const targetTorsoYaw = this.isMotorboat
-        ? -this.motorSteer * 0.18
+        ? 0.22 - this.motorSteer * 0.16
         : -this.rowTorsoTwist * strokeSin * 0.22 * this.oarActivity;
 
       const stillSwivelingBack = Math.abs(this.shortestAngleDiff(0, rig.pelvisGroup.rotation.y)) > 0.28;
@@ -1808,13 +1871,13 @@ export class SkiffAndAngler {
 
       const activeTotalPitch = rig.lumbarSpine.rotation.x + rig.chestGroup.rotation.x;
       const idleLookYaw = this.isMotorboat
-        ? -this.motorSteer * 0.22 + (1 - this.motorThrottle) * Math.sin(elapsed * 0.65) * 0.12
+        ? -0.18 - this.motorSteer * 0.20 + (1 - this.motorThrottle) * Math.sin(elapsed * 0.65) * 0.08
         : (1 - this.oarActivity) * Math.sin(elapsed * 0.65) * 0.14 - this.rowTorsoTwist * 0.16 * this.oarActivity;
       rig.neckGroup.rotation.set(-activeTotalPitch * 0.22, idleLookYaw * 0.4, 0);
       rig.headGroup.rotation.set(-activeTotalPitch * 0.26, idleLookYaw * 0.6, Math.sin(elapsed * 0.9) * 0.025 * (1 - this.oarActivity));
 
       this.boatGroup.updateMatrixWorld(true);
-      const leftGripWorld = (this.isMotorboat ? this.motorGripLeftNode : this.leftGripNode).getWorldPosition(new THREE.Vector3());
+      const leftGripWorld = (this.isMotorboat ? this.tillerGripNode : this.leftGripNode).getWorldPosition(new THREE.Vector3());
       const rightGripWorld = (this.isMotorboat ? this.motorGripRightNode : this.rightGripNode).getWorldPosition(new THREE.Vector3());
       const leftGripLocal = rig.chestGroup.worldToLocal(leftGripWorld.clone());
       const rightGripLocal = rig.chestGroup.worldToLocal(rightGripWorld.clone());

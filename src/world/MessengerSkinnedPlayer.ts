@@ -248,6 +248,7 @@ export class MessengerSkinnedPlayer {
   private eyeController = new PlayerEyeController();
   private sitElapsed = 0;
   private smoothPelvisYaw = 0;
+  public boatSeatZOffset = 0;
 
   private currentAction: THREE.AnimationAction | null = null;
   private currentActionName = '';
@@ -1078,7 +1079,7 @@ export class MessengerSkinnedPlayer {
       const stablePelvisYaw = Math.abs(this.smoothPelvisYaw) < 0.01 ? 0 : this.smoothPelvisYaw;
 
       // Smooth continuous bench scoot (zero discontinuous threshold snapping!)
-      const activeZ = -0.070 + Math.cos(stablePelvisYaw) * 0.055 + (isFishing ? 0 : surgeZ);
+      const activeZ = -0.070 + this.boatSeatZOffset + Math.cos(stablePelvisYaw) * 0.055 + (isFishing ? 0 : surgeZ);
       this.root.position.set(0, -0.37, activeZ);
       this.root.rotation.set(0, stablePelvisYaw, 0);
 
