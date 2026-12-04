@@ -165,6 +165,7 @@ export class CoveEnvironment {
   private fetchVillaExitSpawn: (() => { x: number; y: number; z: number; yaw: number }) | null = null;
   private housePlots: VillageHousePlot[] = [];
   private farmGatePortal: FarmGatePortal | null = null;
+  private cityGatePortal: FarmGatePortal | null = null;
   private shoreLanternGlassMat = new THREE.MeshBasicMaterial({
     color: 0xc8b59a,
     transparent: true,
@@ -356,6 +357,7 @@ export class CoveEnvironment {
     this.villageCircleColliders.push(...cityAndFarm.circleColliders);
     this.villageWindowMaterials.push(...cityAndFarm.windowMaterials);
     this.farmGatePortal = cityAndFarm.farmGatePortal;
+    this.cityGatePortal = cityAndFarm.cityGatePortal;
 
     this.waterMesh = this.createWaterMesh();
     this.group.add(this.waterMesh);
@@ -863,6 +865,23 @@ export class CoveEnvironment {
 
     const waterDepth = Math.max(0, 0.02 - height);
     return { height, surface, waterDepth };
+  }
+
+  public isAtCityGate(x: number, z: number): boolean {
+    if (!this.cityGatePortal) return false;
+    return Math.hypot(x - this.cityGatePortal.x, z - this.cityGatePortal.z) <= 2.15;
+  }
+
+  public getCityGateExitSpawn(): { x: number; y: number; z: number; yaw: number } {
+    if (this.cityGatePortal) {
+      return {
+        x: this.cityGatePortal.exitX,
+        y: this.cityGatePortal.exitY,
+        z: this.cityGatePortal.exitZ,
+        yaw: this.cityGatePortal.exitYaw
+      };
+    }
+    return { x: -34, y: 1.2, z: 0, yaw: Math.PI * 0.5 };
   }
 
   public isAtFarmGate(x: number, z: number): boolean {

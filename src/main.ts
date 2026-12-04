@@ -19,6 +19,7 @@ import { CovePostProcessor } from './world/PostProcessing';
 import { SkiffAndAngler } from './world/SkiffAndAngler';
 import { VillaInteriorScene } from './world/VillaInteriorScene';
 import { FarmWorldScene } from './world/FarmWorldScene';
+import { CityWorldScene } from './world/CityWorldScene';
 import { WaterVFX } from './world/WaterVFX';
 import { WaveSimulation } from './world/WaveSimulation';
 import { WildlifeAndFish } from './world/WildlifeAndFish';
@@ -56,6 +57,7 @@ const vfx = new WaterVFX(scene);
 const env = new CoveEnvironment(scene, vfx, waveSim);
 const villaInterior = new VillaInteriorScene(scene);
 const farmWorld = new FarmWorldScene(scene);
+const cityWorld = new CityWorldScene(scene);
 const skiff = new SkiffAndAngler(scene);
 const wildlife = new WildlifeAndFish(scene, env);
 const postProcessor = new CovePostProcessor(renderer, scene, camera);
@@ -69,7 +71,8 @@ const controller = new FishingController(
   waveSim,
   sound,
   villaInterior,
-  farmWorld
+  farmWorld,
+  cityWorld
 );
 const ui = new UIManager(uiRoot, controller);
 
@@ -392,10 +395,41 @@ mapManager.registerMap({
   }
 });
 
+const citySkyColor = new THREE.Color(0xc5e5ff);
+
+mapManager.registerMap({
+  id: 'city-world',
+  onEnter: () => {
+    env.group.visible = false;
+    env.setOutdoorLightsVisible(false);
+    villaInterior.setActive(false);
+    farmWorld.setActive(false);
+    skiff.boatGroup.visible = false;
+    wildlife.group.visible = false;
+    vfx.group.visible = false;
+    cityWorld.setActive(true);
+    remotePlayers.group.visible = true;
+    (scene.background as THREE.Color).copy(citySkyColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) {
+      fog.color.copy(citySkyColor);
+      fog.density = 0.004;
+    }
+  },
+  onExit: () => {
+    cityWorld.setActive(false);
+  },
+  onUpdate: (dt, elapsed) => {
+    cityWorld.update(dt, elapsed);
+    (scene.background as THREE.Color).copy(citySkyColor);
+    sound.updateAmbience(dt, controller.tod, 'clear', 0);
+  }
+});
+
 function syncBrowserUrlForMap(mapId: GameMapId): void {
   try {
     const search = window.location.search || '';
-    const wantPath = mapId === 'farm-world' ? '/nongtrai' : '/';
+    const wantPath = mapId === 'farm-world' ? '/nongtrai' : mapId === 'city-world' ? '/thanhpho' : '/';
     if (window.location.pathname !== wantPath) {
       window.history.pushState({ mapId }, '', `${wantPath}${search}`);
     }
@@ -405,11 +439,14 @@ function syncBrowserUrlForMap(mapId: GameMapId): void {
 }
 
 window.addEventListener('popstate', () => {
-  const onFarmPath = window.location.pathname.toLowerCase().startsWith('/nongtrai');
-  if (onFarmPath && controller.activeMap !== 'farm-world') {
+  const path = window.location.pathname.toLowerCase();
+  if (path.startsWith('/nongtrai') && controller.activeMap !== 'farm-world') {
     controller.enterFarmWorld();
-  } else if (!onFarmPath && controller.activeMap === 'farm-world') {
-    controller.exitFarmWorld();
+  } else if (path.startsWith('/thanhpho') && controller.activeMap !== 'city-world') {
+    controller.enterCityWorld();
+  } else if (!path.startsWith('/nongtrai') && !path.startsWith('/thanhpho')) {
+    if (controller.activeMap === 'farm-world') controller.exitFarmWorld();
+    else if (controller.activeMap === 'city-world') controller.exitCityWorld();
   }
 });
 
@@ -701,13 +738,18 @@ let currentActionZoom = 1.0;
 const BASE_CAM_DIST = 30.8;
 const clock = new THREE.Clock();
 
-// Boot directly into `/nongtrai` if URL starts with `/nongtrai`, else Private Home (signed-in) or Lakeside Promenade (guest)!
-const bootOnFarmPath = window.location.pathname.toLowerCase().startsWith('/nongtrai');
-if (bootOnFarmPath) {
+// Boot directly into `/nongtrai` or `/thanhpho` if opened directly, else Private Home (signed-in) or Lakeside Promenade (guest)!
+const bootPath = window.location.pathname.toLowerCase();
+if (bootPath.startsWith('/nongtrai')) {
   if (supabase.hasStoredSession()) {
     controller.claimHousePlot();
   }
   controller.enterFarmWorld('🌾 Chào mừng đến bản đồ Nông Trại Xanh (/nongtrai)!');
+} else if (bootPath.startsWith('/thanhpho')) {
+  if (supabase.hasStoredSession()) {
+    controller.claimHousePlot();
+  }
+  controller.enterCityWorld('🏙️ Chào mừng đến bản đồ Thành Phố Sanctuary (/thanhpho)!');
 } else if (supabase.hasStoredSession()) {
   controller.enterPrivateHome();
 } else {

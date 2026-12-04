@@ -4,6 +4,8 @@
     { "source": "/admin", "destination": "/admin.html" },
     { "source": "/admin/(.*)", "destination": "/admin.html" },
     { "source": "/nongtrai", "destination": "/index.html" },
-    { "source": "/nongtrai/(.*)", "destination": "/index.html" }
+    { "source": "/nongtrai/(.*)", "destination": "/index.html" },
+    { "source": "/thanhpho", "destination": "/index.html" },
+    { "source": "/thanhpho/(.*)", "destination": "/index.html" }
   ]
 }

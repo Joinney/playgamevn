@@ -29,6 +29,7 @@ import { CoveEnvironment } from '../world/CoveEnvironment';
 import { SkiffAndAngler } from '../world/SkiffAndAngler';
 import { VillaInteriorScene } from '../world/VillaInteriorScene';
 import { FarmWorldScene } from '../world/FarmWorldScene';
+import { CityWorldScene } from '../world/CityWorldScene';
 import { WaterVFX } from '../world/WaterVFX';
 import { WaveSimulation } from '../world/WaveSimulation';
 import { LiveFish, WildlifeAndFish } from '../world/WildlifeAndFish';
@@ -181,7 +182,8 @@ export class FishingController {
     private waveSim: WaveSimulation,
     private sound: Soundscape,
     private villaInterior: VillaInteriorScene,
-    private farmWorld: FarmWorldScene
+    private farmWorld: FarmWorldScene,
+    private cityWorld: CityWorldScene
   ) {
     this.saveState = loadSaveState();
     this.sound.setMuted(this.saveState.muted);
@@ -391,6 +393,12 @@ export class FishingController {
         return this.exitFarmWorld();
       }
       return '🌾 Đang ở Nông Trại Xanh · Đi ra cổng phía Nam để quay lại Hồ Câu';
+    }
+    if (this.activeMap === 'city-world') {
+      if (this.cityWorld.isAtExitGate(this.skiff.playerWorldPos.x, this.skiff.playerWorldPos.z)) {
+        return this.exitCityWorld();
+      }
+      return '🏙️ Đang ở Thành Phố Sanctuary · Đi ra cổng phía Nam để quay lại Hồ Câu';
     }
     if (this.mode !== 'play') {
       this.setMode('play');
@@ -927,6 +935,63 @@ export class FishingController {
     this.onStateChanged?.();
   }
 
+  public enterCityWorld(customToast?: string): void {
+    this.cancelActiveCast();
+    this.activeMap = 'city-world';
+    this.currentInsideHousePlot = 0;
+    this.doorCooldown = 1.2;
+    this.isSitting = false;
+    this.skiff.sitBlend = 0;
+    this.isCharJumping = false;
+    this.charJumpVy = 0;
+    this.jumpOffset = 0;
+    this.fallTime = 0;
+    this.skiff.isJumping = false;
+    this.skiff.fallTime = 0;
+    this.skiff.isClimbing = false;
+    this.isMantling = false;
+    this.skiff.mantleProgress = 0;
+    this.charVelX = 0;
+    this.charVelZ = 0;
+
+    const sp = this.cityWorld.getEntrySpawn();
+    this.skiff.waterDepth = 0;
+    this.skiff.setLocomotionMode('onFoot', sp.x, sp.y, sp.z, sp.yaw);
+    this.env.setReticle(0, 0, false);
+    this.sound.playFootstep('rock', false);
+    this.onMapTransition?.(
+      'city-world',
+      customToast ?? '🏙️ Chào mừng đến Thành Phố Sanctuary (/thanhpho) · Đi ra cổng Nam để về Hồ Câu!'
+    );
+    this.onStateChanged?.();
+  }
+
+  public exitCityWorld(): string {
+    this.cancelActiveCast();
+    this.activeMap = 'outdoor-cove';
+    this.currentInsideHousePlot = 0;
+    this.doorCooldown = 1.2;
+    this.isSitting = false;
+    this.skiff.sitBlend = 0;
+    this.isCharJumping = false;
+    this.charJumpVy = 0;
+    this.jumpOffset = 0;
+    this.fallTime = 0;
+    this.skiff.isJumping = false;
+    this.skiff.fallTime = 0;
+    this.charVelX = 0;
+    this.charVelZ = 0;
+
+    const exit = this.env.getCityGateExitSpawn();
+    this.skiff.waterDepth = 0;
+    this.skiff.setLocomotionMode('onFoot', exit.x, exit.y, exit.z, exit.yaw);
+    this.sound.playFootstep('rock', false);
+    const msg = '🎣 Đã quay lại bờ hồ Sanctuary Cove!';
+    this.onMapTransition?.('outdoor-cove', msg);
+    this.onStateChanged?.();
+    return msg;
+  }
+
   public enterFarmWorld(customToast?: string): void {
     this.cancelActiveCast();
     this.activeMap = 'farm-world';
@@ -1369,11 +1434,14 @@ export class FishingController {
       this.doorCooldown = Math.max(0, this.doorCooldown - dt);
     }
 
-    // Dedicated Farm World Map (`/nongtrai`) movement, jumping & exit gate trigger!
-    if (this.activeMap === 'farm-world') {
+    // Dedicated Farm World (`/nongtrai`) & City World (`/thanhpho`) movement, normalized gait & exit gate triggers!
+    if (this.activeMap === 'farm-world' || this.activeMap === 'city-world') {
       const nextX = pos.x + this.charVelX * dt;
       const nextZ = pos.z + this.charVelZ * dt;
-      const res = this.farmWorld.resolveMovement(nextX, nextZ);
+      const res =
+        this.activeMap === 'farm-world'
+          ? this.farmWorld.resolveMovement(nextX, nextZ)
+          : this.cityWorld.resolveMovement(nextX, nextZ);
 
       if (this.jumpCooldown > 0) this.jumpCooldown -= dt;
       let nextY = pos.y;
@@ -1434,8 +1502,12 @@ export class FishingController {
       }
       this.env.setReticle(0, 0, false);
 
-      if (this.doorCooldown <= 0 && this.farmWorld.isAtExitGate(pos.x, pos.z)) {
-        this.exitFarmWorld();
+      if (this.doorCooldown <= 0) {
+        if (this.activeMap === 'farm-world' && this.farmWorld.isAtExitGate(pos.x, pos.z)) {
+          this.exitFarmWorld();
+        } else if (this.activeMap === 'city-world' && this.cityWorld.isAtExitGate(pos.x, pos.z)) {
+          this.exitCityWorld();
+        }
       }
       return;
     }
@@ -1502,16 +1574,21 @@ export class FishingController {
       return;
     }
 
-    // Outdoor Farm Gate portal: walking through the "NÔNG TRẠI XANH" archway transitions to `/nongtrai`!
+    // Outdoor Farm Gate & City Gate portals: walking through either archway transitions cleanly to `/nongtrai` or `/thanhpho`!
     if (
       this.doorCooldown <= 0 &&
       !this.skiff.isClimbing &&
       !this.isMantling &&
-      !this.isCharJumping &&
-      this.env.isAtFarmGate(pos.x, pos.z)
+      !this.isCharJumping
     ) {
-      this.enterFarmWorld();
-      return;
+      if (this.env.isAtFarmGate(pos.x, pos.z)) {
+        this.enterFarmWorld();
+        return;
+      }
+      if (this.env.isAtCityGate(pos.x, pos.z)) {
+        this.enterCityWorld();
+        return;
+      }
     }
 
     // Outdoor doorway portal: walking through ANY house's front door (your own OR a friend's!) enters that house!

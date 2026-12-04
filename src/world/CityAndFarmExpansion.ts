@@ -16,6 +16,7 @@ export interface CityAndFarmResult {
   circleColliders: VillageCircleCollider[];
   windowMaterials: THREE.MeshBasicMaterial[];
   farmGatePortal: FarmGatePortal;
+  cityGatePortal: FarmGatePortal;
 }
 
 function createRoadAsphaltTexture(): THREE.CanvasTexture {
@@ -127,6 +128,7 @@ export function buildCityAndFarmExpansion(
   const circleColliders: VillageCircleCollider[] = [];
   const windowMaterials: THREE.MeshBasicMaterial[] = [];
   let farmGatePortal: FarmGatePortal = { x: 0, z: 0, exitX: 0, exitY: 1.15, exitZ: 0, exitYaw: 0 };
+  let cityGatePortal: FarmGatePortal = { x: 0, z: 0, exitX: 0, exitY: 1.15, exitZ: 0, exitYaw: 0 };
 
   const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.82 });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.45, metalness: 0.55 });
@@ -277,6 +279,32 @@ export function buildCityAndFarmExpansion(
     const signBack = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.38), citySignMat);
     signBack.position.set(0, 4.55, archZ + 0.34);
     cityGroup.add(signFront, signBack);
+
+    // Glowing sky-blue portal threshold ring right under the City Archway Gate!
+    const cityPortalRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.05, 1.38, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    cityPortalRing.rotation.x = -Math.PI / 2;
+    cityPortalRing.position.set(0, 0.04, archZ);
+    cityGroup.add(cityPortalRing);
+
+    const [cGateWx, cGateWz] = toWorld(0, archZ);
+    const [cExitWx, cExitWz] = toWorld(0, archZ - 3.2);
+    cityGatePortal = {
+      x: cGateWx,
+      z: cGateWz,
+      exitX: cExitWx,
+      exitY: getGroundY(cExitWx, cExitWz) + 0.06,
+      exitZ: cExitWz,
+      exitYaw: roadYaw + Math.PI
+    };
 
     // Streetlamps lining both sidewalks along the entire 52m City Boulevard
     for (const lz of [11.5, 18.0, 24.5, 31.0, 37.5, 44.0, 50.0]) {
@@ -633,5 +661,5 @@ export function buildCityAndFarmExpansion(
     }
   }
 
-  return { group, boxColliders, circleColliders, windowMaterials, farmGatePortal };
+  return { group, boxColliders, circleColliders, windowMaterials, farmGatePortal, cityGatePortal };
 }
