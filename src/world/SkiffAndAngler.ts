@@ -993,24 +993,25 @@ export class SkiffAndAngler {
 
     // =========================================================================
     // 5. ICONIC CORAL-ORANGE & CREAM-TOP OUTBOARD MOTOR + TILLER HANDLE IN DRIVER'S HAND!
+    //    (Lowered so the propeller & gearcase sit cleanly submerged in the water!)
     // =========================================================================
-    const clampBracket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.14), darkMetalMat);
-    clampBracket.position.set(0, 0.52, sternZ - 0.02);
+    const clampBracket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.14), darkMetalMat);
+    clampBracket.position.set(0, 0.46, sternZ - 0.02);
     clampBracket.castShadow = true;
     this.outboardMotorGroup.add(clampBracket);
 
-    this.outboardPivot.position.set(0, 0.54, sternZ - 0.10);
+    this.outboardPivot.position.set(0, 0.42, sternZ - 0.10);
     this.outboardMotorGroup.add(this.outboardPivot);
 
     // Bold Coral-Orange engine cowling body
     const cowlBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.30, 0.46), cowlCoralMat);
-    cowlBody.position.set(0, 0.27, -0.09);
+    cowlBody.position.set(0, 0.28, -0.09);
     cowlBody.castShadow = true;
     this.outboardPivot.add(cowlBody);
 
     // Bright cream/white top cap framed cleanly by the coral-orange sides (EXACT Last Cast look!)
     const cowlTopCap = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.06, 0.38), cowlCreamMat);
-    cowlTopCap.position.set(0, 0.44, -0.09);
+    cowlTopCap.position.set(0, 0.45, -0.09);
     cowlTopCap.castShadow = true;
     this.outboardPivot.add(cowlTopCap);
 
@@ -1019,31 +1020,31 @@ export class SkiffAndAngler {
       const sideHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.18, 6), oarWoodMat);
       sideHandle.rotation.z = sx < 0 ? 1.15 : -1.15;
       sideHandle.rotation.y = sx < 0 ? 0.35 : -0.35;
-      sideHandle.position.set(sx * 1.18, 0.34, -0.14);
+      sideHandle.position.set(sx * 1.18, 0.35, -0.14);
       this.outboardPivot.add(sideHandle);
     });
 
-    // Mid-section leg, anti-cavitation plate, lower gearcase & skeg
-    const legShaft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.16), darkMetalMat);
-    legShaft.position.set(0, -0.14, -0.07);
+    // Mid-section leg, anti-cavitation plate, lower gearcase & skeg (submerged cleanly into water!)
+    const legShaft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.64, 0.16), darkMetalMat);
+    legShaft.position.set(0, -0.20, -0.07);
     legShaft.castShadow = true;
     this.outboardPivot.add(legShaft);
 
     const cavPlate = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.026, 0.26), darkMetalMat);
-    cavPlate.position.set(0, -0.34, -0.09);
+    cavPlate.position.set(0, -0.42, -0.09);
     this.outboardPivot.add(cavPlate);
 
     const torpedo = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.28, 10), darkMetalMat);
     torpedo.rotation.x = Math.PI / 2;
-    torpedo.position.set(0, -0.44, -0.08);
+    torpedo.position.set(0, -0.52, -0.08);
     this.outboardPivot.add(torpedo);
 
-    const skeg = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.14, 0.14), darkMetalMat);
-    skeg.position.set(0, -0.53, -0.07);
+    const skeg = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.15, 0.14), darkMetalMat);
+    skeg.position.set(0, -0.62, -0.07);
     this.outboardPivot.add(skeg);
 
-    // Spinning 3-blade propeller
-    this.propellerGroup.position.set(0, -0.44, -0.23);
+    // Spinning 3-blade propeller (submerged cleanly below waterline!)
+    this.propellerGroup.position.set(0, -0.52, -0.23);
     const propHub = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.026, 0.09, 10), darkMetalMat);
     propHub.rotation.x = Math.PI / 2;
     this.propellerGroup.add(propHub);
@@ -1059,20 +1060,20 @@ export class SkiffAndAngler {
     this.outboardPivot.add(this.propellerGroup);
 
     // Black tiller steering handle reaching forward from the outboard directly into the DRIVER'S LEFT HAND!
-    const tillerArm = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.023, 0.66, 8), darkMetalMat);
-    tillerArm.rotation.x = Math.PI / 2 - 0.10;
-    tillerArm.rotation.z = 0.24;
-    tillerArm.position.set(-0.14, 0.21, 0.36);
+    const tillerArm = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.023, 0.68, 8), darkMetalMat);
+    tillerArm.rotation.x = Math.PI / 2 - 0.18;
+    tillerArm.rotation.z = 0.22;
+    tillerArm.position.set(-0.14, 0.30, 0.36);
     this.outboardPivot.add(tillerArm);
 
     const tillerGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.18, 8), rubberMat);
-    tillerGrip.rotation.x = Math.PI / 2 - 0.10;
-    tillerGrip.rotation.z = 0.24;
-    tillerGrip.position.set(-0.22, 0.24, 0.68);
+    tillerGrip.rotation.x = Math.PI / 2 - 0.18;
+    tillerGrip.rotation.z = 0.22;
+    tillerGrip.position.set(-0.22, 0.36, 0.68);
     this.outboardPivot.add(tillerGrip);
 
     // Exact hand IK anchor on the black tiller throttle grip (moves WITH the swiveling outboard!)
-    this.tillerGripNode.position.set(-0.23, 0.25, 0.72);
+    this.tillerGripNode.position.set(-0.23, 0.37, 0.72);
     this.outboardPivot.add(this.tillerGripNode);
 
     // =========================================================================
@@ -1477,26 +1478,29 @@ export class SkiffAndAngler {
     this.turnRoll += this.turnRollVel * dt;
 
     if (this.isMotorboat) {
-      // Realistic Last Cast speedboat hydrodynamics:
-      // 1) Lively multi-frequency wave swell ("dập dìu") at idle + energetic chop bounce at speed
-      // 2) Bow-up planing pitch when accelerating + subtle nose dip on deceleration
-      // 3) Deep carving bank/heel roll leaning INTO turns!
+      // Realistic speedboat hydrodynamics:
+      // - Parked/idle: gentle, calm rocking & swaying ("dập dìu lắc lư nhẹ")
+      // - Running/accelerating: strong energetic wave-chopping bounce ("dập dìu mạnh"), bow-up planing & deep carving bank!
       const spd = THREE.MathUtils.clamp(this.motorSpeedNorm, 0, 1);
-      const targetPlanePitch = -0.125 * spd - 0.045 * this.motorThrottle;
-      this.motorPlanePitch += (targetPlanePitch - this.motorPlanePitch) * Math.min(1, dt * 4.2);
+      const runFactor = Math.max(spd, this.motorThrottle * 0.85);
 
-      const targetBankRoll = -this.motorSteer * (0.11 + spd * 0.17);
+      const targetPlanePitch = -0.145 * runFactor - 0.04 * this.motorThrottle;
+      this.motorPlanePitch += (targetPlanePitch - this.motorPlanePitch) * Math.min(1, dt * 4.5);
+
+      const targetBankRoll = -this.motorSteer * (0.10 + runFactor * 0.20);
       this.motorBankRoll += (targetBankRoll - this.motorBankRoll) * Math.min(1, dt * 5.2);
 
-      // Multi-harmonic ocean swell + speed wave-chop bobbing ("dập dìu")
-      const idleHeave = Math.sin(elapsed * 2.25) * 0.042 + Math.cos(elapsed * 1.42) * 0.022;
-      const chopHeave = (Math.sin(elapsed * 6.2) * 0.046 + Math.cos(elapsed * 4.1) * 0.024) * spd;
-      const idlePitch = Math.cos(elapsed * 1.85) * 0.036 + Math.sin(elapsed * 1.18) * 0.018;
-      const chopPitch = (Math.sin(elapsed * 5.8 + 0.6) * 0.048 + Math.cos(elapsed * 3.9) * 0.022) * spd;
-      const idleRoll = Math.sin(elapsed * 1.65) * 0.042 + Math.cos(elapsed * 1.12) * 0.020;
-      const chopRoll = Math.sin(elapsed * 4.7 + 1.1) * 0.034 * spd;
+      // Calm idle swell vs strong energetic running wave chop
+      const idleHeave = Math.sin(elapsed * 2.05) * 0.022 + Math.cos(elapsed * 1.32) * 0.011;
+      const chopHeave = (Math.sin(elapsed * 7.2) * 0.088 + Math.cos(elapsed * 4.5) * 0.044) * runFactor;
 
-      this.boatGroup.position.y = 0.05 + idleHeave + chopHeave + spd * 0.045 + this.hullHeaveY;
+      const idlePitch = Math.cos(elapsed * 1.72) * 0.020 + Math.sin(elapsed * 1.15) * 0.010;
+      const chopPitch = (Math.sin(elapsed * 6.8 + 0.5) * 0.095 + Math.cos(elapsed * 4.2) * 0.042) * runFactor;
+
+      const idleRoll = Math.sin(elapsed * 1.55) * 0.026 + Math.cos(elapsed * 1.05) * 0.014;
+      const chopRoll = (Math.sin(elapsed * 5.6 + 1.1) * 0.075 + Math.cos(elapsed * 3.7) * 0.032) * runFactor;
+
+      this.boatGroup.position.y = 0.045 + idleHeave + chopHeave + runFactor * 0.055 + this.hullHeaveY;
       this.boatGroup.rotation.z = idleRoll + chopRoll + this.motorBankRoll + this.turnRoll;
       this.boatGroup.rotation.x = idlePitch + chopPitch + this.motorPlanePitch + this.surgePitch;
     } else {
@@ -1570,7 +1574,7 @@ export class SkiffAndAngler {
       const targetOutboardYaw = motorActive ? THREE.MathUtils.clamp(-this.motorSteer * 0.44, -0.46, 0.46) : 0;
       this.outboardPivot.rotation.y += (targetOutboardYaw - this.outboardPivot.rotation.y) * Math.min(1, dt * 10);
       this.outboardPivot.position.y =
-        0.58 + (motorActive ? Math.sin(elapsed * 52.0) * (0.0018 + effThrottle * 0.0032) : 0);
+        0.42 + (motorActive ? Math.sin(elapsed * 52.0) * (0.0018 + effThrottle * 0.0032) : 0);
 
       const washMat = this.propWashMesh.material as THREE.MeshBasicMaterial;
       const sideWakeLMat = this.sideWakeLeft.material as THREE.MeshBasicMaterial;
@@ -1916,20 +1920,21 @@ export class SkiffAndAngler {
       rig.rightWrist.rotation.set(0.22, 0, 0.18);
 
       const spd = THREE.MathUtils.clamp(this.motorSpeedNorm, 0, 1);
+      const runFactor = Math.max(spd, this.motorThrottle * 0.85);
       if (this.isMotorboat) {
-        // Gentle, realistic lagged driver sway & bounce riding the waves + leaning into turns!
+        // Gentle sway when parked -> energetic wave-riding sway & bounce when running!
         const waveSwayRoll =
-          Math.sin(elapsed * 1.95 - 0.5) * 0.048 +
-          Math.sin(elapsed * 4.7 - 0.45) * 0.042 * spd -
-          this.motorSteer * (0.085 + spd * 0.095);
+          Math.sin(elapsed * 1.6 - 0.5) * 0.032 +
+          Math.sin(elapsed * 5.6 - 0.45) * 0.072 * runFactor -
+          this.motorSteer * (0.08 + runFactor * 0.12);
         const waveSwayPitch =
-          Math.cos(elapsed * 1.85 - 0.4) * 0.036 +
-          Math.sin(elapsed * 5.8 - 0.5) * 0.058 * spd -
-          this.motorThrottle * 0.055;
+          Math.cos(elapsed * 1.7 - 0.4) * 0.024 +
+          Math.sin(elapsed * 6.8 - 0.5) * 0.088 * runFactor -
+          this.motorThrottle * 0.06;
         const headLook =
           this.motorSteer * 0.24 + (1 - this.motorThrottle) * Math.sin(elapsed * 0.72) * 0.09;
-        this.messengerPlayer.boatBodySwayRoll += (waveSwayRoll - this.messengerPlayer.boatBodySwayRoll) * Math.min(1, dt * 7.5);
-        this.messengerPlayer.boatBodySwayPitch += (waveSwayPitch - this.messengerPlayer.boatBodySwayPitch) * Math.min(1, dt * 7.5);
+        this.messengerPlayer.boatBodySwayRoll += (waveSwayRoll - this.messengerPlayer.boatBodySwayRoll) * Math.min(1, dt * 8.0);
+        this.messengerPlayer.boatBodySwayPitch += (waveSwayPitch - this.messengerPlayer.boatBodySwayPitch) * Math.min(1, dt * 8.0);
         this.messengerPlayer.boatHeadLookYaw += (headLook - this.messengerPlayer.boatHeadLookYaw) * Math.min(1, dt * 6.5);
       } else {
         this.messengerPlayer.boatBodySwayRoll += (Math.sin(elapsed * 1.5) * 0.018 - this.messengerPlayer.boatBodySwayRoll) * Math.min(1, dt * 6.0);
