@@ -1199,9 +1199,9 @@ export function buildBunFreeHair5BaseGeometry(
     }
   }
 
-  // Smoothly clamp any welded bun protrusions onto the rounded crown dome
-  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.04, headCenter.z - headR * 0.02);
-  const maxDomeR = headR * 1.13;
+  // Smoothly clamp any welded bun protrusions flush onto the natural rounded crown dome
+  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.02, headCenter.z - headR * 0.02);
+  const maxDomeR = headR * 1.06;
   const positions: number[] = Array.from(posAttr.array as ArrayLike<number>);
   const uvAttr = geo.attributes.uv as THREE.BufferAttribute | undefined;
   const uvs: number[] = uvAttr ? Array.from(uvAttr.array as ArrayLike<number>) : new Array((positions.length / 3) * 2).fill(0);
@@ -1217,7 +1217,7 @@ export function buildBunFreeHair5BaseGeometry(
     const pz = positions[i * 3 + 2];
     const dy = py - headCenter.y;
     const dx = Math.abs(px - headCenter.x);
-    if (dy > headR * 0.32 && dx > headR * 0.36) {
+    if (dy > headR * 0.22 && dx > headR * 0.26) {
       tmp.set(px - domeCenter.x, py - domeCenter.y, pz - domeCenter.z);
       const dist = tmp.length();
       if (dist > maxDomeR) {
@@ -1343,22 +1343,22 @@ export function buildBunFreeHair5BaseGeometry(
     const dirX = rx / radialLen;
     const dirZ = rz / radialLen;
 
-    const earCoverSwell = sideBias * headR * 0.16 * Math.sin(u * Math.PI * 0.75);
-    const shoulderSwell = Math.sin(u * Math.PI * 0.85) * headR * (0.28 + 0.08 * sideBias);
-    const tipCurlIn = Math.pow(u, 2.3) * headR * 0.22;
-    const sWave = Math.sin(u * Math.PI * 2.5 + Math.abs(phi) * 1.4) * headR * 0.135 * Math.sin(u * Math.PI * 0.92);
-    const flute = Math.cos(phi * 8.0 + Math.sin(u * Math.PI * 2.2) * 0.85) * headR * 0.042 * u;
+    const earCoverSwell = sideBias * headR * 0.08 * Math.sin(u * Math.PI * 0.75);
+    const shoulderSwell = Math.sin(u * Math.PI * 0.85) * headR * (0.14 + 0.04 * sideBias);
+    const tipCurlIn = Math.pow(u, 2.3) * headR * 0.14;
+    const sWave = Math.sin(u * Math.PI * 2.5 + Math.abs(phi) * 1.4) * headR * 0.085 * Math.sin(u * Math.PI * 0.92);
+    const flute = Math.cos(phi * 8.0 + Math.sin(u * Math.PI * 2.2) * 0.85) * headR * 0.028 * u;
 
     const radialDelta = (earCoverSwell + shoulderSwell - tipCurlIn + sWave + flute) * weight;
-    // Clear upper back cleanly so the lush back hair drapes over the shirt without clipping
-    const backClear = backBias * headR * (0.22 * Math.sin(u * Math.PI * 0.85) + 0.10 * u) * regionMask;
+    // Gentle backward clearance over the back/shoulders (NO hunchback bulge!)
+    const backClear = backBias * headR * (0.07 * Math.sin(u * Math.PI * 0.85) + 0.04 * u) * regionMask;
 
     positions[i * 3] = px + dirX * radialDelta;
     positions[i * 3 + 1] = stretchedY;
     positions[i * 3 + 2] = pz + dirZ * radialDelta - backClear;
   }
 
-  // 5. Gentle 2-pass Laplacian smoothing on the upper-crown bun-removal zone so the top dome is 100% baby-smooth!
+  // 5. 4-pass Laplacian smoothing on the upper-crown bun-removal zone so the top dome is 100% even & smooth!
   const vCount = positions.length / 3;
   const neighbors: Set<number>[] = Array.from({ length: vCount }, () => new Set<number>());
   for (let i = 0; i < curIndices.length; i += 3) {
@@ -1367,12 +1367,12 @@ export function buildBunFreeHair5BaseGeometry(
     neighbors[b].add(a); neighbors[b].add(c);
     neighbors[c].add(a); neighbors[c].add(b);
   }
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const nextPos = positions.slice();
     for (let i = 0; i < vCount; i++) {
       const dy = positions[i * 3 + 1] - headCenter.y;
       const dx = Math.abs(positions[i * 3] - headCenter.x);
-      if (dy > headR * 0.26 && dx > headR * 0.26 && neighbors[i].size >= 3) {
+      if (dy > headR * 0.20 && dx > headR * 0.20 && neighbors[i].size >= 3) {
         let sx = 0, sy = 0, sz = 0;
         for (const n of neighbors[i]) {
           sx += positions[n * 3];
@@ -1464,24 +1464,24 @@ export function createLongWavyChestnutHairGroup(
       const sinP = Math.sin(phi);
       const cosP = Math.cos(phi);
 
-      const strandLen = headR * (2.78 - Math.pow(absU, 1.8) * 0.45);
-      const tipScallop = Math.sin(u * Math.PI * 5.0) * 0.015 * Math.pow(t, 1.4);
-      const y = headR * 0.08 - t * strandLen + tipScallop;
+      const strandLen = headR * (2.58 - Math.pow(absU, 1.8) * 0.36);
+      const tipScallop = Math.sin(u * Math.PI * 5.0) * 0.012 * Math.pow(t, 1.4);
+      const y = headR * 0.02 - t * strandLen + tipScallop;
 
-      // Top rim tucked cleanly inside the back of `hair5.drc` (`0.84 * headR`), smoothly flowing out over the shoulders
-      const topTuck = (1 - THREE.MathUtils.smoothstep(t, 0.0, 0.26)) * 0.22;
-      const shoulderSwell = Math.sin(t * Math.PI * 0.85) * 0.20;
-      const bottomInwardCurl = Math.pow(t, 2.2) * 0.18;
-      const rProfile = headR * (1.06 - topTuck + shoulderSwell - bottomInwardCurl);
+      // Sleek, even back silhouette (NO hunchback bulge!) tucked cleanly inside the back of `hair5.drc`
+      const topTuck = (1 - THREE.MathUtils.smoothstep(t, 0.0, 0.28)) * 0.20;
+      const shoulderSwell = Math.sin(t * Math.PI * 0.85) * 0.09;
+      const bottomInwardCurl = Math.pow(t, 2.2) * 0.14;
+      const rProfile = headR * (1.02 - topTuck + shoulderSwell - bottomInwardCurl);
 
-      const sWave = Math.sin(t * Math.PI * 2.5 + absU * 1.2) * headR * 0.085 * Math.sin(t * Math.PI * 0.92);
-      const lockFlute = Math.cos(u * Math.PI * 7.0 + Math.sin(t * Math.PI * 2.2) * 0.8) * headR * 0.032 * THREE.MathUtils.smoothstep(t, 0.12, 0.45);
+      const sWave = Math.sin(t * Math.PI * 2.5 + absU * 1.2) * headR * 0.065 * Math.sin(t * Math.PI * 0.92);
+      const lockFlute = Math.cos(u * Math.PI * 7.0 + Math.sin(t * Math.PI * 2.2) * 0.8) * headR * 0.024 * THREE.MathUtils.smoothstep(t, 0.15, 0.45);
 
       const rFinal = rProfile + sWave + lockFlute;
-      const widthPinch = 1.0 - 0.06 * Math.pow(t, 1.3);
+      const widthPinch = 1.0 - 0.05 * Math.pow(t, 1.3);
       const x = sinP * rFinal * widthPinch;
-      const backClear = Math.max(0, -cosP) * headR * (0.16 * Math.sin(t * Math.PI * 0.85) + 0.06 * t);
-      const z = cosP * rFinal - headR * 0.04 - backClear;
+      const backClear = Math.max(0, -cosP) * headR * (0.06 * Math.sin(t * Math.PI * 0.85) + 0.03 * t);
+      const z = cosP * rFinal - headR * 0.03 - backClear;
 
       shellPos.push(x, y, z);
       shellUvs.push((iu / segU) * 3.0, t);
