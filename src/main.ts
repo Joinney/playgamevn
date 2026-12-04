@@ -340,7 +340,8 @@ mapManager.registerMap({
     wildlife.group.visible = false;
     vfx.group.visible = false;
     villaInterior.setActive(true);
-    remotePlayers.group.visible = false;
+    // Keep remotePlayers.group visible — RemotePlayerManager filters strictly to friends in the SAME house plot!
+    remotePlayers.group.visible = true;
     (scene.background as THREE.Color).copy(indoorBgColor);
     const fog = scene.fog as THREE.FogExp2 | null;
     if (fog) fog.density = 0;
