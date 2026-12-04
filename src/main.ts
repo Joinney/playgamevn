@@ -12,6 +12,7 @@ import { customOutfitRegistry } from './player/CustomOutfitSystem';
 import { PlayerProfileHUD } from './ui/PlayerProfileHUD';
 import { ProfileModal } from './ui/ProfileModal';
 import { UIManager } from './ui/UIManager';
+import { VehicleDrawer } from './ui/VehicleDrawer';
 import { WardrobeDrawer } from './ui/WardrobeDrawer';
 import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
@@ -95,11 +96,19 @@ const profileModal = new ProfileModal(
   (msg) => ui.showEnvironmentToast(msg)
 );
 const wardrobeDrawer = new WardrobeDrawer(controller, (msg) => ui.showEnvironmentToast(msg));
+const vehicleDrawer = new VehicleDrawer(controller, (msg) => ui.showEnvironmentToast(msg));
 wardrobeDrawer.onOpenChanged = (isOpen) => {
   if (isOpen) {
+    if (vehicleDrawer.isOpen()) vehicleDrawer.toggle(false);
     wardrobeSpinOffset = 0;
     controller.clearKeys();
     void syncAdminCatalogLive(false);
+  }
+};
+vehicleDrawer.onOpenChanged = (isOpen) => {
+  if (isOpen) {
+    if (wardrobeDrawer.isOpen()) wardrobeDrawer.toggle(false);
+    controller.clearKeys();
   }
 };
 wardrobeDrawer.onSaveRequested = () => {
@@ -121,7 +130,13 @@ const profileHud = new PlayerProfileHUD(
   () => profileModal.toggle(),
   () => {
     if (profileModal.isOpen()) profileModal.close();
+    if (vehicleDrawer.isOpen()) vehicleDrawer.toggle(false);
     wardrobeDrawer.toggle();
+  },
+  () => {
+    if (profileModal.isOpen()) profileModal.close();
+    if (wardrobeDrawer.isOpen()) wardrobeDrawer.toggle(false);
+    vehicleDrawer.toggle();
   }
 );
 // Clicking the Settings gear opens Account / Supabase Cloud Login & Leaderboard directly
@@ -434,6 +449,18 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (e.code === 'KeyV') {
+    if (!ui.isJournalOpen()) {
+      if (profileModal.isOpen()) profileModal.close();
+      if (wardrobeDrawer.isOpen()) wardrobeDrawer.toggle(false);
+      vehicleDrawer.toggle();
+    }
+    return;
+  }
+  if (e.code === 'Escape' && vehicleDrawer.isOpen()) {
+    vehicleDrawer.toggle(false);
+    return;
+  }
   if (e.code === 'Equal' || e.code === 'NumpadAdd') {
     targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * 0.84, MIN_ZOOM, getMaxZoom());
     return;
@@ -481,7 +508,7 @@ let activePinchDist = 0;
 window.addEventListener(
   'wheel',
   (e) => {
-    if (ui.isJournalOpen() || wardrobeDrawer.isOpen() || profileModal.isOpen() || accountModal.isOpen()) return;
+    if (ui.isJournalOpen() || wardrobeDrawer.isOpen() || vehicleDrawer.isOpen() || profileModal.isOpen() || accountModal.isOpen()) return;
     e.preventDefault();
     const zoomDelta = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY) * 0.0014, 0.18);
     targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * (1 + zoomDelta), MIN_ZOOM, getMaxZoom());
@@ -510,6 +537,7 @@ window.addEventListener('pointerdown', (e) => {
         profileHud.root.contains(target) ||
         profileModal.overlay.contains(target) ||
         wardrobeDrawer.root.contains(target) ||
+        vehicleDrawer.root.contains(target) ||
         accountModal.overlay.contains(target))
   );
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
@@ -517,7 +545,7 @@ window.addEventListener('pointerdown', (e) => {
   controller.onPointerDown(
     ndcX,
     ndcY,
-    isUIClick || ui.isJournalOpen() || accountModal.isOpen() || profileModal.isOpen() || wardrobeDrawer.isOpen()
+    isUIClick || ui.isJournalOpen() || accountModal.isOpen() || profileModal.isOpen() || wardrobeDrawer.isOpen() || vehicleDrawer.isOpen()
   );
 });
 

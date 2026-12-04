@@ -52,6 +52,29 @@ const WARDROBE_ICON_SVG = `
   <path d="M28 19 Q32 24 36 19" fill="none" stroke="#d9822b" stroke-width="2"/>
 </svg>`;
 
+const VEHICLE_ICON_SVG = `
+<svg viewBox="0 0 64 64" width="52" height="52" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="boatHullGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e55a47"/>
+      <stop offset="100%" stop-color="#b22f22"/>
+    </linearGradient>
+    <linearGradient id="sailGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fffdf5"/>
+      <stop offset="100%" stop-color="#fde6b4"/>
+    </linearGradient>
+  </defs>
+  <!-- Mast & Sail -->
+  <line x1="31" y1="10" x2="31" y2="39" stroke="#7a461c" stroke-width="3" stroke-linecap="round"/>
+  <path d="M33 12 L50 34 L33 34 Z" fill="url(#sailGrad)" stroke="#9e5415" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M29 17 L17 34 L29 34 Z" fill="#fef3c7" stroke="#9e5415" stroke-width="1.8" stroke-linejoin="round"/>
+  <!-- Wooden Boat Hull -->
+  <path d="M10 38 L54 38 L48 49 Q32 54 16 49 Z" fill="url(#boatHullGrad)" stroke="#7c1d13" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M11 38 L53 38" stroke="#fff7ed" stroke-width="3" stroke-linecap="round"/>
+  <!-- Water Ripples -->
+  <path d="M9 55 Q18 51 27 55 T45 55 T56 55" fill="none" stroke="#7dd3fc" stroke-width="2.6" stroke-linecap="round"/>
+</svg>`;
+
 const WIFI_ICON_SVG = `
 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#4ade80" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
   <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
@@ -84,7 +107,8 @@ export class PlayerProfileHUD {
     private supabase: SupabaseService,
     private getSaveState: () => SaveState,
     private onOpenAccount: () => void,
-    private onToggleWardrobe: () => void
+    private onToggleWardrobe: () => void,
+    private onToggleVehicles?: () => void
   ) {
     this.root = document.createElement('div');
     this.root.className = 'player-hud-layer';
@@ -125,7 +149,10 @@ export class PlayerProfileHUD {
     infoCol.append(this.nameEl, this.levelEl, expTrack);
     profileCard.append(this.avatarBox, infoCol);
 
-    // 2. Mid-Left Quick Wardrobe Glass Button (`TỦ ĐỒ (C)` / `TRANG PHỤC`)
+    // 2. Mid-Left Quick Buttons Stack (`TRANG PHỤC` + `PHƯƠNG TIỆN`)
+    const leftQuickStack = document.createElement('div');
+    leftQuickStack.className = 'left-quick-stack';
+
     const wardrobeWrap = document.createElement('button');
     wardrobeWrap.type = 'button';
     wardrobeWrap.className = 'wardrobe-quick-btn';
@@ -144,6 +171,26 @@ export class PlayerProfileHUD {
     wardrobeCaption.textContent = 'TRANG PHỤC';
 
     wardrobeWrap.append(wardrobeTile, wardrobeCaption);
+
+    const vehicleWrap = document.createElement('button');
+    vehicleWrap.type = 'button';
+    vehicleWrap.className = 'wardrobe-quick-btn';
+    vehicleWrap.title = 'Mở Phương Tiện / Thuyền (Phím V)';
+    vehicleWrap.addEventListener('click', () => {
+      vehicleWrap.blur();
+      this.onToggleVehicles?.();
+    });
+
+    const vehicleTile = document.createElement('div');
+    vehicleTile.className = 'wardrobe-quick-tile';
+    vehicleTile.innerHTML = `${VEHICLE_ICON_SVG}<span class="wardrobe-quick-inner">GARA (V)</span>`;
+
+    const vehicleCaption = document.createElement('div');
+    vehicleCaption.className = 'wardrobe-quick-caption';
+    vehicleCaption.textContent = 'PHƯƠNG TIỆN';
+
+    vehicleWrap.append(vehicleTile, vehicleCaption);
+    leftQuickStack.append(wardrobeWrap, vehicleWrap);
 
     // 3. Top-Right (below toolbar): Live Wi-Fi Ping + Circular Settings Gear
     const rightRow = document.createElement('div');
@@ -168,7 +215,7 @@ export class PlayerProfileHUD {
 
     rightRow.append(pingBadge, settingsBtn);
 
-    this.root.append(profileCard, wardrobeWrap, rightRow);
+    this.root.append(profileCard, leftQuickStack, rightRow);
     document.body.appendChild(this.root);
 
     this.sync();

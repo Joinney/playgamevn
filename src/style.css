@@ -1032,10 +1032,18 @@ body,
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
 }
 
-.wardrobe-quick-btn {
+.left-quick-stack {
   position: fixed;
   top: 156px;
   left: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.wardrobe-quick-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
