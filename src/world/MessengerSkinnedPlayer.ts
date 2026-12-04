@@ -147,6 +147,41 @@ function getSharedAvatarPalettes(): Promise<SharedAvatarPalettes> {
   return sharedPalettePromise;
 }
 
+/**
+ * Strict 3D Garment Layering Order (innermost -> outermost) so overlapping clothes, straps,
+ * hair, and hats ALWAYS resolve in exact physical wearing order with ZERO z-fighting or bleed-through!
+ * (True 3D depthTest remains ON so rear items stay occluded behind the body when viewed from front.)
+ */
+const enum GarmentLayer {
+  Body = 0,     // Skin, limbs, eyes (innermost)
+  Bottom = 1,   // Pants, skirts, shoes (over skin)
+  Top = 2,      // Shirts, jerseys, jackets (over pants waist & torso skin)
+  TopDecal = 3, // Shirt emblems/logos (over shirt)
+  Bag = 4,      // Crossbody bags, straps, backpacks & bag logos (over shirts)
+  Hair = 5,     // Hairstyles (drapes cleanly over shoulders, shirts & straps)
+  Hat = 6       // Caps & hats (outermost over hair)
+}
+
+function applyGarmentLayerToObject(obj: THREE.Object3D, layer: GarmentLayer): void {
+  const factor = -layer * 1.1;
+  const units = -layer * 1.2;
+  obj.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const mesh = child as THREE.Mesh;
+      mesh.renderOrder = 10 + layer;
+      mesh.userData.__garmentLayer = layer;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if (m && layer > GarmentLayer.Body) {
+          m.polygonOffset = true;
+          m.polygonOffsetFactor = factor;
+          m.polygonOffsetUnits = units;
+        }
+      }
+    }
+  });
+}
+
 export class MessengerSkinnedPlayer {
   public readonly root = new THREE.Group();
   public skeleton!: THREE.Skeleton;
@@ -288,6 +323,22 @@ export class MessengerSkinnedPlayer {
     this.restPositions = this.bones.map((b) => b.position.clone());
     this.restQuaternions = this.bones.map((b) => b.quaternion.clone());
 
+    // Dedicated lightweight material clones per GarmentLayer (sharing the exact same atlas texture!)
+    // so each clothing tier has its own hardware polygonOffset depth bias without affecting lower layers.
+    const makeLayerMat = (layer: GarmentLayer): THREE.Material => {
+      const m = this.material.clone();
+      if (layer > GarmentLayer.Body) {
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = -layer * 1.1;
+        m.polygonOffsetUnits = -layer * 1.2;
+      }
+      return m;
+    };
+    const bottomLayerMat = makeLayerMat(GarmentLayer.Bottom);
+    const topLayerMat = makeLayerMat(GarmentLayer.Top);
+    const bagLayerMat = makeLayerMat(GarmentLayer.Bag);
+    const hairLayerMat = makeLayerMat(GarmentLayer.Hair);
+
     // 3. Helper to create and bind a SkinnedMesh sharing this exact skeleton.
     //    CRITICAL: Always pass identity `new THREE.Matrix4()` as bindMatrix so Three.js NEVER
     //    recomputes `skeleton.calculateInverses()` using a moving boat's world transform mid-load!
@@ -295,7 +346,8 @@ export class MessengerSkinnedPlayer {
       geo: THREE.BufferGeometry,
       visible = true,
       mat: THREE.Material | THREE.Material[] = this.material,
-      attachSkeleton = false
+      attachSkeleton = false,
+      layer: GarmentLayer = GarmentLayer.Body
     ): THREE.SkinnedMesh => {
       geo.computeVertexNormals();
       const sm = new THREE.SkinnedMesh(geo, mat);
@@ -308,6 +360,7 @@ export class MessengerSkinnedPlayer {
       }
       sm.bind(this.skeleton, new THREE.Matrix4());
       sm.normalizeSkinWeights();
+      applyGarmentLayerToObject(sm, layer);
       this.root.add(sm);
       return sm;
     };
@@ -362,7 +415,7 @@ export class MessengerSkinnedPlayer {
         if (geo) {
           if (i === 1) hair1RawGeo = geo;
           if (i === 5) hair5RawGeo = geo;
-          this.hairMeshes.push(bindAccessory(geo, false));
+          this.hairMeshes.push(bindAccessory(geo, false, hairLayerMat, false, GarmentLayer.Hair));
         }
       } catch (e) {
         console.warn(`Failed hair${i}.drc`, e);
@@ -370,23 +423,25 @@ export class MessengerSkinnedPlayer {
     }
     if (hair1RawGeo) {
       const trimmedGeo = buildTrimmedCapHairGeometry(hair1RawGeo, baseGeo);
-      this.customCapBaseHairMesh = bindAccessory(trimmedGeo, true);
+      this.customCapBaseHairMesh = bindAccessory(trimmedGeo, true, hairLayerMat, false, GarmentLayer.Hair);
     }
     const { material: chestnutHairMat, uniforms: hairUniforms } = createAnimatedWavyHairMaterial(outfitGrad);
     this.hairPhysicsUniforms = hairUniforms;
     if (hair5RawGeo) {
       // Base TOC_07 crown/bangs/cheeks on `hair5.drc` with the 2 top space-buns surgically removed!
       const bunFreeHair5 = buildBunFreeHair5BaseGeometry(hair5RawGeo, baseGeo);
-      this.longWavyBaseMesh = bindAccessory(bunFreeHair5, false, chestnutHairMat);
+      this.longWavyBaseMesh = bindAccessory(bunFreeHair5, false, chestnutHairMat, false, GarmentLayer.Hair);
     }
     if (this.bones[5]) {
       const capGroup = createBackwardRedCapGroup(this.root, this.bones[5], baseGeo, outfitGrad);
       capGroup.visible = true;
+      applyGarmentLayerToObject(capGroup, GarmentLayer.Hat);
       this.bones[5].add(capGroup);
       this.customBackwardCapHair = capGroup;
 
       const bucketHat = createAnglerBucketHatGroup(this.root, this.bones[5], baseGeo, outfitGrad);
       bucketHat.visible = false;
+      applyGarmentLayerToObject(bucketHat, GarmentLayer.Hat);
       this.bones[5].add(bucketHat);
       this.customBucketHat = bucketHat;
 
@@ -398,12 +453,14 @@ export class MessengerSkinnedPlayer {
         chestnutHairMat
       );
       longWavyHair.visible = false;
+      applyGarmentLayerToObject(longWavyHair, GarmentLayer.Hair);
       this.bones[5].add(longWavyHair);
       this.customLongWavyHair = longWavyHair;
     }
     if (this.bones[2]) {
       const pack = createCustomBackpackGroup(outfitGrad);
       pack.group.visible = false;
+      applyGarmentLayerToObject(pack.group, GarmentLayer.Bag);
       this.bones[2].add(pack.group);
       this.customBackpack = pack;
     }
@@ -416,8 +473,8 @@ export class MessengerSkinnedPlayer {
           if (i === 1) {
             const { cleanedGeo, chestDecalGeo, bagDecalGeo } = replaceTop1EmblemsWithVdt(geo);
             const { shirtGeo, bagGeo } = splitTopAndBagGeometry(cleanedGeo);
-            this.topMeshes.push(bindAccessory(shirtGeo, true));
-            this.dracoBagMeshes.push(bagGeo ? bindAccessory(bagGeo, true) : null);
+            this.topMeshes.push(bindAccessory(shirtGeo, true, topLayerMat, false, GarmentLayer.Top));
+            this.dracoBagMeshes.push(bagGeo ? bindAccessory(bagGeo, true, bagLayerMat, false, GarmentLayer.Bag) : null);
 
             if (chestDecalGeo) {
               const chestMat = new THREE.MeshToonMaterial({
@@ -428,10 +485,10 @@ export class MessengerSkinnedPlayer {
                 alphaTest: 0.15,
                 depthWrite: false,
                 polygonOffset: true,
-                polygonOffsetFactor: -3,
+                polygonOffsetFactor: -3.3,
                 side: THREE.DoubleSide
               });
-              const cm = bindAccessory(chestDecalGeo, true, chestMat);
+              const cm = bindAccessory(chestDecalGeo, true, chestMat, false, GarmentLayer.TopDecal);
               cm.castShadow = false;
               this.top1ChestDecal = cm;
             }
@@ -444,19 +501,19 @@ export class MessengerSkinnedPlayer {
                 alphaTest: 0.15,
                 depthWrite: false,
                 polygonOffset: true,
-                polygonOffsetFactor: -3,
+                polygonOffsetFactor: -4.8,
                 side: THREE.DoubleSide
               });
-              const bm = bindAccessory(bagDecalGeo, true, bagMat);
+              const bm = bindAccessory(bagDecalGeo, true, bagMat, false, GarmentLayer.Bag);
               bm.castShadow = false;
               this.top1BagDecal = bm;
             }
           } else if (i === 2) {
             const { shirtGeo, bagGeo } = splitTopAndBagGeometry(geo);
-            this.topMeshes.push(bindAccessory(shirtGeo, false));
+            this.topMeshes.push(bindAccessory(shirtGeo, false, topLayerMat, false, GarmentLayer.Top));
             if (bagGeo) {
               const { cleanedBagGeo, bagDecalGeo } = replaceTop2BackpackEmblemWithVdt(bagGeo);
-              this.dracoBagMeshes.push(bindAccessory(cleanedBagGeo, false));
+              this.dracoBagMeshes.push(bindAccessory(cleanedBagGeo, false, bagLayerMat, false, GarmentLayer.Bag));
               if (bagDecalGeo) {
                 const bagMat = new THREE.MeshToonMaterial({
                   map: createVdtLogoTexture('#f6f6f6'),
@@ -466,10 +523,10 @@ export class MessengerSkinnedPlayer {
                   alphaTest: 0.15,
                   depthWrite: false,
                   polygonOffset: true,
-                  polygonOffsetFactor: -3,
+                  polygonOffsetFactor: -4.8,
                   side: THREE.DoubleSide
                 });
-                const bm = bindAccessory(bagDecalGeo, false, bagMat);
+                const bm = bindAccessory(bagDecalGeo, false, bagMat, false, GarmentLayer.Bag);
                 bm.castShadow = false;
                 this.top2BagDecal = bm;
               }
@@ -478,8 +535,8 @@ export class MessengerSkinnedPlayer {
             }
           } else {
             const { shirtGeo, bagGeo } = splitTopAndBagGeometry(geo);
-            this.topMeshes.push(bindAccessory(shirtGeo, false));
-            this.dracoBagMeshes.push(bagGeo ? bindAccessory(bagGeo, false) : null);
+            this.topMeshes.push(bindAccessory(shirtGeo, false, topLayerMat, false, GarmentLayer.Top));
+            this.dracoBagMeshes.push(bagGeo ? bindAccessory(bagGeo, false, bagLayerMat, false, GarmentLayer.Bag) : null);
           }
         }
       } catch (e) {
@@ -492,7 +549,7 @@ export class MessengerSkinnedPlayer {
       try {
         const geo = await this.client.load(`/assets/avatar/accessories/bottom${i}.drc`);
         if (geo) {
-          this.bottomMeshes.push(bindAccessory(geo, i === 1));
+          this.bottomMeshes.push(bindAccessory(geo, i === 1, bottomLayerMat, false, GarmentLayer.Bottom));
         }
       } catch (e) {
         console.warn(`Failed bottom${i}.drc`, e);
@@ -504,7 +561,7 @@ export class MessengerSkinnedPlayer {
       try {
         const geo = await this.client.load(`/assets/avatar/accessories/shoes${i}.drc`);
         if (geo) {
-          this.shoesMeshes.push(bindAccessory(geo, i === 1));
+          this.shoesMeshes.push(bindAccessory(geo, i === 1, bottomLayerMat, false, GarmentLayer.Bottom));
         }
       } catch (e) {
         console.warn(`Failed shoes${i}.drc`, e);
@@ -569,6 +626,8 @@ export class MessengerSkinnedPlayer {
       mesh.userData.__origMat = mesh.material;
     }
     mesh.material = spec ? getCustomOutfitMaterial(spec) : (mesh.userData.__origMat as THREE.Material);
+    const layer = (mesh.userData.__garmentLayer as GarmentLayer | undefined) ?? GarmentLayer.Body;
+    applyGarmentLayerToObject(mesh, layer);
   }
 
   public setWardrobe(selection: WardrobeSelection): void {
