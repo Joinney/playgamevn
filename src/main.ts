@@ -201,11 +201,12 @@ async function syncAdminCatalogLive(notifyToast: boolean): Promise<void> {
   if (!supabase.isConfigured() || adminSyncInFlight) return;
   adminSyncInFlight = true;
   try {
-    const [cats, rows] = await Promise.all([
+    const [cats, rows, vehicles] = await Promise.all([
       supabase.fetchWardrobeCategories(),
-      supabase.fetchWardrobeCatalog()
+      supabase.fetchWardrobeCatalog(),
+      supabase.fetchVehicles()
     ]);
-    const nextHash = JSON.stringify({ cats, rows });
+    const nextHash = JSON.stringify({ cats, rows, vehicles });
     if (nextHash === lastAdminCatalogHash) return;
     const isUpdateAfterBoot = lastAdminCatalogHash !== '';
     lastAdminCatalogHash = nextHash;
@@ -217,8 +218,11 @@ async function syncAdminCatalogLive(notifyToast: boolean): Promise<void> {
       customOutfitRegistry.registerFromCatalogRows(rows);
       wardrobeDrawer.setRemoteCatalog(rows);
     }
+    if (vehicles.length > 0) {
+      vehicleDrawer.setRemoteVehicles(vehicles);
+    }
     if (isUpdateAfterBoot && notifyToast) {
-      ui.showEnvironmentToast('🔄 Tủ đồ vừa được cập nhật realtime từ Admin!');
+      ui.showEnvironmentToast('🔄 Dữ liệu từ Admin vừa được cập nhật realtime!');
     }
   } finally {
     adminSyncInFlight = false;

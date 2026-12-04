@@ -1,8 +1,25 @@
 import { SKIFF_COLORWAYS } from '../data/catalog';
 import { FishingController } from '../game/FishingController';
+import { VehicleCatalogRow } from '../net/SupabaseService';
 import { SkiffColorwayId } from '../types';
 
 type VehicleTab = 'boat' | 'land';
+
+function isImgUrl(val: string | null | undefined): boolean {
+  if (!val) return false;
+  const s = val.trim();
+  return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('/') || s.startsWith('data:image/');
+}
+
+function makeLandVehicleSvg(mainHex: string, accentHex: string): string {
+  return `<svg viewBox="0 0 64 64" width="54" height="54" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="17" cy="43" r="10" fill="none" stroke="#1e293b" stroke-width="3.2"/>
+    <circle cx="47" cy="43" r="10" fill="none" stroke="#1e293b" stroke-width="3.2"/>
+    <path d="M17 43 L28 26 L44 26 L47 43 M28 26 L34 43 L17 43" fill="none" stroke="${mainHex}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="23" y1="22" x2="31" y2="22" stroke="${accentHex}" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M41 20 L48 20 L44 26" fill="none" stroke="#1e293b" stroke-width="2.8" stroke-linecap="round"/>
+  </svg>`;
+}
 
 function makeBoatSvg(hullHex: string, trimHex: string, accentHex: string): string {
   return `<svg viewBox="0 0 64 64" width="54" height="54" xmlns="http://www.w3.org/2000/svg">
@@ -26,8 +43,16 @@ export class VehicleDrawer {
   private panel: HTMLDivElement;
   private open = false;
   private activeTab: VehicleTab = 'boat';
+  private remoteVehicles: VehicleCatalogRow[] | null = null;
 
   public onOpenChanged?: (open: boolean) => void;
+
+  public setRemoteVehicles(rows: VehicleCatalogRow[]): void {
+    this.remoteVehicles = rows && rows.length > 0 ? rows : null;
+    if (this.open) {
+      this.render();
+    }
+  }
 
   constructor(
     private controller: FishingController,
@@ -76,14 +101,37 @@ export class VehicleDrawer {
     `;
 
     let bodyHtml = '';
-    if (this.activeTab === 'boat') {
-      const discovered = this.controller.getDiscoveredCount();
+    const discovered = this.controller.getDiscoveredCount();
+    const remoteList = this.remoteVehicles
+      ? this.remoteVehicles.filter((v) => v.loai === this.activeTab)
+      : null;
+
+    if (remoteList && remoteList.length > 0) {
+      bodyHtml = remoteList
+        .map((v) => {
+          const isEq = this.activeTab === 'boat' && v.colorway_id === equippedId;
+          const locked = discovered < (v.mo_khoa_so_loai || 0);
+          const art = isImgUrl(v.anh_url)
+            ? `<img src="${v.anh_url}" alt="${v.ten}" referrerpolicy="no-referrer" style="width:62px;height:62px;object-fit:contain;border-radius:10px;" />`
+            : v.loai === 'boat'
+              ? makeBoatSvg(v.mau_chinh || '#c94538', v.mau_phu || '#f3efe4', v.mau_nhan || '#1d3342')
+              : makeLandVehicleSvg(v.mau_chinh || '#0ea5e9', v.mau_phu || '#f59e0b');
+          const tip = v.mo_ta ? `${v.ten} — ${v.mo_ta}` : v.ten;
+          return `
+            <button type="button" class="wd-item-card ${isEq ? 'equipped' : ''}" data-veh-id="${v.ma_phuong_tien}" data-veh-type="${v.loai}" data-boat="${v.colorway_id}" data-unlock="${v.mo_khoa_so_loai || 0}" data-name="${v.ten}" ${locked ? 'style="opacity:0.65;"' : ''} title="${tip}">
+              ${isEq ? '<span class="wd-equipped-badge">Đang dùng</span>' : locked ? `<span class="wd-equipped-badge" style="background:#475569;">🔒 ${v.mo_khoa_so_loai} loài</span>` : ''}
+              <div class="wd-item-art">${art}</div>
+              <div class="wd-item-name">${v.ten}</div>
+            </button>`;
+        })
+        .join('');
+    } else if (this.activeTab === 'boat') {
       bodyHtml = SKIFF_COLORWAYS.map((cw) => {
         const isEq = cw.id === equippedId;
         const locked = discovered < cw.unlockSpecies;
         const art = makeBoatSvg(cw.swatchTop, cw.swatchMid, cw.swatchBot);
         return `
-          <button type="button" class="wd-item-card ${isEq ? 'equipped' : ''}" data-boat="${cw.id}" ${locked ? 'style="opacity:0.65;"' : ''} title="${cw.description}">
+          <button type="button" class="wd-item-card ${isEq ? 'equipped' : ''}" data-veh-type="boat" data-boat="${cw.id}" data-unlock="${cw.unlockSpecies}" data-name="${cw.name}" ${locked ? 'style="opacity:0.65;"' : ''} title="${cw.description}">
             ${isEq ? '<span class="wd-equipped-badge">Đang dùng</span>' : locked ? `<span class="wd-equipped-badge" style="background:#475569;">🔒 ${cw.unlockSpecies} loài</span>` : ''}
             <div class="wd-item-art">${art}</div>
             <div class="wd-item-name">${cw.name}</div>
@@ -93,8 +141,8 @@ export class VehicleDrawer {
       bodyHtml = `
         <div style="grid-column:1 / -1;padding:28px 16px;text-align:center;color:#334155;font-weight:700;font-size:13px;background:rgba(255,255,255,0.55);border-radius:14px;border:1.5px dashed rgba(51,65,85,0.25);">
           <div style="font-size:34px;margin-bottom:8px;">🚲 🛵</div>
-          Xe đạp & xe dạo làng ven hồ đang được chuẩn bị!<br/>
-          <span style="font-weight:500;font-size:12px;color:#64748b;">Hiện tại bạn có thể chọn màu Thuyền ở tab bên cạnh.</span>
+          Chưa có xe trên bờ nào trong bảng <code>vehicles</code>.<br/>
+          <span style="font-weight:500;font-size:12px;color:#64748b;">Admin có thể thêm Xe trên bờ trực tiếp tại /admin/dashboard!</span>
         </div>
       `;
     }
@@ -133,14 +181,20 @@ export class VehicleDrawer {
 
     this.panel.querySelectorAll<HTMLButtonElement>('.wd-item-card[data-boat]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const vehType = btn.dataset.vehType || 'boat';
         const boatId = btn.dataset.boat as SkiffColorwayId;
-        const found = SKIFF_COLORWAYS.find((c) => c.id === boatId);
-        if (found && this.controller.getDiscoveredCount() < found.unlockSpecies) {
-          this.showToast(`🔒 Cần câu đủ ${found.unlockSpecies} loài cá để mở khóa ${found.name}!`);
+        const unlockNeed = Number(btn.dataset.unlock || 0);
+        const name = btn.dataset.name || boatId;
+        if (this.controller.getDiscoveredCount() < unlockNeed) {
+          this.showToast(`🔒 Cần câu đủ ${unlockNeed} loài cá để mở khóa ${name}!`);
           return;
         }
-        this.controller.equipColorway(boatId);
-        this.showToast(`⛵ Đã chọn phương tiện: ${found?.name ?? boatId}`);
+        if (vehType === 'boat') {
+          this.controller.equipColorway(boatId);
+          this.showToast(`⛵ Đã chọn phương tiện: ${name}`);
+        } else {
+          this.showToast(`🚲 Đã chọn: ${name}`);
+        }
         this.render();
       });
     });

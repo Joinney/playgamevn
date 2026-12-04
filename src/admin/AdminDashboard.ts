@@ -2,13 +2,14 @@ import {
   AdminCategoryRow,
   AdminPlayerRow,
   AdminService,
+  AdminVehicleRow,
   AdminWardrobeItemRow,
   AdminWardrobeTable,
   WARDROBE_TABLE_META
 } from './AdminService';
 import { OutfitDesignerStudio } from './OutfitDesignerStudio';
 
-type SectionId = 'overview' | 'designer' | 'wardrobe' | 'categories' | 'players';
+type SectionId = 'overview' | 'designer' | 'wardrobe' | 'vehicles' | 'categories' | 'players';
 
 function esc(val: string | number | null | undefined): string {
   return String(val ?? '')
@@ -33,6 +34,7 @@ export class AdminDashboard {
 
   private categories: AdminCategoryRow[] = [];
   private players: AdminPlayerRow[] = [];
+  private vehicles: AdminVehicleRow[] = [];
   private tableData: Record<AdminWardrobeTable, AdminWardrobeItemRow[]> = {
     wardrobe_tops: [],
     wardrobe_bags: [],
@@ -50,6 +52,12 @@ export class AdminDashboard {
     table: AdminWardrobeTable;
     isNew: boolean;
     row: Omit<AdminWardrobeItemRow, 'ngay_tao'>;
+  } | null = null;
+
+  /** Full-page Detail & Edit view for a vehicle */
+  private detailVehicle: {
+    isNew: boolean;
+    row: Omit<AdminVehicleRow, 'ngay_tao'>;
   } | null = null;
 
   private designer: OutfitDesignerStudio;
@@ -84,13 +92,15 @@ export class AdminDashboard {
 
   private async reloadAll(): Promise<void> {
     try {
-      const [cats, players, ...tables] = await Promise.all([
+      const [cats, players, vehicles, ...tables] = await Promise.all([
         this.service.listCategories(),
         this.service.listPlayers(),
+        this.service.listVehicles(),
         ...WARDROBE_TABLE_META.map((m) => this.service.listWardrobeTable(m.table))
       ]);
       this.categories = cats;
       this.players = players;
+      this.vehicles = vehicles;
       WARDROBE_TABLE_META.forEach((m, idx) => {
         this.tableData[m.table] = tables[idx] ?? [];
       });
@@ -98,6 +108,168 @@ export class AdminDashboard {
     } catch (err) {
       this.setToast(err instanceof Error ? err.message : 'Lỗi tải dữ liệu từ Supabase.', true);
     }
+  }
+
+  private openVehicleDetail(existing?: AdminVehicleRow): void {
+    const nextOrder = this.vehicles.length > 0 ? Math.max(...this.vehicles.map((v) => v.thu_tu)) + 1 : 1;
+    const nextCode = `THUYEN_${String(nextOrder).padStart(2, '0')}`;
+    this.section = 'vehicles';
+    this.detailItem = null;
+    this.toastMsg = '';
+    this.detailVehicle = {
+      isNew: !existing,
+      row: existing
+        ? {
+            ma_phuong_tien: existing.ma_phuong_tien,
+            loai: existing.loai,
+            colorway_id: existing.colorway_id,
+            ten: existing.ten,
+            anh_url: existing.anh_url,
+            model_url: existing.model_url,
+            mau_chinh: existing.mau_chinh,
+            mau_phu: existing.mau_phu,
+            mau_nhan: existing.mau_nhan,
+            toc_do: existing.toc_do,
+            mo_khoa_so_loai: existing.mo_khoa_so_loai,
+            gia: existing.gia,
+            mo_ta: existing.mo_ta,
+            dang_mo: existing.dang_mo,
+            thu_tu: existing.thu_tu
+          }
+        : {
+            ma_phuong_tien: nextCode,
+            loai: 'boat',
+            colorway_id: 'classic-cedar',
+            ten: '',
+            anh_url: null,
+            model_url: null,
+            mau_chinh: '#c94538',
+            mau_phu: '#f3efe4',
+            mau_nhan: '#1d3342',
+            toc_do: 1.0,
+            mo_khoa_so_loai: 0,
+            gia: 0,
+            mo_ta: '',
+            dang_mo: true,
+            thu_tu: nextOrder
+          }
+    };
+    this.render();
+  }
+
+  private renderVehicleDetailView(): string {
+    const d = this.detailVehicle!;
+    const r = d.row;
+    const hasImg = isImgUrl(r.anh_url);
+    return `
+      <div class="admin-panel">
+        <div class="admin-toolbar">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="btn-veh-back">← Quay lại danh sách</button>
+            <strong style="font-size:15px;">
+              ${d.isNew ? '➕ Thêm Phương Tiện mới' : `⛵ Chỉnh Sửa Phương Tiện: ${esc(r.ten || r.ma_phuong_tien)}`}
+            </strong>
+            <code style="font-size:12px;color:#7dd3fc;">public.vehicles</code>
+          </div>
+          ${
+            !d.isNew
+              ? `<button type="button" class="admin-btn admin-btn-danger admin-btn-sm" id="btn-veh-detail-del">🗑️ Xóa phương tiện</button>`
+              : ''
+          }
+        </div>
+        <div class="admin-detail-grid">
+          <div class="admin-preview-card">
+            <div style="font-size:12px;font-weight:700;color:#7dd3fc;text-transform:uppercase;letter-spacing:0.05em;">
+              Ảnh xem trước trong Gara
+            </div>
+            <div class="admin-preview-box" id="veh-preview-box">
+              ${
+                hasImg
+                  ? `<img src="${esc(r.anh_url)}" alt="${esc(r.ten)}" referrerpolicy="no-referrer" />`
+                  : `<div class="admin-preview-placeholder">${r.loai === 'boat' ? '⛵' : '🚲'}</div>`
+              }
+            </div>
+            <div class="admin-preview-meta" id="veh-img-status">
+              ${hasImg ? '🔗 Đang hiển thị ảnh từ link' : 'Chưa có ảnh — dán link hoặc upload ảnh'}
+            </div>
+            <label class="admin-btn admin-btn-primary admin-btn-sm" style="width:100%;cursor:pointer;text-align:center;">
+              📤 Upload ảnh phương tiện
+              <input type="file" id="veh-img-file" accept="image/*" style="display:none;" />
+            </label>
+          </div>
+          <form id="detail-vehicle-form" class="admin-form-grid">
+            <div class="admin-field">
+              <label>Mã phương tiện (PK)</label>
+              <input class="admin-input" name="ma_phuong_tien" required value="${esc(r.ma_phuong_tien)}" ${d.isNew ? '' : 'readonly'} />
+            </div>
+            <div class="admin-field">
+              <label>Loại phương tiện (loai)</label>
+              <select class="admin-select" name="loai">
+                <option value="boat" ${r.loai === 'boat' ? 'selected' : ''}>⛵ Thuyền (boat)</option>
+                <option value="land" ${r.loai === 'land' ? 'selected' : ''}>🚲 Xe trên bờ (land)</option>
+              </select>
+            </div>
+            <div class="admin-field full">
+              <label>Tên phương tiện (ten)</label>
+              <input class="admin-input" name="ten" required placeholder="VD: Thuyền Gỗ Tuyết Tùng" value="${esc(r.ten)}" />
+            </div>
+            <div class="admin-field">
+              <label>Mã màu / Model 3D (colorway_id)</label>
+              <input class="admin-input" name="colorway_id" required value="${esc(r.colorway_id)}" placeholder="classic-cedar, sage-pine, midnight-indigo, sunset-ochre" />
+            </div>
+            <div class="admin-field">
+              <label>Tốc độ (toc_do)</label>
+              <input type="number" step="0.1" min="0.5" max="3" class="admin-input" name="toc_do" value="${r.toc_do}" />
+            </div>
+            <div class="admin-field full">
+              <label>Link ảnh phương tiện (anh_url)</label>
+              <input class="admin-input" name="anh_url" id="veh-anh-url" placeholder="https://..." value="${esc(r.anh_url || '')}" />
+            </div>
+            <div class="admin-field full">
+              <label>Link file 3D / JSON (model_url — tùy chọn)</label>
+              <input class="admin-input" name="model_url" placeholder="/assets/models/..." value="${esc(r.model_url || '')}" />
+            </div>
+            <div class="admin-field">
+              <label>Màu chính (mau_chinh)</label>
+              <input type="color" class="admin-input" name="mau_chinh" value="${esc(r.mau_chinh || '#c94538')}" style="height:40px;padding:4px;" />
+            </div>
+            <div class="admin-field">
+              <label>Màu phụ (mau_phu)</label>
+              <input type="color" class="admin-input" name="mau_phu" value="${esc(r.mau_phu || '#f3efe4')}" style="height:40px;padding:4px;" />
+            </div>
+            <div class="admin-field">
+              <label>Màu nhấn (mau_nhan)</label>
+              <input type="color" class="admin-input" name="mau_nhan" value="${esc(r.mau_nhan || '#1d3342')}" style="height:40px;padding:4px;" />
+            </div>
+            <div class="admin-field">
+              <label>Yêu cầu số loài cá mở khóa</label>
+              <input type="number" min="0" class="admin-input" name="mo_khoa_so_loai" value="${r.mo_khoa_so_loai}" />
+            </div>
+            <div class="admin-field">
+              <label>Giá bán (xu)</label>
+              <input type="number" min="0" class="admin-input" name="gia" value="${r.gia}" />
+            </div>
+            <div class="admin-field">
+              <label>Thứ tự (thu_tu)</label>
+              <input type="number" class="admin-input" name="thu_tu" value="${r.thu_tu}" />
+            </div>
+            <div class="admin-field full">
+              <label>Mô tả (mo_ta)</label>
+              <textarea class="admin-textarea" name="mo_ta" rows="2">${esc(r.mo_ta || '')}</textarea>
+            </div>
+            <div class="admin-field full">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="checkbox" name="dang_mo" ${r.dang_mo ? 'checked' : ''} />
+                <span>Hiển thị phương tiện này trong Gara game (dang_mo = true)</span>
+              </label>
+            </div>
+            <div class="full" style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
+              <button type="button" class="admin-btn admin-btn-ghost" id="btn-veh-cancel">Hủy</button>
+              <button type="submit" class="admin-btn admin-btn-primary">💾 Lưu phương tiện lên Supabase</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
   }
 
   private openItemDetail(table: AdminWardrobeTable, existing?: AdminWardrobeItemRow): void {
@@ -516,6 +688,70 @@ export class AdminDashboard {
         </div>`;
     }
 
+    if (this.detailVehicle) {
+      bodyHtml = this.renderVehicleDetailView();
+    } else if (this.section === 'vehicles' && !this.detailItem) {
+      const vRows = this.vehicles
+        .map(
+          (v) => `
+          <tr>
+            <td>
+              ${
+                isImgUrl(v.anh_url)
+                  ? `<img class="admin-thumb" src="${esc(v.anh_url)}" alt="${esc(v.ten)}" referrerpolicy="no-referrer" />`
+                  : `<span class="admin-swatch" style="background:${esc(v.mau_chinh || '#c94538')};"></span>`
+              }
+            </td>
+            <td><strong>${esc(v.ma_phuong_tien)}</strong></td>
+            <td>${esc(v.ten)}</td>
+            <td>${v.loai === 'boat' ? '⛵ Thuyền' : '🚲 Xe trên bờ'}</td>
+            <td><code style="font-size:12px;color:#7dd3fc;">${esc(v.colorway_id)}</code></td>
+            <td>${v.mo_khoa_so_loai} loài</td>
+            <td>${v.gia}</td>
+            <td><span class="admin-pill ${v.dang_mo ? 'open' : 'closed'}">${v.dang_mo ? 'Đang mở' : 'Đang ẩn'}</span></td>
+            <td>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" data-veh-edit="${esc(v.ma_phuong_tien)}">✏️ Sửa</button>
+                <button type="button" class="admin-btn admin-btn-danger admin-btn-sm" data-veh-del="${esc(v.ma_phuong_tien)}">🗑️</button>
+              </div>
+            </td>
+          </tr>`
+        )
+        .join('');
+
+      bodyHtml = `
+        <div class="admin-panel">
+          <div class="admin-toolbar">
+            <div>
+              <strong style="font-size:15px;">⛵ Quản lý Phương Tiện (<code>public.vehicles</code>)</strong>
+              <div style="font-size:12px;color:#94a3b8;margin-top:2px;">Thêm/sửa thuyền hoặc xe mới sẽ đồng bộ realtime sang nút Phương Tiện trong game!</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="admin-btn admin-btn-ghost admin-btn-sm" id="btn-refresh-all">🔄 Tải lại</button>
+              <button type="button" class="admin-btn admin-btn-primary admin-btn-sm" id="btn-add-vehicle">➕ Thêm Phương Tiện</button>
+            </div>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Ảnh</th>
+                  <th>Mã (PK)</th>
+                  <th>Tên phương tiện</th>
+                  <th>Loại</th>
+                  <th>Colorway / Model</th>
+                  <th>Mở khóa</th>
+                  <th>Giá</th>
+                  <th>Trạng thái</th>
+                  <th>Hành động</th>
+                </tr>
+              </thead>
+              <tbody>${vRows || '<tr><td colspan="9" style="text-align:center;color:#94a3b8;padding:24px;">Chưa có dữ liệu — hãy chạy file supabase/vehicles.sql trong Supabase SQL Editor hoặc bấm Thêm Phương Tiện!</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
     this.root.innerHTML = `
       <div class="admin-shell">
         <aside class="admin-sidebar">
@@ -527,11 +763,12 @@ export class AdminDashboard {
             </div>
           </div>
           <nav class="admin-nav">
-            <button type="button" class="admin-nav-btn ${this.section === 'overview' && !this.detailItem ? 'active' : ''}" data-sec="overview">📊 Tổng quan</button>
-            <button type="button" class="admin-nav-btn ${this.section === 'designer' && !this.detailItem ? 'active' : ''}" data-sec="designer">🎨 Thiết Kế Đồ 3D (JSON)</button>
-            <button type="button" class="admin-nav-btn ${this.section === 'wardrobe' || this.detailItem ? 'active' : ''}" data-sec="wardrobe">👕 Quản lý Tủ Đồ (7 bảng)</button>
-            <button type="button" class="admin-nav-btn ${this.section === 'categories' && !this.detailItem ? 'active' : ''}" data-sec="categories">📂 Danh Mục Tủ Đồ</button>
-            <button type="button" class="admin-nav-btn ${this.section === 'players' && !this.detailItem ? 'active' : ''}" data-sec="players">👥 Người Chơi & Role</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'overview' && !this.detailItem && !this.detailVehicle ? 'active' : ''}" data-sec="overview">📊 Tổng quan</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'designer' && !this.detailItem && !this.detailVehicle ? 'active' : ''}" data-sec="designer">🎨 Thiết Kế Đồ 3D (JSON)</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'wardrobe' || this.detailItem ? 'active' : ''}" data-sec="wardrobe">👕 Quản lý Tủ Đồ (9 bảng)</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'vehicles' || this.detailVehicle ? 'active' : ''}" data-sec="vehicles">⛵ Quản lý Phương Tiện</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'categories' && !this.detailItem && !this.detailVehicle ? 'active' : ''}" data-sec="categories">📂 Danh Mục Tủ Đồ</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'players' && !this.detailItem && !this.detailVehicle ? 'active' : ''}" data-sec="players">👥 Người Chơi & Role</button>
           </nav>
           <div style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
             <a href="/" class="admin-btn admin-btn-ghost admin-btn-sm" style="text-decoration:none;">🎮 Về trang Game</a>
@@ -602,6 +839,7 @@ export class AdminDashboard {
     this.root.querySelectorAll<HTMLButtonElement>('[data-sec]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.detailItem = null;
+        this.detailVehicle = null;
         this.section = btn.dataset.sec as SectionId;
         this.toastMsg = '';
         this.render();
@@ -839,6 +1077,105 @@ export class AdminDashboard {
           await this.reloadAll();
         } catch (err) {
           this.setToast(err instanceof Error ? err.message : 'Lỗi lưu dữ liệu.', true);
+        }
+      });
+    }
+
+    // ---- Vehicles list & detail event handlers ----
+    this.root.querySelector('#btn-add-vehicle')?.addEventListener('click', () => {
+      this.openVehicleDetail();
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-veh-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const code = btn.dataset.vehEdit!;
+        const row = this.vehicles.find((v) => v.ma_phuong_tien === code);
+        if (row) this.openVehicleDetail(row);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-veh-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const code = btn.dataset.vehDel!;
+        if (!window.confirm(`Xóa phương tiện "${code}"?`)) return;
+        try {
+          await this.service.deleteVehicle(code);
+          this.setToast(`🗑️ Đã xóa phương tiện "${code}".`);
+          await this.reloadAll();
+        } catch (err) {
+          this.setToast(err instanceof Error ? err.message : 'Lỗi xóa phương tiện.', true);
+        }
+      });
+    });
+
+    if (this.detailVehicle) {
+      const goBackVeh = () => {
+        this.detailVehicle = null;
+        this.toastMsg = '';
+        this.render();
+      };
+      this.root.querySelector('#btn-veh-back')?.addEventListener('click', goBackVeh);
+      this.root.querySelector('#btn-veh-cancel')?.addEventListener('click', goBackVeh);
+      this.root.querySelector('#btn-veh-detail-del')?.addEventListener('click', async () => {
+        if (!this.detailVehicle) return;
+        const code = this.detailVehicle.row.ma_phuong_tien;
+        if (!window.confirm(`Xóa phương tiện "${code}"?`)) return;
+        try {
+          await this.service.deleteVehicle(code);
+          this.detailVehicle = null;
+          this.setToast(`🗑️ Đã xóa phương tiện "${code}".`);
+          await this.reloadAll();
+        } catch (err) {
+          this.setToast(err instanceof Error ? err.message : 'Lỗi xóa phương tiện.', true);
+        }
+      });
+
+      const fileInput = this.root.querySelector<HTMLInputElement>('#veh-img-file');
+      fileInput?.addEventListener('change', async () => {
+        const file = fileInput.files?.[0];
+        if (!file || !this.detailVehicle) return;
+        const status = this.root.querySelector<HTMLElement>('#veh-img-status');
+        const urlInput = this.root.querySelector<HTMLInputElement>('#veh-anh-url');
+        if (status) status.textContent = '⏳ Đang upload ảnh...';
+        try {
+          const uploadedUrl = await this.service.uploadVehicleImage(this.detailVehicle.row.ma_phuong_tien, file);
+          if (urlInput) urlInput.value = uploadedUrl;
+          this.detailVehicle.row.anh_url = uploadedUrl;
+          this.render();
+        } catch (err) {
+          if (status) status.textContent = `⚠️ ${err instanceof Error ? err.message : 'Lỗi upload ảnh'}`;
+        }
+      });
+
+      const vForm = this.root.querySelector<HTMLFormElement>('#detail-vehicle-form');
+      vForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!this.detailVehicle) return;
+        const fd = new FormData(vForm);
+        const payload: Omit<AdminVehicleRow, 'ngay_tao'> = {
+          ma_phuong_tien: String(fd.get('ma_phuong_tien') || '').trim(),
+          loai: (String(fd.get('loai') || 'boat') === 'land' ? 'land' : 'boat') as 'boat' | 'land',
+          colorway_id: String(fd.get('colorway_id') || 'classic-cedar').trim(),
+          ten: String(fd.get('ten') || '').trim(),
+          anh_url: String(fd.get('anh_url') || '').trim() || null,
+          model_url: String(fd.get('model_url') || '').trim() || null,
+          mau_chinh: String(fd.get('mau_chinh') || '#c94538').trim(),
+          mau_phu: String(fd.get('mau_phu') || '#f3efe4').trim(),
+          mau_nhan: String(fd.get('mau_nhan') || '#1d3342').trim(),
+          toc_do: Number(fd.get('toc_do') ?? 1.0),
+          mo_khoa_so_loai: Math.max(0, Number(fd.get('mo_khoa_so_loai') ?? 0)),
+          gia: Math.max(0, Number(fd.get('gia') ?? 0)),
+          mo_ta: String(fd.get('mo_ta') || '').trim() || null,
+          dang_mo: fd.get('dang_mo') === 'on',
+          thu_tu: Number(fd.get('thu_tu') ?? 0)
+        };
+        try {
+          await this.service.upsertVehicle(payload);
+          this.detailVehicle = null;
+          this.setToast(`✅ Đã lưu phương tiện "${payload.ma_phuong_tien}" thành công!`);
+          await this.reloadAll();
+        } catch (err) {
+          this.setToast(err instanceof Error ? err.message : 'Lỗi lưu phương tiện.', true);
         }
       });
     }

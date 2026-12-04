@@ -68,6 +68,24 @@ export interface WardrobeCatalogRow {
   thu_tu: number;
 }
 
+export interface VehicleCatalogRow {
+  ma_phuong_tien: string;
+  loai: 'boat' | 'land';
+  colorway_id: string;
+  ten: string;
+  anh_url: string | null;
+  model_url: string | null;
+  mau_chinh: string | null;
+  mau_phu: string | null;
+  mau_nhan: string | null;
+  toc_do: number;
+  mo_khoa_so_loai: number;
+  gia: number;
+  mo_ta: string | null;
+  dang_mo: boolean;
+  thu_tu: number;
+}
+
 const LOCAL_AVATAR_KEY = 'sanctuary_cove_local_avatar_v1';
 
 /**
@@ -555,6 +573,17 @@ export class SupabaseService {
     return data as WardrobeCatalogRow[];
   }
 
+  public async fetchVehicles(): Promise<VehicleCatalogRow[]> {
+    if (!this.client) return [];
+    const { data, error } = await this.client
+      .from('vehicles')
+      .select('ma_phuong_tien, loai, colorway_id, ten, anh_url, model_url, mau_chinh, mau_phu, mau_nhan, toc_do, mo_khoa_so_loai, gia, mo_ta, dang_mo, thu_tu')
+      .eq('dang_mo', true)
+      .order('thu_tu', { ascending: true });
+    if (error || !data) return [];
+    return data as VehicleCatalogRow[];
+  }
+
   /**
    * Refreshes the currently signed-in player's profile from Supabase (e.g. when Admin edits their name/role live).
    */
@@ -606,7 +635,7 @@ export class SupabaseService {
         localBc.onmessage = (ev) => {
           const data = ev.data as { event?: string; playerId?: string } | null;
           if (!data?.event) return;
-          if (data.event === 'catalog_changed') scheduleCatalog();
+          if (data.event === 'catalog_changed' || data.event === 'vehicles_changed') scheduleCatalog();
           else if (data.event === 'player_changed') schedulePlayer(data.playerId);
         };
       } catch {
@@ -625,12 +654,15 @@ export class SupabaseService {
         .on('broadcast', { event: 'catalog_changed' }, () => {
           scheduleCatalog();
         })
+        .on('broadcast', { event: 'vehicles_changed' }, () => {
+          scheduleCatalog();
+        })
         .on('broadcast', { event: 'player_changed' }, (msg) => {
           const payload = msg.payload as { playerId?: string } | undefined;
           schedulePlayer(payload?.playerId);
         });
 
-      for (const table of REALTIME_WARDROBE_TABLES) {
+      for (const table of [...REALTIME_WARDROBE_TABLES, 'vehicles'] as const) {
         rtChannel.on(
           'postgres_changes',
           { event: '*', schema: 'public', table },

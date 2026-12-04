@@ -77,6 +77,25 @@ export interface AdminPlayerRow {
   updated_at?: string;
 }
 
+export interface AdminVehicleRow {
+  ma_phuong_tien: string;
+  loai: 'boat' | 'land';
+  colorway_id: string;
+  ten: string;
+  anh_url: string | null;
+  model_url: string | null;
+  mau_chinh: string | null;
+  mau_phu: string | null;
+  mau_nhan: string | null;
+  toc_do: number;
+  mo_khoa_so_loai: number;
+  gia: number;
+  mo_ta: string | null;
+  dang_mo: boolean;
+  thu_tu: number;
+  ngay_tao?: string;
+}
+
 export interface AdminIdentity {
   user: User;
   profile: AdminPlayerRow;
@@ -132,7 +151,10 @@ export class AdminService {
    * Immediately broadcasts any Admin mutation to ALL connected game clients (same-browser tabs via
    * BroadcastChannel in <5ms + all devices globally via Supabase Realtime Broadcast in <100ms!).
    */
-  private notifyGameClients(event: 'catalog_changed' | 'player_changed', payload: Record<string, unknown> = {}): void {
+  private notifyGameClients(
+    event: 'catalog_changed' | 'player_changed' | 'vehicles_changed',
+    payload: Record<string, unknown> = {}
+  ): void {
     const msg = { event, ts: Date.now(), ...payload };
     try {
       this.localBroadcast?.postMessage(msg);
@@ -328,5 +350,49 @@ export class AdminService {
       .eq('id', id);
     if (error) throw new Error(error.message);
     this.notifyGameClients('player_changed', { playerId: id });
+  }
+
+  // ---- Vehicles CRUD (`public.vehicles`) ----
+  public async listVehicles(): Promise<AdminVehicleRow[]> {
+    if (!this.client) return [];
+    const { data, error } = await this.client
+      .from('vehicles')
+      .select('*')
+      .order('thu_tu', { ascending: true });
+    if (error) {
+      // Gracefully return empty if SQL migration hasn't been executed yet
+      console.warn('listVehicles warning:', error.message);
+      return [];
+    }
+    return (data ?? []) as AdminVehicleRow[];
+  }
+
+  public async upsertVehicle(row: Omit<AdminVehicleRow, 'ngay_tao'>): Promise<void> {
+    if (!this.client) throw new Error('Chưa kết nối Supabase');
+    const { error } = await this.client.from('vehicles').upsert(row, { onConflict: 'ma_phuong_tien' });
+    if (error) throw new Error(error.message);
+    this.notifyGameClients('vehicles_changed', { id: row.ma_phuong_tien });
+  }
+
+  public async deleteVehicle(maPhuongTien: string): Promise<void> {
+    if (!this.client) throw new Error('Chưa kết nối Supabase');
+    const { error } = await this.client.from('vehicles').delete().eq('ma_phuong_tien', maPhuongTien);
+    if (error) throw new Error(error.message);
+    this.notifyGameClients('vehicles_changed', { id: maPhuongTien, deleted: true });
+  }
+
+  public async uploadVehicleImage(maPhuongTien: string, file: File): Promise<string> {
+    if (!this.client) throw new Error('Chưa kết nối Supabase');
+    const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const safeId = maPhuongTien.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const path = `vehicles/${safeId}_${Date.now()}.${ext || 'png'}`;
+
+    const { error: uploadErr } = await this.client.storage
+      .from('wardrobe-images')
+      .upload(path, file, { upsert: true, contentType: file.type || 'image/png' });
+    if (uploadErr) throw new Error(uploadErr.message);
+
+    const { data } = this.client.storage.from('wardrobe-images').getPublicUrl(path);
+    return data.publicUrl;
   }
 }
