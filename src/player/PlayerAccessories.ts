@@ -1165,27 +1165,24 @@ export function createLongWavyChestnutHairGroup(
       let z = 0;
 
       if (v <= 0.34) {
-        // Upper skull dome: hugs head tightly (`1.045 * headR`), smooth center-part contour
+        // Upper skull dome: hugs head tightly (`1.045 * headR`), seated low & natural right on the skull
         const t = v / 0.34; // 0..1 from apex to ear/temple level
         const theta = t * (Math.PI * 0.52);
         const rBase = headR * (1.04 + 0.03 * Math.sin(theta));
-        // Subtle center-part crease at top crown
         const partDip = Math.exp(-Math.pow(sinP, 2) / 0.04) * (1 - t) * headR * 0.035;
-        // Soft vertical wave ribbing starting near ear level
         const rib = Math.sin(u * Math.PI * 7.0) * 0.004 * t;
         const r = rBase + rib;
         x = sinP * Math.sin(theta) * r;
-        y = Math.cos(theta) * r * 1.03 + headR * 0.12 - partDip;
+        y = Math.cos(theta) * r * 1.01 - headR * 0.02 - partDip;
         z = cosP * Math.sin(theta) * r - headR * 0.02;
       } else {
-        // Lower cascading wavy skirt (v: 0.34 -> 1.0): sleek S-waves hugging shoulders & tapering into a soft V/U back!
-        const t = (v - 0.34) / 0.66; // 0 (ear level) .. 1 (bottom tips)
+        // Lower cascading wavy skirt (v: 0.34 -> 1.0): sleek S-waves reaching mid-back in a soft V/U!
+        const t = (v - 0.34) / 0.66;
 
-        // Exact soft V/U length profile from Mặt Sau: longest at center back, slightly shorter at sides
-        const strandLen = headR * (2.55 - Math.pow(absU, 1.8) * 0.48);
-        // Subtle scalloped wavy bottom edge so tips look like natural layered locks (not a flat ruler cut!)
+        // Exact soft V/U length profile from Mặt Sau: reaches mid-back cleanly
+        const strandLen = headR * (3.15 - Math.pow(absU, 1.8) * 0.55);
         const tipScallop = Math.sin(u * Math.PI * 6.5) * 0.018 * Math.pow(t, 1.5);
-        y = headR * 0.10 - t * strandLen + tipScallop;
+        y = -headR * 0.04 - t * strandLen + tipScallop;
 
         // Sleek natural silhouette: gentle fullness around shoulders (t=0.45), then gently tucking INWARD at bottom (t=1.0)
         // matching Mặt Trái / Mặt Phải in reference image 4!
@@ -1229,65 +1226,67 @@ export function createLongWavyChestnutHairGroup(
   shellGeo.computeVertexNormals();
   addMesh(shellGeo);
 
-  // 2. Fitted Top-Front Crown Cap (closes the front hairline smoothly above the forehead)
-  const capGeo = new THREE.SphereGeometry(headR * 1.045, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.46);
+  // 2. Fitted Top-Front Crown Cap (seated low & snug right on the skull)
+  const capGeo = new THREE.SphereGeometry(headR * 1.05, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.50);
   const capPos = capGeo.attributes.position;
   for (let i = 0; i < capPos.count; i++) {
     const cx = capPos.getX(i);
     const cy = capPos.getY(i);
     const cz = capPos.getZ(i);
-    const partDip = Math.exp(-(cx * cx) / (headR * headR * 0.035)) * Math.max(0, cy / headR) * headR * 0.035;
-    capPos.setXYZ(i, cx, cy * 1.03 - partDip, cz - headR * 0.02);
+    const partDip = Math.exp(-(cx * cx) / (headR * headR * 0.035)) * Math.max(0, cy / headR) * headR * 0.03;
+    capPos.setXYZ(i, cx, cy * 1.01 - partDip, cz - headR * 0.02);
   }
   capGeo.computeVertexNormals();
   const capMesh = addMesh(capGeo);
-  capMesh.position.set(0, headR * 0.12, 0);
+  capMesh.position.set(0, -headR * 0.02, 0);
 
-  // 3. Delicate Forehead-Hugging Wispy Bangs (flat, thin, hugging headR * 1.02 — ZERO bulky bulge!)
+  // 3. Cute Wispy Forehead Bangs sweeping cleanly down to just above the eyebrows (matching Mặt Trước!)
   const bangConfigs = [
-    { x0: 0.0, x1: 0.012, drop: 0.34, zScale: 1.02, w: 0.016, th: 0.007 },
-    { x0: -0.022, x1: -0.044, drop: 0.32, zScale: 1.02, w: 0.018, th: 0.007 },
-    { x0: 0.022, x1: 0.044, drop: 0.32, zScale: 1.02, w: 0.018, th: 0.007 },
-    { x0: -0.048, x1: -0.088, drop: 0.24, zScale: 0.96, w: 0.022, th: 0.008 },
-    { x0: 0.048, x1: 0.088, drop: 0.24, zScale: 0.96, w: 0.022, th: 0.008 },
-    { x0: -0.075, x1: -0.125, drop: 0.08, zScale: 0.82, w: 0.025, th: 0.009 },
-    { x0: 0.075, x1: 0.125, drop: 0.08, zScale: 0.82, w: 0.025, th: 0.009 }
+    { x0: 0.0, x1: 0.008, drop: 0.08, zScale: 1.08, w: 0.020, th: 0.008 },
+    { x0: -0.020, x1: -0.038, drop: 0.07, zScale: 1.08, w: 0.024, th: 0.009 },
+    { x0: 0.020, x1: 0.038, drop: 0.07, zScale: 1.08, w: 0.024, th: 0.009 },
+    { x0: -0.044, x1: -0.078, drop: 0.04, zScale: 1.03, w: 0.028, th: 0.009 },
+    { x0: 0.044, x1: 0.078, drop: 0.04, zScale: 1.03, w: 0.028, th: 0.009 },
+    { x0: -0.068, x1: -0.112, drop: -0.06, zScale: 0.90, w: 0.030, th: 0.010 },
+    { x0: 0.068, x1: 0.112, drop: -0.06, zScale: 0.90, w: 0.030, th: 0.010 },
+    { x0: -0.090, x1: -0.135, drop: -0.22, zScale: 0.72, w: 0.030, th: 0.010 },
+    { x0: 0.090, x1: 0.135, drop: -0.22, zScale: 0.72, w: 0.030, th: 0.010 }
   ];
   for (const b of bangConfigs) {
     const pts = [
-      new THREE.Vector3(b.x0 * 0.35, headR * 1.06, headR * 0.22),
-      new THREE.Vector3(b.x0 * 0.85, headR * 0.88, headR * (b.zScale * 0.82)),
-      new THREE.Vector3((b.x0 + b.x1) * 0.58, headR * (0.56 + b.drop * 0.45), headR * b.zScale),
-      new THREE.Vector3(b.x1, headR * b.drop, headR * (b.zScale * 0.96))
+      new THREE.Vector3(b.x0 * 0.35, headR * 0.92, headR * 0.25),
+      new THREE.Vector3(b.x0 * 0.85, headR * 0.74, headR * (b.zScale * 0.86)),
+      new THREE.Vector3((b.x0 + b.x1) * 0.56, headR * (0.40 + b.drop * 0.5), headR * b.zScale),
+      new THREE.Vector3(b.x1, headR * b.drop, headR * (b.zScale * 0.97))
     ];
-    addMesh(buildSculptedHairLockGeometry(pts, b.w, b.th, 12, 6));
+    addMesh(buildSculptedHairLockGeometry(pts, b.w, b.th, 14, 6));
   }
 
   // 4. Slim Front Cheek & Shoulder-Draping S-Wave Locks (2 sleek ribbons per side matching Mặt Trước!)
   for (const side of [-1, 1] as const) {
-    // Inner cheek-framing wave draping neatly onto front collarbone
+    // Inner cheek-framing wave draping neatly over front collarbone/chest
     const ptsA: THREE.Vector3[] = [];
     for (let k = 0; k <= 7; k++) {
       const t = k / 7;
-      const wave = Math.sin(t * Math.PI * 2.4 + 0.3) * 0.014 * Math.sin(t * Math.PI * 0.9);
-      const x = side * headR * THREE.MathUtils.lerp(0.86, 1.08, Math.pow(t, 0.7)) + side * wave;
-      const y = headR * 0.72 - t * (headR * 2.55);
-      const z = headR * THREE.MathUtils.lerp(0.46, 0.42, t) + Math.cos(t * Math.PI * 2.2) * 0.010;
+      const wave = Math.sin(t * Math.PI * 2.5 + 0.3) * 0.015 * Math.sin(t * Math.PI * 0.9);
+      const x = side * headR * THREE.MathUtils.lerp(0.86, 1.12, Math.pow(t, 0.7)) + side * wave;
+      const y = headR * 0.58 - t * (headR * 3.05);
+      const z = headR * THREE.MathUtils.lerp(0.46, 0.40, t) + Math.cos(t * Math.PI * 2.3) * 0.011;
       ptsA.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsA, 0.028, 0.015, 18, 7));
+    addMesh(buildSculptedHairLockGeometry(ptsA, 0.030, 0.016, 18, 7));
 
-    // Outer shoulder wave cascading gracefully along the side of the upper arm
+    // Outer shoulder wave cascading gracefully along the upper arm
     const ptsB: THREE.Vector3[] = [];
     for (let k = 0; k <= 7; k++) {
       const t = k / 7;
-      const wave = Math.sin(t * Math.PI * 2.5 + 1.5) * 0.016 * Math.sin(t * Math.PI * 0.9);
-      const x = side * headR * THREE.MathUtils.lerp(0.98, 1.18, Math.sin(t * Math.PI * 0.75)) + side * wave;
-      const y = headR * 0.65 - t * (headR * 2.75);
-      const z = headR * THREE.MathUtils.lerp(0.18, 0.16, t) + Math.cos(t * Math.PI * 2.4 + 1.1) * 0.012;
+      const wave = Math.sin(t * Math.PI * 2.6 + 1.5) * 0.017 * Math.sin(t * Math.PI * 0.9);
+      const x = side * headR * THREE.MathUtils.lerp(0.98, 1.22, Math.sin(t * Math.PI * 0.75)) + side * wave;
+      const y = headR * 0.52 - t * (headR * 3.25);
+      const z = headR * THREE.MathUtils.lerp(0.18, 0.14, t) + Math.cos(t * Math.PI * 2.4 + 1.1) * 0.013;
       ptsB.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsB, 0.032, 0.018, 18, 7));
+    addMesh(buildSculptedHairLockGeometry(ptsB, 0.034, 0.018, 18, 7));
   }
 
   return g;
