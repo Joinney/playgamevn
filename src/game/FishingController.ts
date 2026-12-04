@@ -1987,11 +1987,18 @@ export class FishingController {
         this.skiff.setLocomotionMode('swimming', bx, 0, bz, boat.rotation.y);
         this.onToastMessage?.(
           hostRecalledBoat
-            ? `⛵ ${host.name} đã thu hồi thuyền máy — bạn đã chuyển sang bơi!`
+            ? `⛵ ${host.name} đã thu hồi thuyền — bạn đã chuyển sang bơi!`
             : '🚤 Chủ thuyền đã rời hồ — bạn đã chuyển sang bơi!'
         );
         this.onStateChanged?.();
         return;
+      }
+      // If the boat host switches between rowboat <-> motorboat while we are riding,
+      // immediately update our local seat layout (rowboat rear bench <-> motorboat front bench)!
+      const hostIsMotor = host.colorway === 'outboard-motorboat';
+      if (this.skiff.isMotorboat !== hostIsMotor) {
+        this.skiff.setColorway(host.colorway);
+        this.skiff.setBoatSeat(this.boatSeat);
       }
     }
 
