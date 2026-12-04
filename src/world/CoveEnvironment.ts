@@ -577,13 +577,22 @@ export class CoveEnvironment {
         t > 1.0 ? (Math.sin(x * 0.11 + 0.6) * Math.cos(z * 0.11 - 0.4) + 1.0) * (t - 1.0) * 0.65 : 0;
       let shoreH = Math.min(4.2, bankH + hillUndulation);
 
-      // Smoothly level the South / SW / SE inland terrace (y = 1.48) with NO ridge or dip:
-      // as soon as the sandy beach rises from water (y=0) to y=1.48, it levels cleanly onto the
-      // flat walkable Vietnamese promenade, park & village plateau!
-      if (z > 4.0 && dist > shoreRadius) {
-        const zBlend = THREE.MathUtils.smoothstep(z, 4.0, 14.0);
-        const flatShore = Math.min(shoreH, 1.48);
-        shoreH = THREE.MathUtils.lerp(shoreH, flatShore, zBlend);
+      // Clean, architectural 2-tier graded terrain across the South / SE / SW Village, Park & Villa Peninsula:
+      //  - Beach rise (0..4.2m): 0.0m -> 1.15m
+      //  - Lower Lakeside Promenade Terrace (4.2..9.8m): level y = 1.15m
+      //  - Landscaped Embankment (9.8..12.6m): smooth rise 1.15m -> 1.68m (with stone steps & retaining wall)
+      //  - Upper Village, Park & Player Villa Terrace (12.6..28.5m): level y = 1.68m
+      //  - Outer green backdrop hills (>28.5m): gentle natural rise
+      if (dist > shoreRadius && ang > 0.20 && ang < 2.74) {
+        const angBlend =
+          THREE.MathUtils.smoothstep(ang, 0.20, 0.36) *
+          (1.0 - THREE.MathUtils.smoothstep(ang, 2.52, 2.74));
+        const extraOut = dist - shoreRadius;
+        const beachRise = THREE.MathUtils.smoothstep(extraOut, 0.0, 4.2) * 1.15;
+        const terraceStep = THREE.MathUtils.smoothstep(extraOut, 9.8, 12.6) * 0.53;
+        const backHillRise = THREE.MathUtils.smoothstep(extraOut, 28.5, 39.0) * 2.1;
+        const gradedH = beachRise + terraceStep + backHillRise;
+        shoreH = THREE.MathUtils.lerp(shoreH, gradedH, angBlend);
       }
 
       h = Math.max(h, shoreH);

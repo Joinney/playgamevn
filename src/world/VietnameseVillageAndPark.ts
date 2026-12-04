@@ -27,6 +27,17 @@ export interface VillageBuildResult {
   getVillaExitSpawn: () => { x: number; y: number; z: number; yaw: number };
 }
 
+interface WalkablePad {
+  cx: number;
+  cz: number;
+  hx: number;
+  hz: number;
+  yaw: number;
+  yStart: number;
+  yEnd: number;
+  surface: 'wood' | 'rock';
+}
+
 /**
  * Procedural Vietnamese Terrazzo Sidewalk Tile texture (`gạch lát vỉa hè công viên Việt Nam`)
  */
@@ -37,7 +48,6 @@ export function createVietnameseSidewalkTexture(): THREE.CanvasTexture {
   c.height = size;
   const ctx = c.getContext('2d')!;
 
-  // Base mortar grout
   ctx.fillStyle = '#8b877d';
   ctx.fillRect(0, 0, size, size);
 
@@ -51,12 +61,10 @@ export function createVietnameseSidewalkTexture(): THREE.CanvasTexture {
       const w = step - 4;
       const h = step - 4;
 
-      // Alternate warm gray & subtle terracotta-tinted Vietnamese terrazzo tiles
       const alt = (gx + gy) % 2 === 0;
-      ctx.fillStyle = alt ? '#c9c2b4' : '#beb5a3';
+      ctx.fillStyle = alt ? '#cec7b8' : '#c2b9a7';
       ctx.fillRect(x, y, w, h);
 
-      // Subtle Vietnamese terrazzo geometric fan/cross grooves
       ctx.strokeStyle = 'rgba(92, 86, 76, 0.35)';
       ctx.lineWidth = 1.4;
       ctx.strokeRect(x + 4, y + 4, w - 8, h - 8);
@@ -68,7 +76,6 @@ export function createVietnameseSidewalkTexture(): THREE.CanvasTexture {
       ctx.lineTo(x + w - 2, y + h * 0.5);
       ctx.stroke();
 
-      // Tiny stone aggregate speckles
       for (let s = 0; s < 18; s++) {
         const sx = x + ((gx * 37 + gy * 19 + s * 29) % (w - 6)) + 3;
         const sy = y + ((gx * 17 + gy * 43 + s * 23) % (h - 6)) + 3;
@@ -95,7 +102,7 @@ export function createTerracottaTileTexture(): THREE.CanvasTexture {
   c.height = size;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#7b5848';
+  ctx.fillStyle = '#755344';
   ctx.fillRect(0, 0, size, size);
 
   const rows = 8;
@@ -112,14 +119,13 @@ export function createTerracottaTileTexture(): THREE.CanvasTexture {
       const h = rh - 4;
 
       const shade = ((r * 17 + col * 31) & 7) - 3;
-      const red = Math.min(255, Math.max(0, 178 + shade * 4));
-      const grn = Math.min(255, Math.max(0, 96 + shade * 3));
-      const blu = Math.min(255, Math.max(0, 72 + shade * 2));
+      const red = Math.min(255, Math.max(0, 180 + shade * 4));
+      const grn = Math.min(255, Math.max(0, 98 + shade * 3));
+      const blu = Math.min(255, Math.max(0, 74 + shade * 2));
       ctx.fillStyle = `rgb(${red},${grn},${blu})`;
       ctx.fillRect(x, y, w, h);
 
-      // Subtle warm highlight on top edge
-      ctx.fillStyle = 'rgba(255,220,195,0.16)';
+      ctx.fillStyle = 'rgba(255,222,198,0.18)';
       ctx.fillRect(x, y, w, 3);
     }
   }
@@ -132,7 +138,7 @@ export function createTerracottaTileTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Procedural Lush Realistic Grass & Soil Ground Texture (gives real blade & clover richness!)
+ * Procedural Lush Realistic Grass & Soil Ground Texture
  */
 export function createRealisticGrassTexture(): THREE.CanvasTexture {
   const size = 512;
@@ -141,11 +147,9 @@ export function createRealisticGrassTexture(): THREE.CanvasTexture {
   c.height = size;
   const ctx = c.getContext('2d')!;
 
-  // Rich natural base turf
   ctx.fillStyle = '#6da34e';
   ctx.fillRect(0, 0, size, size);
 
-  // Soft mossy/sunlit patches
   let seed = 1337;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -173,7 +177,6 @@ export function createRealisticGrassTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Crisp grass blade strokes & tiny wildflower/clover dots
   for (let i = 0; i < 2400; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -201,8 +204,9 @@ export function createRealisticGrassTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Builds the expanded Vietnamese lakeside hamlet (`xóm thôn`), tiled sidewalk promenade,
- * cozy clustered houses, stone benches, streetlamps, flamboyant trees, and lakeside park plaza!
+ * Builds the redesigned, seamlessly terraced Vietnamese lakeside village (`xóm thôn`),
+ * continuous zero-gap tiled promenade & brick alleys, grounded stone staircases & retaining walls,
+ * detailed traditional Vietnamese houses with verandas & balconies, and walkable lakeside park plaza!
  */
 export function buildVietnameseVillageAndPark(
   getGroundY: (x: number, z: number) => number,
@@ -216,21 +220,30 @@ export function buildVietnameseVillageAndPark(
   const windowMaterials: THREE.MeshBasicMaterial[] = [];
   const lampGlassMaterials: THREE.MeshBasicMaterial[] = [];
   const lampLights: THREE.PointLight[] = [];
+  const walkablePads: WalkablePad[] = [];
 
   const sidewalkTex = createVietnameseSidewalkTexture();
   const terracottaTex = createTerracottaTileTexture();
 
-  // Shared materials
-  const curbMat = new THREE.MeshStandardMaterial({ color: 0xd9d4c9, roughness: 0.85 });
-  const roofTileMat = new THREE.MeshStandardMaterial({ color: 0xb94732, roughness: 0.78 });
-  const roofTileDarkMat = new THREE.MeshStandardMaterial({ color: 0x993a28, roughness: 0.80 });
-  const awningBlueMat = new THREE.MeshStandardMaterial({ color: 0x3f788f, roughness: 0.72 });
-  const shutterGreenMat = new THREE.MeshStandardMaterial({ color: 0x2d6b4f, roughness: 0.72 });
-  const woodDoorMat = new THREE.MeshStandardMaterial({ color: 0x6b442a, roughness: 0.76 });
-  const fenceWallMat = new THREE.MeshStandardMaterial({ color: 0xede2cb, roughness: 0.86 });
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x2b3036, roughness: 0.55, metalness: 0.45 });
-  const benchStoneMat = new THREE.MeshStandardMaterial({ color: 0xc9c4b8, roughness: 0.82 });
+  // Shared realistic architectural materials
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c5, roughness: 0.84 });
+  const stoneWallMat = new THREE.MeshStandardMaterial({ color: 0xb7b0a2, roughness: 0.88 });
+  const graniteStepMat = new THREE.MeshStandardMaterial({ color: 0xc8c1b4, roughness: 0.80 });
+  const roofTileMat = new THREE.MeshStandardMaterial({ color: 0xbd4a34, roughness: 0.76 });
+  const roofTileDarkMat = new THREE.MeshStandardMaterial({ color: 0x9c3b28, roughness: 0.78 });
+  const eavesTrimMat = new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.84 });
+  const ridgeTimberMat = new THREE.MeshStandardMaterial({ color: 0x523420, roughness: 0.82 });
+  const awningBlueMat = new THREE.MeshStandardMaterial({ color: 0x3b768e, roughness: 0.72 });
+  const shutterGreenMat = new THREE.MeshStandardMaterial({ color: 0x2c6e4f, roughness: 0.72 });
+  const woodDoorMat = new THREE.MeshStandardMaterial({ color: 0x6d452a, roughness: 0.76 });
+  const pillarWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a4e30, roughness: 0.74 });
+  const fenceWallMat = new THREE.MeshStandardMaterial({ color: 0xefe5d0, roughness: 0.86 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a3036, roughness: 0.52, metalness: 0.48 });
+  const benchStoneMat = new THREE.MeshStandardMaterial({ color: 0xcbc6ba, roughness: 0.82 });
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x624938, roughness: 0.90 });
+  const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x3d7f3e, roughness: 0.88, flatShading: true });
+  const potMat = new THREE.MeshStandardMaterial({ color: 0xb85a3a, roughness: 0.80 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xd9a84e, roughness: 0.42, metalness: 0.65 });
 
   const sharedWindowMat = new THREE.MeshBasicMaterial({ color: 0x354b57 });
   windowMaterials.push(sharedWindowMat);
@@ -238,8 +251,20 @@ export function buildVietnameseVillageAndPark(
   const sharedLampGlassMat = new THREE.MeshBasicMaterial({ color: 0xffe49e });
   lampGlassMaterials.push(sharedLampGlassMat);
 
-  // Helper: Seamless continuous curved tiled sidewalk ribbon (CatmullRomCurve3)
-  // Conforms smoothly to terrain, zero overlapping boxes, zero Z-fighting, continuous tile UVs!
+  const sidewalkPathMat = new THREE.MeshStandardMaterial({
+    map: sidewalkTex,
+    roughness: 0.84,
+    metalness: 0.02
+  });
+  const terracottaPathMat = new THREE.MeshStandardMaterial({
+    map: terracottaTex,
+    roughness: 0.84,
+    metalness: 0.02
+  });
+
+  // =========================================================================
+  // HELPER 1: Continuous Grounded Tiled Path Ribbon (ZERO floating, ZERO side-tilt!)
+  // =========================================================================
   const buildTiledPath = (
     points: [number, number][],
     width: number,
@@ -251,24 +276,21 @@ export function buildVietnameseVillageAndPark(
     const ctrl = points.map(([px, pz]) => new THREE.Vector3(px, 0, pz));
     const curve = new THREE.CatmullRomCurve3(ctrl, false, 'centripetal', 0.45);
     const totalLen = curve.getLength();
-    const steps = Math.max(12, Math.ceil(totalLen / 0.65));
+    const steps = Math.max(12, Math.ceil(totalLen / 0.55));
 
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
-
     const curbPositions: number[] = [];
     const curbIndices: number[] = [];
 
     const halfW = width * 0.5;
-    const curbW = 0.16;
+    const curbW = withCurbs ? 0.17 : 0.07;
     const tileScale = useTerracotta ? 0.65 : 0.72;
     let accumLen = 0;
     let prevPt = curve.getPoint(0);
 
-    // Sample exact ground height at left & right edges so the sidewalk ALWAYS hugs the ground
-    // (+0.055m curb height — NEVER floating above the player!)
-    const samples: { x: number; z: number; nx: number; nz: number; yL: number; yR: number; dist: number }[] = [];
+    const samples: { x: number; z: number; nx: number; nz: number; yTop: number; dist: number }[] = [];
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const pt = curve.getPoint(t);
@@ -280,19 +302,26 @@ export function buildVietnameseVillageAndPark(
       const nx = -tan.z / tLen;
       const nz = tan.x / tLen;
 
-      const yL = getGroundY(pt.x + nx * halfW, pt.z + nz * halfW) + 0.055 + layerOffset;
-      const yR = getGroundY(pt.x - nx * halfW, pt.z - nz * halfW) + 0.055 + layerOffset;
-      samples.push({ x: pt.x, z: pt.z, nx, nz, yL, yR, dist: accumLen });
+      // Level cross-section across path width so sidewalks NEVER twist sideways on slopes!
+      const yC = getGroundY(pt.x, pt.z);
+      const yL = getGroundY(pt.x + nx * halfW, pt.z + nz * halfW);
+      const yR = getGroundY(pt.x - nx * halfW, pt.z - nz * halfW);
+      const yTop = Math.max(yC, (yL + yR) * 0.5) + 0.055 + layerOffset;
+      samples.push({ x: pt.x, z: pt.z, nx, nz, yTop, dist: accumLen });
+    }
+
+    // Smooth longitudinal heights gently (1 pass) so transitions are silky
+    for (let i = 1; i < steps; i++) {
+      samples[i].yTop = samples[i - 1].yTop * 0.22 + samples[i].yTop * 0.56 + samples[i + 1].yTop * 0.22;
     }
 
     for (let i = 0; i <= steps; i++) {
-      const { x, z, nx, nz, yL, yR, dist } = samples[i];
+      const { x, z, nx, nz, yTop, dist } = samples[i];
       const vCoord = dist * tileScale;
 
-      // Left & Right top vertices hugging exact ground height
-      positions.push(x + nx * halfW, yL, z + nz * halfW);
+      positions.push(x + nx * halfW, yTop, z + nz * halfW);
       uvs.push(0, vCoord);
-      positions.push(x - nx * halfW, yR, z - nz * halfW);
+      positions.push(x - nx * halfW, yTop, z - nz * halfW);
       uvs.push(width * tileScale, vCoord);
 
       if (i < steps) {
@@ -303,29 +332,25 @@ export function buildVietnameseVillageAndPark(
         indices.push(a, c, b, b, c, d);
       }
 
-      // Low, clean Vietnamese stone curbs (4cm lip above tile, extending 0.22m into ground)
-      const yCurbL = withCurbs ? yL + 0.035 : yL;
-      const yCurbR = withCurbs ? yR + 0.035 : yR;
-      const outer = halfW + (withCurbs ? curbW : 0.06);
+      // Deep grounded masonry curb skirt (-1.15m into earth — NEVER floats on any embankment!)
+      const yCurb = withCurbs ? yTop + 0.038 : yTop + 0.005;
+      const ySkirtBot = yTop - 1.15;
+      const outer = halfW + curbW;
 
       curbPositions.push(
-        // Left side (0, 1, 2)
-        x + nx * halfW, yCurbL, z + nz * halfW,
-        x + nx * outer, yCurbL, z + nz * outer,
-        x + nx * outer, yL - 0.22, z + nz * outer,
-        // Right side (3, 4, 5)
-        x - nx * halfW, yCurbR, z - nz * halfW,
-        x - nx * outer, yCurbR, z - nz * outer,
-        x - nx * outer, yR - 0.22, z - nz * outer
+        x + nx * halfW, yCurb, z + nz * halfW,
+        x + nx * outer, yCurb, z + nz * outer,
+        x + nx * outer, ySkirtBot, z + nz * outer,
+        x - nx * halfW, yCurb, z - nz * halfW,
+        x - nx * outer, yCurb, z - nz * outer,
+        x - nx * outer, ySkirtBot, z - nz * outer
       );
 
       if (i < steps) {
         const base = i * 6;
         const nxt = (i + 1) * 6;
-        // Left curb top + outer wall
         curbIndices.push(base + 0, base + 1, nxt + 0, base + 1, nxt + 1, nxt + 0);
         curbIndices.push(base + 1, base + 2, nxt + 1, base + 2, nxt + 2, nxt + 1);
-        // Right curb top + outer wall
         curbIndices.push(base + 3, nxt + 3, base + 4, base + 4, nxt + 3, nxt + 4);
         curbIndices.push(base + 4, nxt + 4, base + 5, base + 5, nxt + 4, nxt + 5);
       }
@@ -337,12 +362,7 @@ export function buildVietnameseVillageAndPark(
     pathGeo.setIndex(indices);
     pathGeo.computeVertexNormals();
 
-    const pathMat = new THREE.MeshStandardMaterial({
-      map: useTerracotta ? terracottaTex : sidewalkTex,
-      roughness: 0.84,
-      metalness: 0.02
-    });
-    const pathMesh = new THREE.Mesh(pathGeo, pathMat);
+    const pathMesh = new THREE.Mesh(pathGeo, useTerracotta ? terracottaPathMat : sidewalkPathMat);
     pathMesh.receiveShadow = true;
     group.add(pathMesh);
 
@@ -356,16 +376,188 @@ export function buildVietnameseVillageAndPark(
     group.add(curbMesh);
   };
 
-  // Helper: Vietnamese park streetlamp
+  // =========================================================================
+  // HELPER 2: Grounded Circular Stone Junction Medallion (seamless T-junctions!)
+  // =========================================================================
+  const addJunctionPlaza = (
+    x: number,
+    z: number,
+    radius: number,
+    useTerracotta: boolean,
+    yOverride?: number,
+    layerOffset = 0.025
+  ) => {
+    const yTop = (yOverride !== undefined ? yOverride : getGroundY(x, z)) + 0.055 + layerOffset;
+    const h = 1.2;
+    const slab = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius, radius + 0.14, h, 20),
+      useTerracotta ? terracottaPathMat : sidewalkPathMat
+    );
+    slab.position.set(x, yTop - h * 0.5, z);
+    slab.receiveShadow = true;
+    group.add(slab);
+
+    const rim = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius + 0.14, radius + 0.22, h - 0.03, 20),
+      curbMat
+    );
+    rim.position.set(x, yTop - 0.015 - (h - 0.03) * 0.5, z);
+    rim.receiveShadow = true;
+    group.add(rim);
+  };
+
+  // =========================================================================
+  // HELPER 3: Grounded Sculpted 3D Stone Staircase with Retaining Cheek Walls
+  //           Handles high <-> low terrain differences realistically (NEVER floating!)
+  // =========================================================================
+  const buildStoneStaircase = (
+    fromPt: [number, number],
+    toPt: [number, number],
+    width: number,
+    stepCount: number
+  ) => {
+    const [x0, z0] = fromPt;
+    const [x1, z1] = toPt;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.4) return;
+
+    const yaw = Math.atan2(dx, dz); // local +Z goes from `fromPt` -> `toPt`
+    const cx = (x0 + x1) * 0.5;
+    const cz = (z0 + z1) * 0.5;
+    const y0 = getGroundY(x0, z0) + 0.06;
+    const y1 = getGroundY(x1, z1) + 0.06;
+    const minBaseY = Math.min(y0, y1) - 1.25;
+
+    const stairGroup = new THREE.Group();
+    stairGroup.position.set(cx, 0, cz);
+    stairGroup.rotation.y = yaw;
+
+    const stepDepth = len / stepCount;
+    for (let i = 0; i < stepCount; i++) {
+      const t = (i + 0.5) / stepCount;
+      const stepTopY = THREE.MathUtils.lerp(y0, y1, (i + 1) / (stepCount + 0.25));
+      const localZ = -len * 0.5 + t * len;
+      const stepH = Math.max(0.2, stepTopY - minBaseY);
+
+      // Solid masonry tread anchored deep into terrain
+      const tread = new THREE.Mesh(
+        new THREE.BoxGeometry(width, stepH, stepDepth + 0.06),
+        graniteStepMat
+      );
+      tread.position.set(0, minBaseY + stepH * 0.5, localZ);
+      tread.castShadow = true;
+      tread.receiveShadow = true;
+      stairGroup.add(tread);
+
+      // Crisp overhanging stone nosing edge on each step
+      const nosing = new THREE.Mesh(
+        new THREE.BoxGeometry(width + 0.06, 0.045, stepDepth + 0.08),
+        curbMat
+      );
+      nosing.position.set(0, stepTopY - 0.015, localZ);
+      nosing.receiveShadow = true;
+      stairGroup.add(nosing);
+    }
+
+    // Left & Right stepped stone cheek retaining walls (`tường chắn đá 2 bên cầu thang`)
+    const wallW = 0.24;
+    const cheekSegs = Math.max(3, Math.floor(stepCount * 0.5));
+    const segLen = len / cheekSegs;
+    for (const side of [-1, 1]) {
+      const lx = side * (width * 0.5 + wallW * 0.5);
+      for (let s = 0; s < cheekSegs; s++) {
+        const f = (s + 0.5) / cheekSegs;
+        const wallTopY = THREE.MathUtils.lerp(y0, y1, f) + 0.24;
+        const wallH = Math.max(0.3, wallTopY - minBaseY);
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(wallW, wallH, segLen + 0.05),
+          stoneWallMat
+        );
+        wall.position.set(lx, minBaseY + wallH * 0.5, -len * 0.5 + f * len);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        stairGroup.add(wall);
+
+        const cap = new THREE.Mesh(
+          new THREE.BoxGeometry(wallW + 0.06, 0.06, segLen + 0.07),
+          curbMat
+        );
+        cap.position.set(lx, wallTopY + 0.02, -len * 0.5 + f * len);
+        cap.receiveShadow = true;
+        stairGroup.add(cap);
+      }
+    }
+
+    group.add(stairGroup);
+
+    // Register smooth walkable staircase ramp surface so player feet step cleanly!
+    walkablePads.push({
+      cx,
+      cz,
+      hx: width * 0.5 + 0.15,
+      hz: len * 0.5 + 0.25,
+      yaw,
+      yStart: y0,
+      yEnd: y1,
+      surface: 'rock'
+    });
+  };
+
+  // =========================================================================
+  // HELPER 4: Curved Terraced Stone Retaining Wall + Hedge along embankment
+  // =========================================================================
+  const buildTerraceRetainingWall = (angStart: number, angEnd: number, extraOut: number) => {
+    const segs = Math.max(4, Math.ceil(Math.abs(angEnd - angStart) / 0.08));
+    for (let i = 0; i < segs; i++) {
+      const a0 = THREE.MathUtils.lerp(angStart, angEnd, i / segs);
+      const a1 = THREE.MathUtils.lerp(angStart, angEnd, (i + 1) / segs);
+      const [x0, z0] = getShorePoint(a0, extraOut);
+      const [x1, z1] = getShorePoint(a1, extraOut);
+      const segLen = Math.hypot(x1 - x0, z1 - z0);
+      const yaw = Math.atan2(x1 - x0, z1 - z0);
+      const mx = (x0 + x1) * 0.5;
+      const mz = (z0 + z1) * 0.5;
+      const yTop = 1.76; // neatly caps the upper terrace (y = 1.68m)
+      const wallH = 1.25;
+
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.32, wallH, segLen + 0.08), stoneWallMat);
+      wall.position.set(mx, yTop - wallH * 0.5, mz);
+      wall.rotation.y = yaw;
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      group.add(wall);
+
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, segLen + 0.10), curbMat);
+      cap.position.set(mx, yTop + 0.04, mz);
+      cap.rotation.y = yaw;
+      cap.receiveShadow = true;
+      group.add(cap);
+
+      // Low trimmed tropical hedge tucked right behind the stone coping
+      const [hx, hz] = getShorePoint((a0 + a1) * 0.5, extraOut + 0.65);
+      const hedge = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, segLen * 0.92), hedgeMat);
+      hedge.position.set(hx, 1.68 + 0.18, hz);
+      hedge.rotation.y = yaw;
+      hedge.castShadow = true;
+      hedge.receiveShadow = true;
+      group.add(hedge);
+    }
+  };
+
+  // =========================================================================
+  // HELPER 5: Vintage Vietnamese Park Streetlamp
+  // =========================================================================
   const addStreetLamp = (x: number, z: number, addLight = false) => {
     const y = getGroundY(x, z);
     const lamp = new THREE.Group();
     lamp.position.set(x, y, z);
 
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.45, 8), ironMat);
-    base.position.y = 0.225;
-    base.castShadow = true;
-    lamp.add(base);
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.26, 0.65, 8), ironMat);
+    plinth.position.y = 0.08;
+    plinth.castShadow = true;
+    lamp.add(plinth);
 
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, 3.3, 8), ironMat);
     pole.position.y = 1.95;
@@ -385,7 +577,7 @@ export function buildVietnameseVillageAndPark(
     lamp.add(globe);
 
     if (addLight) {
-      const pt = new THREE.PointLight(0xffba63, 0.9, 13.5, 1.8);
+      const pt = new THREE.PointLight(0xffba63, 0.95, 14.0, 1.8);
       pt.position.set(0, 3.25, 0.56);
       lamp.add(pt);
       lampLights.push(pt);
@@ -395,28 +587,30 @@ export function buildVietnameseVillageAndPark(
     circleColliders.push({ x, z, r: 0.28 });
   };
 
-  // Helper: Classic Vietnamese stone park bench (`ghế đá công viên`)
+  // =========================================================================
+  // HELPER 6: Classic Vietnamese Stone Park Bench (`ghế đá công viên`)
+  // =========================================================================
   const addParkBench = (x: number, z: number, yaw: number) => {
     const y = getGroundY(x, z);
     const bench = new THREE.Group();
     bench.position.set(x, y, z);
     bench.rotation.y = yaw;
 
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.11, 0.52), benchStoneMat);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.11, 0.54), benchStoneMat);
     seat.position.set(0, 0.48, 0);
     seat.castShadow = true;
     seat.receiveShadow = true;
     bench.add(seat);
 
-    const back = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.42, 0.09), benchStoneMat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.42, 0.09), benchStoneMat);
     back.position.set(0, 0.74, -0.22);
     back.rotation.x = -0.16;
     back.castShadow = true;
     bench.add(back);
 
-    for (const lx of [-0.62, 0.62]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.44), benchStoneMat);
-      leg.position.set(lx, 0.23, 0);
+    for (const lx of [-0.64, 0.64]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.72, 0.46), benchStoneMat);
+      leg.position.set(lx, 0.10, 0);
       leg.castShadow = true;
       bench.add(leg);
     }
@@ -425,17 +619,19 @@ export function buildVietnameseVillageAndPark(
     boxColliders.push({ cx: x, cz: z, hx: 0.96, hz: 0.36, yaw });
   };
 
-  // Helper: Shady Vietnamese park tree (Flamboyant red `cây phượng` or lush green banyan)
+  // =========================================================================
+  // HELPER 7: Shady Vietnamese Park Tree (`cây phượng đỏ` / banyan)
+  // =========================================================================
   const addParkTree = (x: number, z: number, scale: number, isFlamboyant: boolean) => {
     const y = getGroundY(x, z);
     const tree = new THREE.Group();
     tree.position.set(x, y, z);
 
     const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18 * scale, 0.30 * scale, 2.5 * scale, 8),
+      new THREE.CylinderGeometry(0.18 * scale, 0.30 * scale, 2.7 * scale, 8),
       trunkMat
     );
-    trunk.position.y = 1.25 * scale;
+    trunk.position.y = 1.15 * scale;
     trunk.castShadow = true;
     tree.add(trunk);
 
@@ -469,17 +665,19 @@ export function buildVietnameseVillageAndPark(
       tree.add(puff);
     }
 
-    // Small raised stone tree planter ring (`bồn cây công viên`)
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.82, 0.24, 10), curbMat);
-    ring.position.y = 0.12;
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.86, 0.65, 10), curbMat);
+    ring.position.y = -0.08;
     ring.receiveShadow = true;
     tree.add(ring);
 
     group.add(tree);
-    circleColliders.push({ x, z, r: 0.78 });
+    circleColliders.push({ x, z, r: 0.80 });
   };
 
-  // Helper: Cozy Vietnamese village / town house (`nhà mái ngói đỏ / nhà ống xóm thôn`)
+  // =========================================================================
+  // HELPER 8: Detailed Realistic Vietnamese House (`nhà mái ngói hiên cột + ban công`)
+  //           Deep grounded foundation skirt (-1.4m) + private entry walkway to lane!
+  // =========================================================================
   const addVietnameseHouse = (
     x: number,
     z: number,
@@ -489,151 +687,314 @@ export function buildVietnameseVillageAndPark(
     h: number,
     wallHex: number,
     twoStory: boolean,
-    hasAwning: boolean,
-    hasGardenWall: boolean
+    hasGardenWall: boolean,
+    laneTargetPt?: [number, number]
   ) => {
     const y = getGroundY(x, z);
     const house = new THREE.Group();
     house.position.set(x, y, z);
     house.rotation.y = yaw;
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.86 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.85 });
 
-    // Raised foundation plinth
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.30, d + 0.24), curbMat);
-    plinth.position.y = 0.15;
+    // 1. Deep grounded stone foundation plinth (extends 1.4m below terrain -> ZERO floating!)
+    const plinthTop = 0.34;
+    const plinthH = 1.74;
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.32, plinthH, d + 0.32), stoneWallMat);
+    plinth.position.y = plinthTop - plinthH * 0.5;
     plinth.receiveShadow = true;
     house.add(plinth);
 
-    // Main plastered body
+    const plinthCap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.38, 0.08, d + 0.38), curbMat);
+    plinthCap.position.y = plinthTop - 0.02;
+    plinthCap.receiveShadow = true;
+    house.add(plinthCap);
+
+    // 2. Main plastered house body + corner pilasters
     const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-    body.position.y = 0.30 + h * 0.5;
+    body.position.y = plinthTop + h * 0.5;
     body.castShadow = true;
     body.receiveShadow = true;
     house.add(body);
 
-    // Traditional Vietnamese pitched terracotta roof (`mái ngói đỏ`)
-    const roofH = 1.45;
-    const roofGeo = new THREE.ConeGeometry(Math.hypot(w, d) * 0.56, roofH, 4);
+    for (const cx of [-w * 0.5, w * 0.5]) {
+      for (const cz of [-d * 0.5, d * 0.5]) {
+        const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.22, h + 0.04, 0.22), eavesTrimMat);
+        pilaster.position.set(cx, plinthTop + h * 0.5, cz);
+        house.add(pilaster);
+      }
+    }
+
+    // White horizontal cornice belt
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.28, 0.14, d + 0.28), eavesTrimMat);
+    cornice.position.y = plinthTop + h + 0.04;
+    cornice.castShadow = true;
+    house.add(cornice);
+
+    // 3. Layered Vietnamese terracotta pitched roof + ridge beam (`đòn nóc`) + finials
+    const roofH = 1.55;
+    const roofGeo = new THREE.ConeGeometry(Math.hypot(w, d) * 0.58, roofH, 4);
     roofGeo.rotateY(Math.PI / 4);
     const roof = new THREE.Mesh(roofGeo, twoStory ? roofTileDarkMat : roofTileMat);
-    roof.scale.set(w / Math.hypot(w, d) * 1.56, 1, d / Math.hypot(w, d) * 1.56);
-    roof.position.y = 0.30 + h + roofH * 0.5 - 0.05;
+    roof.scale.set((w / Math.hypot(w, d)) * 1.64, 1, (d / Math.hypot(w, d)) * 1.64);
+    roof.position.y = plinthTop + h + roofH * 0.5 + 0.02;
     roof.castShadow = true;
     roof.receiveShadow = true;
     house.add(roof);
 
-    // Wooden main front door (+Z face)
-    const door = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.05, 0.12), woodDoorMat);
-    door.position.set(0, 0.30 + 1.025, d * 0.5 + 0.02);
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(w * 0.42, 0.14, 0.16), ridgeTimberMat);
+    ridge.position.y = plinthTop + h + roofH + 0.03;
+    house.add(ridge);
+
+    // 4. Front Veranda (`hiên nhà`) with round timber columns, tiled awning & 2 stone entry steps
+    const porchD = 1.35;
+    const porchFloorH = 1.55;
+    const porchFloor = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.16, porchFloorH, porchD),
+      terracottaPathMat
+    );
+    porchFloor.position.set(0, plinthTop - 0.04 - porchFloorH * 0.5, d * 0.5 + porchD * 0.5);
+    porchFloor.receiveShadow = true;
+    house.add(porchFloor);
+
+    // 2 grounded stone entry steps descending from veranda to ground walkway
+    for (let st = 0; st < 2; st++) {
+      const stepY = plinthTop - 0.14 * (st + 1);
+      const step = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.45, 0.36), graniteStepMat);
+      step.position.set(0, stepY - 0.225, d * 0.5 + porchD + 0.18 + st * 0.32);
+      step.receiveShadow = true;
+      house.add(step);
+    }
+
+    // Round wooden veranda columns
+    const colPositions = w >= 4.4 ? [-w * 0.44, -w * 0.18, w * 0.18, w * 0.44] : [-w * 0.42, w * 0.42];
+    for (const px of colPositions) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.10, 2.38, 8), pillarWoodMat);
+      col.position.set(px, plinthTop + 1.19, d * 0.5 + porchD - 0.16);
+      col.castShadow = true;
+      house.add(col);
+    }
+
+    // Pitched tiled veranda canopy (`mái hiên ngói`)
+    const porchRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.42, 0.12, porchD + 0.35),
+      twoStory ? roofTileMat : awningBlueMat
+    );
+    porchRoof.position.set(0, plinthTop + 2.48, d * 0.5 + porchD * 0.5 + 0.06);
+    porchRoof.rotation.x = 0.24;
+    porchRoof.castShadow = true;
+    house.add(porchRoof);
+
+    // Warm glowing Vietnamese hanging porch lantern (`đèn lồng hiên nhà`)
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), sharedLampGlassMat);
+    lantern.scale.set(0.95, 1.25, 0.95);
+    lantern.position.set(0, plinthTop + 2.18, d * 0.5 + porchD * 0.65);
+    house.add(lantern);
+
+    // 5. Carved Wooden Front Door + Transom + Brass Handle
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.32, 2.22, 0.12), eavesTrimMat);
+    doorFrame.position.set(0, plinthTop + 1.11, d * 0.5 + 0.02);
+    house.add(doorFrame);
+
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.16, 2.08, 0.14), woodDoorMat);
+    door.position.set(0, plinthTop + 1.04, d * 0.5 + 0.03);
     house.add(door);
 
-    // Iconic Vietnamese green-shuttered windows (`cửa sổ chớp xanh`)
-    const winLevels = twoStory ? [1.75, 4.15] : [1.75];
+    const handle = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), brassMat);
+    handle.position.set(0.42, plinthTop + 1.02, d * 0.5 + 0.12);
+    house.add(handle);
+
+    // 6. Iconic Vietnamese Green-Shuttered Windows (`cửa sổ chớp xanh`) + White Sills
+    const winLevels = twoStory ? [plinthTop + 1.48, plinthTop + 3.68] : [plinthTop + 1.48];
     for (const wy of winLevels) {
-      for (const wx of [-w * 0.30, w * 0.30]) {
-        if (wy < 2.5 && Math.abs(wx) < 0.85) continue;
-        const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.96), sharedWindowMat);
-        pane.position.set(wx, wy, d * 0.5 + 0.03);
+      for (const wx of [-w * 0.32, w * 0.32]) {
+        if (wy < plinthTop + 2.4 && Math.abs(wx) < 0.92) continue;
+        const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.96), sharedWindowMat);
+        pane.position.set(wx, wy, d * 0.5 + 0.04);
         house.add(pane);
+
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.09, 0.16), eavesTrimMat);
+        sill.position.set(wx, wy - 0.52, d * 0.5 + 0.06);
+        house.add(sill);
 
         for (const sSide of [-1, 1]) {
           const shutter = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.02, 0.06), shutterGreenMat);
-          shutter.position.set(wx + sSide * 0.52, wy, d * 0.5 + 0.04);
+          shutter.position.set(wx + sSide * 0.54, wy, d * 0.5 + 0.05);
           house.add(shutter);
         }
       }
     }
 
-    // Front porch awning (`mái hiên che nắng`) + red-tiled porch step
-    if (hasAwning) {
-      const awning = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.10, 1.25), awningBlueMat);
-      awning.position.set(0, 2.65, d * 0.5 + 0.55);
-      awning.rotation.x = 0.22;
-      awning.castShadow = true;
-      house.add(awning);
+    // 7. Upper-floor Balcony (`ban công tầng 2`) on 2-story houses!
+    if (twoStory) {
+      const balcY = plinthTop + 2.68;
+      const balcSlab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.14, 0.95), eavesTrimMat);
+      balcSlab.position.set(0, balcY, d * 0.5 + 0.46);
+      balcSlab.castShadow = true;
+      house.add(balcSlab);
 
-      const porchStep = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, 1.2), curbMat);
-      porchStep.position.set(0, 0.07, d * 0.5 + 0.65);
-      porchStep.receiveShadow = true;
-      house.add(porchStep);
+      const railTop = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.07, 0.07), ironMat);
+      railTop.position.set(0, balcY + 0.82, d * 0.5 + 0.90);
+      house.add(railTop);
+
+      for (let bi = -3; bi <= 3; bi++) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.80, 0.05), ironMat);
+        post.position.set((bi / 3) * (w * 0.33), balcY + 0.42, d * 0.5 + 0.90);
+        house.add(post);
+      }
+
+      const balcDoor = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.75, 0.10), woodDoorMat);
+      balcDoor.position.set(0, balcY + 0.92, d * 0.5 + 0.03);
+      house.add(balcDoor);
     }
 
-    // Cozy low plastered front garden wall & bougainvillea bush (`hoa giấy`)
+    // 8. Potted Terracotta Plants flanking the front steps
+    for (const side of [-1, 1]) {
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.14, 0.32, 8), potMat);
+      pot.position.set(side * 1.15, plinthTop + 0.14, d * 0.5 + porchD - 0.18);
+      house.add(pot);
+
+      const shrub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 1), hedgeMat);
+      shrub.position.set(side * 1.15, plinthTop + 0.42, d * 0.5 + porchD - 0.18);
+      house.add(shrub);
+    }
+
+    // 9. Cozy Plastered Courtyard Wall with Stone Gate Pillars & Bougainvillea (`hoa giấy`)
     if (hasGardenWall) {
+      const wallZ = d * 0.5 + porchD + 0.85;
       for (const side of [-1, 1]) {
-        const gw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.32, 0.85, 0.18), fenceWallMat);
-        gw.position.set(side * (w * 0.34), 0.425, d * 0.5 + 1.35);
+        const gw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.30, 1.35, 0.20), fenceWallMat);
+        gw.position.set(side * (w * 0.35), 0.28, wallZ);
         gw.castShadow = true;
         gw.receiveShadow = true;
         house.add(gw);
+
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.65, 0.32), curbMat);
+        pillar.position.set(side * (w * 0.18), 0.42, wallZ);
+        pillar.castShadow = true;
+        house.add(pillar);
       }
       const bougainvillea = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.55, 1),
+        new THREE.DodecahedronGeometry(0.54, 1),
         new THREE.MeshStandardMaterial({ color: 0xe33d7a, roughness: 0.82, flatShading: true })
       );
-      bougainvillea.position.set(w * 0.42, 1.15, d * 0.5 + 1.32);
+      bougainvillea.position.set(w * 0.40, 1.18, wallZ);
       bougainvillea.castShadow = true;
       house.add(bougainvillea);
     }
 
     group.add(house);
+
     boxColliders.push({
       cx: x,
       cz: z,
-      hx: w * 0.5 + 0.35,
-      hz: d * 0.5 + (hasGardenWall ? 0.85 : 0.40),
+      hx: w * 0.5 + 0.32,
+      hz: d * 0.5 + (hasGardenWall ? 1.45 : 0.95),
       yaw
     });
+
+    // 10. Private Terracotta Entry Walkway connecting front steps DIRECTLY into the Village Main Alley!
+    if (laneTargetPt) {
+      const fwdX = Math.sin(yaw);
+      const fwdZ = Math.cos(yaw);
+      const startDist = d * 0.5 + porchD + 0.45;
+      const sx = x + fwdX * startDist;
+      const sz = z + fwdZ * startDist;
+      buildTiledPath([[sx, sz], laneTargetPt], 1.65, true, false, 0.012);
+    }
   };
 
   // =========================================================================
-  // 1. VIETNAMESE LAKESIDE TILED SIDEWALK PROMENADE (`vỉa hè lát gạch ven hồ`)
-  //    Strictly 6.0m INLAND outside `getShoreRadius(ang)` so it NEVER touches the lake!
+  // 1. CONTINUOUS LAKESIDE TILED PROMENADE (Lower Terrace y = 1.15m, extra = 6.4m)
+  //    Runs seamlessly from East Park (0.38) all the way to West Villa Approach (2.26)!
   // =========================================================================
-  const promenadeAngles = [0.42, 0.68, 0.94, 1.20, 1.46, 1.72, 1.98, 2.22];
-  const promenadePoints: [number, number][] = promenadeAngles.map((a) => getShorePoint(a, 6.0));
-  buildTiledPath(promenadePoints, 3.6, false, true, 0.0);
+  const promenadeAngles = [0.38, 0.60, 0.84, 1.10, 1.36, 1.50, 1.78, 2.08, 2.26];
+  const promenadePoints: [number, number][] = promenadeAngles.map((a) => getShorePoint(a, 6.4));
+  buildTiledPath(promenadePoints, 3.4, false, true, 0.0);
+
+  // Seamless junction medallions along the Promenade at every staircase landing
+  for (const jAng of [0.44, 0.72, 0.84, 1.50, 2.08, 2.26]) {
+    const [jx, jz] = getShorePoint(jAng, 6.4);
+    addJunctionPlaza(jx, jz, 2.15, false, undefined, 0.022);
+  }
+
+  // 3 Sculpted Stone Beach Staircases descending from Lower Promenade (y=1.15m) -> Sandy Beach (y=0.08m)
+  for (const beachAng of [0.72, 1.50, 2.16]) {
+    const topPt = getShorePoint(beachAng, 4.7);
+    const botPt = getShorePoint(beachAng, 1.3);
+    buildStoneStaircase(topPt, botPt, 2.4, 6);
+  }
 
   // =========================================================================
-  // 2. EXPANDED LAKESIDE PARK PLAZA & HEXAGONAL PAVILION (`công viên & chòi lục giác`)
-  //    Positioned 14.5m INLAND on the sunlit SE shore!
+  // 2. TERRACED STONE RETAINING WALL & 3 SCULPTED STONE STAIRCASES
+  //    Clean architectural handling of Lower Promenade (y=1.15m) -> Upper Terrace (y=1.68m)!
   // =========================================================================
-  const [parkCenterX, parkCenterZ] = getShorePoint(0.76, 14.5);
+  // Retaining wall segments between the staircase openings (0.44, 0.84, 1.50, 2.08)
+  buildTerraceRetainingWall(0.50, 0.78, 10.6);
+  buildTerraceRetainingWall(0.90, 1.44, 10.6);
+  buildTerraceRetainingWall(1.56, 2.02, 10.6);
+  buildTerraceRetainingWall(2.14, 2.26, 10.6);
+
+  // 4 Terraced Stone Staircases connecting Lower Promenade (6.4m, y=1.15) -> Upper Terrace (13.2m, y=1.68)
+  const terraceStairAngles = [0.44, 0.84, 1.50, 2.08];
+  for (const sAng of terraceStairAngles) {
+    // Flat entry walkway from Promenade (6.4m) to base of stairs (8.8m)
+    buildTiledPath([getShorePoint(sAng, 6.4), getShorePoint(sAng, 9.0)], 2.6, false, false, 0.014);
+    // Grounded 5-step stone staircase climbing the embankment (9.0m -> 12.8m)
+    buildStoneStaircase(getShorePoint(sAng, 9.0), getShorePoint(sAng, 12.8), 2.6, 5);
+    // Upper landing medallion at top of stairs (13.0m)
+    const [ux, uz] = getShorePoint(sAng, 13.0);
+    addJunctionPlaza(ux, uz, 1.9, sAng >= 1.2, undefined, 0.024);
+  }
+
+  // =========================================================================
+  // 3. UPPER LAKESIDE PARK PLAZA & WALKABLE DOUBLE-TIER HEXAGONAL PAVILION (y = 1.68m)
+  // =========================================================================
+  const [parkCenterX, parkCenterZ] = getShorePoint(0.66, 16.8);
   const parkY = getGroundY(parkCenterX, parkCenterZ);
 
-  // Circular tiled park plaza (cleanly raised above paths so zero Z-fighting at entry points!)
+  // Deep grounded circular park plaza terrace (-1.4m skirt, NEVER floating!)
   const plazaTex = createVietnameseSidewalkTexture();
-  plazaTex.repeat.set(8, 8);
+  plazaTex.repeat.set(7, 7);
+  const plazaSlabH = 1.50;
   const plazaSlab = new THREE.Mesh(
-    new THREE.CylinderGeometry(8.2, 8.5, 0.28, 32),
+    new THREE.CylinderGeometry(7.6, 8.0, plazaSlabH, 28),
     new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.84 })
   );
-  plazaSlab.position.set(parkCenterX, parkY + 0.06, parkCenterZ);
+  plazaSlab.position.set(parkCenterX, parkY + 0.08 - plazaSlabH * 0.5, parkCenterZ);
   plazaSlab.receiveShadow = true;
   group.add(plazaSlab);
 
-  // Connect promenade to park plaza & scenic park walking loop (strictly inland!)
+  const plazaRim = new THREE.Mesh(
+    new THREE.CylinderGeometry(7.95, 8.2, plazaSlabH - 0.04, 28),
+    curbMat
+  );
+  plazaRim.position.set(parkCenterX, parkY + 0.05 - (plazaSlabH - 0.04) * 0.5, parkCenterZ);
+  plazaRim.receiveShadow = true;
+  group.add(plazaRim);
+
+  // Connect East Staircase (0.44) & Park Staircase (0.84) smoothly into Park Plaza!
   buildTiledPath(
-    [
-      getShorePoint(0.94, 6.0),
-      getShorePoint(0.86, 10.5),
-      [parkCenterX, parkCenterZ],
-      getShorePoint(0.62, 18.0),
-      getShorePoint(0.46, 13.5),
-      getShorePoint(0.42, 6.0)
-    ],
+    [getShorePoint(0.44, 13.0), getShorePoint(0.52, 15.8), [parkCenterX, parkCenterZ]],
     2.6,
     false,
     true,
-    0.016
+    0.015
+  );
+  buildTiledPath(
+    [getShorePoint(0.84, 13.0), getShorePoint(0.76, 15.2), [parkCenterX, parkCenterZ]],
+    2.6,
+    false,
+    true,
+    0.015
   );
 
-  // Traditional Vietnamese Hexagonal Park Pavilion (`chòi lục giác ven hồ` — walkable inside!)
+  // Traditional Double-Tier Hexagonal Vietnamese Pavilion (`chòi lục giác ven hồ` — walkable!)
   const pavGroup = new THREE.Group();
-  pavGroup.position.set(parkCenterX, parkY + 0.20, parkCenterZ);
-  const pavFloor = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 0.18, 6), curbMat);
-  pavFloor.position.y = 0.09;
+  pavGroup.position.set(parkCenterX, parkY + 0.08, parkCenterZ);
+
+  const pavFloor = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.45, 0.22, 6), curbMat);
+  pavFloor.position.y = 0.11;
   pavFloor.receiveShadow = true;
   pavGroup.add(pavFloor);
 
@@ -641,54 +1002,62 @@ export function buildVietnameseVillageAndPark(
     const ang = (i / 6) * Math.PI * 2;
     const px = Math.cos(ang) * 2.65;
     const pz = Math.sin(ang) * 2.65;
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 3.1, 8), woodDoorMat);
-    col.position.set(px, 1.65, pz);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 3.15, 8), pillarWoodMat);
+    col.position.set(px, 1.72, pz);
     col.castShadow = true;
     pavGroup.add(col);
     circleColliders.push({ x: parkCenterX + px, z: parkCenterZ + pz, r: 0.26 });
   }
-  const pavRoof = new THREE.Mesh(new THREE.ConeGeometry(4.1, 1.75, 6), roofTileMat);
-  pavRoof.position.y = 3.95;
-  pavRoof.castShadow = true;
-  pavGroup.add(pavRoof);
-  const pavFinial = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), benchStoneMat);
-  pavFinial.position.y = 4.92;
+  const pavRoofLower = new THREE.Mesh(new THREE.ConeGeometry(4.25, 1.35, 6), roofTileMat);
+  pavRoofLower.position.y = 3.75;
+  pavRoofLower.castShadow = true;
+  pavGroup.add(pavRoofLower);
+
+  const pavRoofUpper = new THREE.Mesh(new THREE.ConeGeometry(2.55, 1.15, 6), roofTileDarkMat);
+  pavRoofUpper.position.y = 4.65;
+  pavRoofUpper.castShadow = true;
+  pavGroup.add(pavRoofUpper);
+
+  const pavFinial = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), brassMat);
+  pavFinial.position.y = 5.32;
   pavGroup.add(pavFinial);
+
+  const pavLantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), sharedLampGlassMat);
+  pavLantern.position.y = 2.95;
+  pavGroup.add(pavLantern);
   group.add(pavGroup);
 
-  // Park benches facing the lake along the inland edge of the promenade
-  for (const bAng of [0.58, 1.08, 1.48, 1.88]) {
-    const [bx, bz] = getShorePoint(bAng, 8.3);
+  // Lakeside benches & vintage lamps cleanly spaced along the Lower Promenade (extra = 8.4m)
+  for (const bAng of [0.62, 1.14, 1.32, 1.76, 1.94]) {
+    const [bx, bz] = getShorePoint(bAng, 8.4);
     addParkBench(bx, bz, Math.atan2(-bx, -bz));
   }
-  // Benches around the park plaza
-  const [pb1x, pb1z] = getShorePoint(0.70, 20.5);
-  addParkBench(pb1x, pb1z, Math.atan2(parkCenterX - pb1x, parkCenterZ - pb1z));
-  const [pb2x, pb2z] = getShorePoint(0.84, 20.2);
-  addParkBench(pb2x, pb2z, Math.atan2(parkCenterX - pb2x, parkCenterZ - pb2z));
-
-  // Vintage park streetlamps along the promenade & park plaza
-  const lampSpecs: [number, number, boolean][] = [
-    [0.50, 8.2, true],
-    [0.88, 8.2, false],
-    [1.26, 8.2, true],
-    [1.64, 8.2, false],
-    [2.02, 8.2, true],
-    [0.76, 22.8, true]
-  ];
-  for (const [a, extra, lit] of lampSpecs) {
+  for (const [a, extra, lit] of [
+    [0.52, 8.3, true],
+    [0.98, 8.3, false],
+    [1.42, 8.3, true],
+    [1.64, 8.3, false],
+    [2.00, 8.3, true],
+    [0.66, 24.4, true]
+  ] as [number, number, boolean][]) {
     const [lx, lz] = getShorePoint(a, extra);
     addStreetLamp(lx, lz, lit);
   }
 
-  // Shady flamboyant (`cây phượng đỏ`) & green park trees
+  // Park benches around outer rim of Park Plaza
+  for (const pbAng of [0.58, 0.74]) {
+    const [pbx, pbz] = getShorePoint(pbAng, 22.8);
+    addParkBench(pbx, pbz, Math.atan2(parkCenterX - pbx, parkCenterZ - pbz));
+  }
+
+  // Shady flamboyant (`cây phượng đỏ`) & lush green park trees (well clear of paths & houses)
   const treeSpecs: [number, number, number, boolean][] = [
-    [0.54, 19.5, 1.25, true],
-    [0.92, 21.0, 1.30, false],
-    [0.36, 12.5, 1.18, true],
-    [1.12, 10.5, 1.15, false],
-    [2.16, 11.8, 1.22, true],
-    [1.55, 25.5, 1.28, false]
+    [0.44, 21.5, 1.28, true],
+    [0.84, 23.2, 1.32, false],
+    [0.34, 12.2, 1.16, true],
+    [1.02, 14.2, 1.15, false],
+    [2.20, 11.4, 1.20, true],
+    [1.56, 27.2, 1.28, false]
   ];
   for (const [a, extra, sc, flamb] of treeSpecs) {
     const [tx, tz] = getShorePoint(a, extra);
@@ -696,100 +1065,95 @@ export function buildVietnameseVillageAndPark(
   }
 
   // =========================================================================
-  // 3. COZY VIETNAMESE VILLAGE HAMLET (`xóm thôn nhà cửa san sát nhau`)
-  //    Red terracotta brick alley (`ngõ xóm lát gạch đỏ`) 15m INLAND from the lake
-  //    with 14 charming closely-clustered Vietnamese houses!
+  // 4. UPPER VILLAGE MAIN TERRACOTTA ALLEY (y = 1.68m, extra = 17.4m)
+  //    100% Continuous, Closed Loop: West Stair (2.08) -> Center (1.50) -> Park Plaza (0.66)!
   // =========================================================================
   const villageMainLane: [number, number][] = [
-    getShorePoint(2.08, 6.0),
-    getShorePoint(2.05, 14.5),
-    getShorePoint(1.80, 15.5),
-    getShorePoint(1.52, 16.0),
-    getShorePoint(1.24, 15.5),
-    getShorePoint(0.98, 15.0),
+    getShorePoint(2.08, 13.0),
+    getShorePoint(2.04, 17.2),
+    getShorePoint(1.80, 17.5),
+    getShorePoint(1.50, 17.5),
+    getShorePoint(1.22, 17.5),
+    getShorePoint(0.96, 17.2),
     [parkCenterX, parkCenterZ]
   ];
-  buildTiledPath(villageMainLane, 3.0, true, true, 0.026);
+  buildTiledPath(villageMainLane, 3.2, true, true, 0.018);
 
-  // Connecting shortcut alley from middle promenade to village lane
+  // Connect Central Staircase (1.50, 13.0) straight into Village Center Junction (1.50, 17.5)!
   buildTiledPath(
-    [
-      getShorePoint(1.46, 6.0),
-      getShorePoint(1.48, 11.0),
-      getShorePoint(1.52, 16.0)
-    ],
-    2.5,
+    [getShorePoint(1.50, 13.0), getShorePoint(1.50, 17.5)],
+    2.6,
     true,
     false,
-    0.034
+    0.022
   );
+  const [vcx, vcz] = getShorePoint(1.50, 17.5);
+  addJunctionPlaza(vcx, vcz, 2.35, true, undefined, 0.028);
 
-  // Village alley lamps
+  // Village alley lamps (cleanly positioned on the inner grass verge, zero house collision)
   for (const [a, extra, lit] of [
-    [1.82, 13.2, true],
-    [1.36, 13.2, true],
-    [1.04, 13.2, false]
+    [1.92, 15.6, true],
+    [1.62, 15.6, false],
+    [1.36, 15.6, true],
+    [1.06, 15.6, false]
   ] as [number, number, boolean][]) {
     const [lx, lz] = getShorePoint(a, extra);
     addStreetLamp(lx, lz, lit);
   }
 
   // Warm Vietnamese pastel wall palette (`vàng phố cổ, trắng kem, xanh cốm, cam đào, xanh nhạt`)
-  const wallPalette = [
-    0xf2dfaa,
-    0xf5eee0,
-    0xd7e8d4,
-    0xf5d6bf,
-    0xd5e4ee,
-    0xefe0b9
-  ];
+  const wallPalette = [0xf2dfaa, 0xf5eee0, 0xd7e8d4, 0xf5d6bf, 0xd5e4ee, 0xefe0b9];
 
-  // Row A: 9 closely-clustered Vietnamese houses lining the outer side of the village lane (`extra = +21.5m`)
-  const outerAngles = [1.02, 1.15, 1.28, 1.41, 1.54, 1.67, 1.80, 1.93, 2.06];
+  // Row A: 8 spacious, detailed Vietnamese houses lining the outer side of the Village Alley (`extra = 23.2m`)
+  // Each house has its own private terracotta walkway connecting directly into the Village Alley!
+  const outerAngles = [1.02, 1.16, 1.30, 1.44, 1.58, 1.72, 1.86, 2.00];
   outerAngles.forEach((a, idx) => {
-    const [hx, hz] = getShorePoint(a, 21.5);
-    const faceLaneYaw = Math.atan2(-hx, -hz);
+    const [hx, hz] = getShorePoint(a, 23.2);
+    const lanePt = getShorePoint(a, 17.5);
+    const faceLaneYaw = Math.atan2(lanePt[0] - hx, lanePt[1] - hz);
     const twoStory = idx % 2 === 1;
     addVietnameseHouse(
       hx,
       hz,
       faceLaneYaw,
       4.5 + (idx % 3) * 0.2,
-      4.3,
-      twoStory ? 4.9 : 3.25,
+      4.2,
+      twoStory ? 5.0 : 3.25,
       wallPalette[idx % wallPalette.length],
       twoStory,
-      true,
-      idx % 2 === 0
+      idx % 2 === 0,
+      lanePt
     );
   });
 
-  // Row B: 5 cozy houses tucked between promenade and village lane (`extra = +10.8m`, leaving walkway gaps!)
-  const innerAngles = [1.18, 1.32, 1.68, 1.82, 1.96];
+  // Row B: 3 charming boutique lakeside-view houses tucked in the wide open gaps (`extra = 13.8m`)
+  // Well clear of all staircases (0.84, 1.50, 2.08) and connected directly to the Village Alley!
+  const innerAngles = [1.18, 1.74, 1.92];
   innerAngles.forEach((a, idx) => {
-    const [hx, hz] = getShorePoint(a, 10.8);
-    const faceOutYaw = Math.atan2(hx, hz);
-    const twoStory = idx % 2 === 0;
+    const [hx, hz] = getShorePoint(a, 13.8);
+    const lanePt = getShorePoint(a, 17.4);
+    const faceAlleyYaw = Math.atan2(lanePt[0] - hx, lanePt[1] - hz);
+    const twoStory = idx === 1;
     addVietnameseHouse(
       hx,
       hz,
-      faceOutYaw,
-      4.2,
-      3.9,
-      twoStory ? 4.7 : 3.2,
+      faceAlleyYaw,
+      4.0,
+      3.6,
+      twoStory ? 4.8 : 3.15,
       wallPalette[(idx + 2) % wallPalette.length],
       twoStory,
-      true,
-      idx % 2 === 1
+      false,
+      lanePt
     );
   });
 
   // =========================================================================
-  // 4. PLAYER'S OWN LAKESIDE VILLA ("NHÀ CỦA TÔI · OTTERVPLAY VILLA")
-  //    Prime unobstructed Southwest lakeside lot facing the lake with private
-  //    tiled driveway/walkway connecting directly to the lakeside promenade!
+  // 5. PLAYER'S OWN LAKESIDE VILLA ("NHÀ CỦA TÔI · OTTERVPLAY VILLA")
+  //    Seated cleanly on the level Upper Terrace (y = 1.68m, extra = 16.0m, ang = 2.36)
+  //    with a grand grounded staircase & tiled approach from the Lakeside Promenade!
   // =========================================================================
-  const [villaX, villaZ] = getShorePoint(2.36, 15.2);
+  const [villaX, villaZ] = getShorePoint(2.36, 16.0);
   const villaY = getGroundY(villaX, villaZ);
   const villaYaw = Math.atan2(-villaX, -villaZ);
   const villa = buildPlayerPersonalVilla(villaX, villaZ, villaYaw, villaY);
@@ -800,20 +1164,44 @@ export function buildVietnameseVillageAndPark(
   lampGlassMaterials.push(...villa.lampGlassMaterials);
   lampLights.push(...villa.lampLights);
 
-  // Connect lakeside promenade (`2.22, +6.0`) smoothly to the villa's tiled-roof front gate!
-  const gateFrontX = villaX + Math.sin(villaYaw) * 8.6;
-  const gateFrontZ = villaZ + Math.cos(villaYaw) * 8.6;
-  buildTiledPath(
-    [
-      getShorePoint(2.22, 6.0),
-      getShorePoint(2.31, 6.2),
-      [gateFrontX, gateFrontZ]
-    ],
-    2.6,
-    false,
-    true,
-    0.022
-  );
+  // Connect West Promenade (2.26, 6.4) -> smooth stone steps up embankment -> Villa front gate!
+  const gateFrontX = villaX + Math.sin(villaYaw) * 8.4;
+  const gateFrontZ = villaZ + Math.cos(villaYaw) * 8.4;
+  const villaStairBot = getShorePoint(2.32, 8.6);
+  const villaStairTop: [number, number] = [
+    THREE.MathUtils.lerp(villaStairBot[0], gateFrontX, 0.72),
+    THREE.MathUtils.lerp(villaStairBot[1], gateFrontZ, 0.72)
+  ];
+  buildTiledPath([getShorePoint(2.26, 6.4), villaStairBot], 2.8, false, true, 0.016);
+  buildStoneStaircase(villaStairBot, villaStairTop, 2.8, 5);
+  buildTiledPath([villaStairTop, [gateFrontX, gateFrontZ]], 2.8, false, true, 0.018);
+
+  // Combined floor sampler: Player Villa interior/porch + all Village Stone Staircases!
+  const sampleVillageAndVillaFloor = (
+    x: number,
+    z: number,
+    curY: number
+  ): { height: number; surface: 'wood' | 'rock' } | null => {
+    const villaHit = villa.sampleFloorHeight(x, z, curY);
+    if (villaHit) return villaHit;
+
+    for (const pad of walkablePads) {
+      const dx = x - pad.cx;
+      const dz = z - pad.cz;
+      const cosY = Math.cos(-pad.yaw);
+      const sinY = Math.sin(-pad.yaw);
+      const lx = dx * cosY - dz * sinY;
+      const lz = dx * sinY + dz * cosY;
+      if (Math.abs(lx) <= pad.hx && Math.abs(lz) <= pad.hz) {
+        const t = THREE.MathUtils.clamp((lz + pad.hz) / (pad.hz * 2), 0, 1);
+        const h = THREE.MathUtils.lerp(pad.yStart, pad.yEnd, t);
+        if (Math.abs(curY - h) < 1.35) {
+          return { height: h, surface: pad.surface };
+        }
+      }
+    }
+    return null;
+  };
 
   return {
     group,
@@ -822,7 +1210,7 @@ export function buildVietnameseVillageAndPark(
     windowMaterials,
     lampGlassMaterials,
     lampLights,
-    sampleVillaFloor: villa.sampleFloorHeight,
+    sampleVillaFloor: sampleVillageAndVillaFloor,
     isAtVillaDoorway: villa.isAtDoorway,
     getVillaExitSpawn: villa.getOutsideExitSpawn
   };
