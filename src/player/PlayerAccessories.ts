@@ -1380,11 +1380,11 @@ export function buildBunFreeHair5BaseGeometry(
   }
 
   // Smoothly clamp ANY welded bun/cap-flap protrusions onto a sleek, rounded human crown ellipsoid
-  // (eliminates both upper-left/right mushroom nubs with ZERO sharp step or ledge!)
-  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.02, headCenter.z - headR * 0.02);
-  const domeRx = headR * 1.02;
-  const domeRy = headR * 1.06;
-  const domeRz = headR * 1.04;
+  // (tight enough to eliminate both upper-side nubs, generous enough to clear the skull cleanly!)
+  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.03, headCenter.z - headR * 0.02);
+  const domeRx = headR * 1.08;
+  const domeRy = headR * 1.12;
+  const domeRz = headR * 1.10;
   const positions: number[] = Array.from(posAttr.array as ArrayLike<number>);
   const uvAttr = geo.attributes.uv as THREE.BufferAttribute | undefined;
   const uvs: number[] = uvAttr ? Array.from(uvAttr.array as ArrayLike<number>) : new Array((positions.length / 3) * 2).fill(0);
@@ -1747,7 +1747,7 @@ export function buildBunFreeHair5BaseGeometry(
     uvs[i * 2 + 1] = THREE.MathUtils.clamp((topUvY - uy) / uvSpanY, 0, 1);
   }
 
-  // 5. Gentle 2-pass Laplacian smoothing on the upper-crown bun-removal zone only (preserve exact cheek-conformal side-locks!)
+  // 5. Gentle 3-pass Laplacian smoothing on the upper-crown bun-removal zone only (preserve exact cheek-conformal side-locks!)
   const vCount = hair5VertCount;
   const neighbors: Set<number>[] = Array.from({ length: vCount }, () => new Set<number>());
   for (let i = 0; i < curIndices.length; i += 3) {
@@ -1757,7 +1757,7 @@ export function buildBunFreeHair5BaseGeometry(
     neighbors[b].add(a); neighbors[b].add(c);
     neighbors[c].add(a); neighbors[c].add(b);
   }
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     const nextPos = positions.slice();
     for (let i = 0; i < vCount; i++) {
       const px = positions[i * 3];
@@ -1776,12 +1776,47 @@ export function buildBunFreeHair5BaseGeometry(
           sz += positions[n * 3 + 2];
         }
         const inv = 1 / neighbors[i].size;
-        nextPos[i * 3] = px * 0.5 + sx * inv * 0.5;
-        nextPos[i * 3 + 1] = py * 0.5 + sy * inv * 0.5;
-        nextPos[i * 3 + 2] = pz * 0.5 + sz * inv * 0.5;
+        nextPos[i * 3] = px * 0.55 + sx * inv * 0.45;
+        nextPos[i * 3 + 1] = py * 0.55 + sy * inv * 0.45;
+        nextPos[i * 3 + 2] = pz * 0.55 + sz * inv * 0.45;
       }
     }
     for (let i = 0; i < positions.length; i++) positions[i] = nextPos[i];
+  }
+
+  // 6. Exact Skull Anti-Clip Guard: raycast every upper-crown hair vertex against `baseGeo` skull triangles
+  //    so Laplacian smoothing can NEVER shrink any scalp vertex inside the skin (ZERO bald patches!)
+  if (headTris.length > 0) {
+    const dir = new THREE.Vector3();
+    for (let i = 0; i < vCount; i++) {
+      const px = positions[i * 3];
+      const py = positions[i * 3 + 1];
+      const pz = positions[i * 3 + 2];
+      const dy = py - headCenter.y;
+      if (dy < headR * 0.04) continue;
+      dir.set(px - headCenter.x, dy, pz - headCenter.z);
+      const curDist = dir.length();
+      if (curDist < 1e-4) continue;
+      dir.divideScalar(curDist);
+
+      ray.origin.copy(headCenter);
+      ray.direction.copy(dir);
+      let skullR = 0;
+      for (const tri of headTris) {
+        if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
+          const d = hitPt.distanceTo(headCenter);
+          if (d > skullR && d < headR * 1.45) {
+            skullR = d;
+          }
+        }
+      }
+      const minHairR = skullR + 0.0085;
+      if (skullR > 0 && curDist < minHairR) {
+        positions[i * 3] = headCenter.x + dir.x * minHairR;
+        positions[i * 3 + 1] = headCenter.y + dir.y * minHairR;
+        positions[i * 3 + 2] = headCenter.z + dir.z * minHairR;
+      }
+    }
   }
 
   const outGeo = new THREE.BufferGeometry();
