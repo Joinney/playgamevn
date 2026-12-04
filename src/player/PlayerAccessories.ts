@@ -1190,9 +1190,12 @@ export function createAnimatedWavyHairMaterial(outfitGrad: THREE.DataTexture): {
           }
         }
       }
-      // 1. Main back & side wavy curtain physics (0 at crown/bangs, 1 toward lower wavy tips)
+      // 1. Main back & side wavy curtain + high ponytail physics (0 at crown/bangs/knot, 1 toward wavy tips)
       float sideLockMask = smoothstep(0.025, 0.065, position.z) * smoothstep(0.045, 0.085, abs(position.x));
-      float hairDrop = clamp((uHairHeadY - 0.02 - position.y) / 0.40, 0.0, 1.0);
+      float verticalDrop = clamp((uHairHeadY - 0.02 - position.y) / 0.40, 0.0, 1.0);
+      // High ponytail arch extends cleanly behind the knot (z < -0.15): give the full tail lively bounce & sway!
+      float tailArcDrop = clamp((-position.z - 0.155) / 0.22, 0.0, 1.0) * 0.65;
+      float hairDrop = max(verticalDrop, tailArcDrop);
       float hairFlex = hairDrop * hairDrop * (1.0 - sideLockMask);
       float runAmt = clamp(uHairSpeed, 0.0, 1.35);
 
@@ -1867,6 +1870,568 @@ export function buildBunFreeHair5BaseGeometry(
     outGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
   }
   outGeo.setIndex(curIndices);
+  outGeo.computeVertexNormals();
+  return outGeo;
+}
+
+/**
+ * Builds `TOC_08` (High Wavy Chestnut-Brown Female Ponytail — `Tóc Đuôi Ngựa Cao Sóng Nâu`)
+ * as ONE SINGLE unified multi-material SkinnedMesh (`Group 0: chestnutHairMat`, `Group 1: burgundy hairTieMat`):
+ *  - Sleek pulled-back bun-free `hair5.drc` crown & wispy bangs + full seamless skull-conformal back dome
+ *  - Two cheek-hugging female side-locks (`tóc mai nữ hai bên`) conformed onto `baseGeo`
+ *  - Sculpted burgundy-rose hair tie ring at the high upper-back knot
+ *  - Voluminous, fluted S-wave high ponytail + 3 layered outer S-wave accent locks with outward CCW normals
+ */
+export function buildHighWavyPonytailGeometry(
+  hair5Geo: THREE.BufferGeometry,
+  baseGeo: THREE.BufferGeometry | null
+): THREE.BufferGeometry {
+  const geo = hair5Geo.clone();
+  const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+  const idxAttr = geo.index;
+  if (!posAttr || !idxAttr) return geo;
+
+  // Estimate head center & skull radius from baseGeo
+  const headCenter = new THREE.Vector3(0, 1.54, 0.01);
+  let headR = 0.145;
+  if (baseGeo && baseGeo.attributes.position) {
+    const bp = baseGeo.attributes.position;
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < bp.count; i++) {
+      v.fromBufferAttribute(bp, i);
+      if (v.y > 1.34) box.expandByPoint(v);
+    }
+    if (!box.isEmpty()) {
+      headCenter.copy(box.getCenter(new THREE.Vector3()));
+      const sz = box.getSize(new THREE.Vector3());
+      headR = Math.max(0.125, Math.min(0.165, (sz.x + sz.z) * 0.25));
+    }
+  }
+
+  // 1. Remove the 2 space-bun polygon islands from hair5.drc
+  const arr = idxAttr.array;
+  const triCount = Math.floor(idxAttr.count / 3);
+  const vertToKey: string[] = new Array(posAttr.count);
+  for (let v = 0; v < posAttr.count; v++) {
+    vertToKey[v] = `${Math.round(posAttr.getX(v) * 1000)}_${Math.round(posAttr.getY(v) * 1000)}_${Math.round(posAttr.getZ(v) * 1000)}`;
+  }
+  const keyToTris = new Map<string, number[]>();
+  for (let t = 0; t < triCount; t++) {
+    for (let c = 0; c < 3; c++) {
+      const k = vertToKey[arr[t * 3 + c]];
+      let list = keyToTris.get(k);
+      if (!list) {
+        list = [];
+        keyToTris.set(k, list);
+      }
+      list.push(t);
+    }
+  }
+
+  const visited = new Uint8Array(triCount);
+  const removeSet = new Set<number>();
+  const tmp = new THREE.Vector3();
+
+  for (let t = 0; t < triCount; t++) {
+    if (visited[t]) continue;
+    const comp: number[] = [];
+    const stack = [t];
+    visited[t] = 1;
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      comp.push(cur);
+      for (let c = 0; c < 3; c++) {
+        const nbrs = keyToTris.get(vertToKey[arr[cur * 3 + c]]);
+        if (nbrs) {
+          for (const nt of nbrs) {
+            if (!visited[nt]) {
+              visited[nt] = 1;
+              stack.push(nt);
+            }
+          }
+        }
+      }
+    }
+    if (comp.length < triCount * 0.45) {
+      const box = new THREE.Box3();
+      for (const ct of comp) {
+        for (let c = 0; c < 3; c++) {
+          tmp.fromBufferAttribute(posAttr, arr[ct * 3 + c]);
+          box.expandByPoint(tmp);
+        }
+      }
+      const c = box.getCenter(new THREE.Vector3());
+      if (Math.abs(c.x - headCenter.x) > headR * 0.45 && c.y > headCenter.y + headR * 0.35) {
+        for (const ct of comp) removeSet.add(ct);
+      }
+    }
+  }
+
+  // Strip under-chin cap AND lower hanging side/back tails below the ears so the nape & neck are cleanly swept up!
+  const hairIndices: number[] = [];
+  const pA = new THREE.Vector3();
+  const pB = new THREE.Vector3();
+  const pC = new THREE.Vector3();
+  for (let t = 0; t < triCount; t++) {
+    if (removeSet.has(t)) continue;
+    const i0 = arr[t * 3];
+    const i1 = arr[t * 3 + 1];
+    const i2 = arr[t * 3 + 2];
+    pA.fromBufferAttribute(posAttr, i0);
+    pB.fromBufferAttribute(posAttr, i1);
+    pC.fromBufferAttribute(posAttr, i2);
+    const cy = (pA.y + pB.y + pC.y) / 3;
+    const cx = (pA.x + pB.x + pC.x) / 3;
+    const cz = (pA.z + pB.z + pC.z) / 3;
+    const isUnderChinCap =
+      cy < headCenter.y - headR * 0.28 &&
+      Math.abs(cx - headCenter.x) < headR * 0.72 &&
+      cz > headCenter.z - headR * 0.12;
+    const isHangingBelowNape = cy < headCenter.y - headR * 0.34;
+    if (isUnderChinCap || isHangingBelowNape) continue;
+    hairIndices.push(i0, i1, i2);
+  }
+
+  const positions: number[] = Array.from(posAttr.array as ArrayLike<number>);
+  const uvAttr = geo.attributes.uv as THREE.BufferAttribute | undefined;
+  const uvs: number[] = uvAttr ? Array.from(uvAttr.array as ArrayLike<number>) : new Array((positions.length / 3) * 2).fill(0);
+  const skinIdxAttr = geo.attributes.skinIndex as THREE.BufferAttribute | undefined;
+  const skinWgtAttr = geo.attributes.skinWeight as THREE.BufferAttribute | undefined;
+  const skinIndices: number[] = skinIdxAttr ? Array.from(skinIdxAttr.array as ArrayLike<number>) : [];
+  const skinWeights: number[] = skinWgtAttr ? Array.from(skinWgtAttr.array as ArrayLike<number>) : [];
+  const hasSkin = Boolean(skinIdxAttr && skinWgtAttr);
+
+  // Smoothly clamp upper crown onto sleek rounded ellipsoid (zero mushroom nubs!)
+  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.02, headCenter.z - headR * 0.02);
+  const domeRx = headR * 1.04;
+  const domeRy = headR * 1.07;
+  const domeRz = headR * 1.05;
+  for (let i = 0; i < positions.length / 3; i++) {
+    const px = positions[i * 3];
+    const py = positions[i * 3 + 1];
+    const pz = positions[i * 3 + 2];
+    const rx = px - headCenter.x;
+    const dy = py - headCenter.y;
+    const rz = pz - headCenter.z;
+    if (rz > headR * 0.36 && Math.abs(rx) < headR * 0.65 && dy < headR * 0.62) continue;
+    const upperMask = THREE.MathUtils.smoothstep(dy, headR * 0.04, headR * 0.22);
+    if (upperMask > 0.001) {
+      const ex = (px - domeCenter.x) / domeRx;
+      const ey = (py - domeCenter.y) / domeRy;
+      const ez = (pz - domeCenter.z) / domeRz;
+      const ellip = Math.hypot(ex, ey, ez);
+      if (ellip > 1.0) {
+        positions[i * 3] = THREE.MathUtils.lerp(px, domeCenter.x + (px - domeCenter.x) / ellip, upperMask);
+        positions[i * 3 + 1] = THREE.MathUtils.lerp(py, domeCenter.y + (py - domeCenter.y) / ellip, upperMask);
+        positions[i * 3 + 2] = THREE.MathUtils.lerp(pz, domeCenter.z + (pz - domeCenter.z) / ellip, upperMask);
+      }
+    }
+  }
+
+  // Collect baseGeo head triangles for exact cheek & skull conformance
+  const headTris: { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3 }[] = [];
+  if (baseGeo && baseGeo.attributes.position && baseGeo.index) {
+    const bp = baseGeo.attributes.position;
+    const bi = baseGeo.index.array;
+    const va = new THREE.Vector3();
+    const vb = new THREE.Vector3();
+    const vc = new THREE.Vector3();
+    const minHeadTriY = headCenter.y - headR * 1.25;
+    for (let t = 0; t < bi.length; t += 3) {
+      va.fromBufferAttribute(bp, bi[t]);
+      vb.fromBufferAttribute(bp, bi[t + 1]);
+      vc.fromBufferAttribute(bp, bi[t + 2]);
+      if ((va.y + vb.y + vc.y) / 3 > minHeadTriY) {
+        headTris.push({ a: va.clone(), b: vb.clone(), c: vc.clone() });
+      }
+    }
+  }
+
+  const ray = new THREE.Ray();
+  const hitPt = new THREE.Vector3();
+
+  // 2. Full Seamless Skull-Conformal Pulled-Back Crown & Nape Dome (100% outward CCW, zero bald spots!)
+  {
+    const DOME_RINGS = 14;
+    const DOME_SEGS = 28;
+    const domeBaseIdx = positions.length / 3;
+    const domeStride = DOME_SEGS + 1;
+    const dir = new THREE.Vector3();
+
+    for (let r = 0; r <= DOME_RINGS; r++) {
+      const fr = r / DOME_RINGS;
+      for (let s = 0; s <= DOME_SEGS; s++) {
+        const phi = (s / DOME_SEGS) * Math.PI * 2; // 0 = back (-Z), PI = front (+Z)
+        const sinP = Math.sin(phi);
+        const cosP = Math.cos(phi);
+        const frontFrac = Math.max(0, -cosP);
+        // Extend cleanly down to the nape in back (102°), above ears on sides (74°), behind bangs in front (52°)
+        const sideFrac = Math.abs(sinP);
+        const maxThetaDeg =
+          frontFrac > 0
+            ? THREE.MathUtils.lerp(74, 52, Math.pow(frontFrac, 1.2))
+            : THREE.MathUtils.lerp(102, 74, Math.pow(sideFrac, 1.1));
+        const theta = THREE.MathUtils.degToRad(Math.max(0.5, fr * maxThetaDeg));
+        const sinT = Math.sin(theta);
+        const cosT = Math.cos(theta);
+
+        dir.set(sinT * sinP, cosT, -sinT * cosP).normalize();
+
+        let skullR = headR * 0.96;
+        if (headTris.length > 0) {
+          const castDist = headR * 2.2;
+          ray.origin.copy(headCenter).addScaledVector(dir, castDist);
+          ray.direction.copy(dir).negate();
+          let bestD = Infinity;
+          for (const tri of headTris) {
+            if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
+              const d = hitPt.distanceTo(ray.origin);
+              if (d < bestD && d < castDist * 0.92) {
+                bestD = d;
+                skullR = hitPt.distanceTo(headCenter);
+              }
+            }
+          }
+        }
+
+        // Subtle upward gather swell near the ponytail knot at upper-back
+        const knotDirX = 0;
+        const knotDirY = 0.42;
+        const knotDirZ = -0.90;
+        const knotDot = Math.max(0, dir.x * knotDirX + dir.y * knotDirY + dir.z * knotDirZ);
+        const gatherSwell = Math.pow(knotDot, 5.0) * 0.012;
+
+        const pad = THREE.MathUtils.lerp(0.009, 0.004, Math.pow(fr, 2.0)) + gatherSwell;
+        const finalR = skullR + pad;
+        positions.push(
+          headCenter.x + dir.x * finalR,
+          headCenter.y + dir.y * finalR,
+          headCenter.z + dir.z * finalR
+        );
+        uvs.push(0, 0);
+        if (hasSkin) {
+          skinIndices.push(5, 0, 0, 0);
+          skinWeights.push(1, 0, 0, 0);
+        }
+      }
+    }
+
+    for (let r = 0; r < DOME_RINGS; r++) {
+      for (let s = 0; s < DOME_SEGS; s++) {
+        const a = domeBaseIdx + r * domeStride + s;
+        const b = domeBaseIdx + (r + 1) * domeStride + s;
+        const c = domeBaseIdx + (r + 1) * domeStride + (s + 1);
+        const d = domeBaseIdx + r * domeStride + (s + 1);
+        hairIndices.push(a, d, b, b, d, c);
+      }
+    }
+  }
+
+  // 3. Two delicate, cheek-hugging female face-framing side-locks (`tóc mai nữ hai bên`)
+  const LOCK_SEGS = 18;
+  const LOCK_RAD = 8;
+  for (const side of [-1, 1] as const) {
+    const sampleY = new Float32Array(LOCK_SEGS + 1);
+    const sampleAz = new Float32Array(LOCK_SEGS + 1);
+    const sampleR = new Float32Array(LOCK_SEGS + 1);
+    let lastValidR = headR * 0.92;
+
+    for (let k = 0; k <= LOCK_SEGS; k++) {
+      const t = k / LOCK_SEGS;
+      const y = headCenter.y + headR * 0.56 - t * (headR * 1.50);
+      const azDeg =
+        t < 0.5
+          ? THREE.MathUtils.lerp(66, 57, t / 0.5)
+          : THREE.MathUtils.lerp(57, 44, Math.pow((t - 0.5) / 0.5, 1.15));
+      const az = THREE.MathUtils.degToRad(azDeg);
+      const dirX = side * Math.sin(az);
+      const dirZ = Math.cos(az);
+      sampleY[k] = y;
+      sampleAz[k] = az;
+
+      let bestHitDist = Infinity;
+      let hitR = -1;
+      if (headTris.length > 0) {
+        const castR = headR * 2.2;
+        ray.origin.set(headCenter.x + dirX * castR, y, headCenter.z + dirZ * castR);
+        ray.direction.set(-dirX, 0, -dirZ);
+        for (const tri of headTris) {
+          if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
+            const d = hitPt.distanceTo(ray.origin);
+            if (d < bestHitDist && d < castR * 0.92) {
+              bestHitDist = d;
+              hitR = Math.hypot(hitPt.x - headCenter.x, hitPt.z - headCenter.z);
+            }
+          }
+        }
+      }
+
+      if (hitR > headR * 0.58 && t < 0.78) {
+        sampleR[k] = hitR;
+        lastValidR = hitR;
+      } else {
+        const tailT = THREE.MathUtils.clamp((t - 0.72) / 0.28, 0, 1);
+        sampleR[k] = lastValidR * THREE.MathUtils.lerp(1.0, 0.90, tailT);
+      }
+    }
+
+    for (let pass = 0; pass < 2; pass++) {
+      const copy = sampleR.slice();
+      for (let k = 1; k < LOCK_SEGS; k++) {
+        sampleR[k] = copy[k - 1] * 0.25 + copy[k] * 0.5 + copy[k + 1] * 0.25;
+      }
+    }
+
+    const baseVertIdx = positions.length / 3;
+    const ringStride = LOCK_RAD + 1;
+    for (let k = 0; k <= LOCK_SEGS; k++) {
+      const t = k / LOCK_SEGS;
+      const y = sampleY[k];
+      const az = sampleAz[k];
+      const dirX = side * Math.sin(az);
+      const dirZ = Math.cos(az);
+      const tanX = -side * dirZ;
+      const tanZ = side * dirX;
+
+      const rootEmbed = THREE.MathUtils.lerp(-0.009, 0.0032, THREE.MathUtils.smoothstep(t, 0.0, 0.24));
+      const spineR = sampleR[k] + rootEmbed;
+      const cx = headCenter.x + dirX * spineR;
+      const cz = headCenter.z + dirZ * spineR;
+
+      const rootBlend = 0.78 + 0.22 * THREE.MathUtils.smoothstep(t, 0.0, 0.16);
+      const tipTaper = 1.0 - Math.pow(Math.max(0, (t - 0.35) / 0.65), 1.45);
+      const profile = Math.max(0.04, rootBlend * tipTaper);
+      const halfW = headR * 0.15 * profile;
+      const halfT = headR * 0.035 * profile;
+
+      for (let j = 0; j <= LOCK_RAD; j++) {
+        const ang = (j / LOCK_RAD) * Math.PI * 2;
+        const cA = Math.cos(ang);
+        const sA = Math.sin(ang);
+        const outOffset = cA >= 0 ? cA * halfT * 1.15 : cA * halfT * 0.35;
+        const edgeWrapIn = -sA * sA * halfW * 0.16;
+        const nShift = outOffset + edgeWrapIn;
+        const bShift = sA * halfW;
+
+        positions.push(cx + dirX * nShift + tanX * bShift, y, cz + dirZ * nShift + tanZ * bShift);
+        uvs.push(0, 0);
+        if (hasSkin) {
+          skinIndices.push(5, 0, 0, 0);
+          skinWeights.push(1, 0, 0, 0);
+        }
+      }
+    }
+
+    for (let k = 0; k < LOCK_SEGS; k++) {
+      for (let j = 0; j < LOCK_RAD; j++) {
+        const a = baseVertIdx + k * ringStride + j;
+        const b = baseVertIdx + (k + 1) * ringStride + j;
+        const c = baseVertIdx + (k + 1) * ringStride + (j + 1);
+        const d = baseVertIdx + k * ringStride + (j + 1);
+        if (side > 0) {
+          hairIndices.push(a, d, b, b, d, c);
+        } else {
+          hairIndices.push(a, b, d, b, c, d);
+        }
+      }
+    }
+  }
+
+  // Recompute cylindrical crown-to-tip UVs for the crown, bangs & side-locks before appending the ponytail!
+  const crownVertCount = positions.length / 3;
+  const topUvY = headCenter.y + headR * 1.18;
+  const botUvY = headCenter.y - headR * 3.0;
+  const uvSpanY = Math.max(0.1, topUvY - botUvY);
+  for (let i = 0; i < crownVertCount; i++) {
+    const ux = positions[i * 3] - headCenter.x;
+    const uy = positions[i * 3 + 1];
+    const uz = positions[i * 3 + 2] - headCenter.z;
+    const ang = Math.atan2(ux, -uz);
+    uvs[i * 2] = ((ang + Math.PI) / (Math.PI * 2)) * 4.0;
+    uvs[i * 2 + 1] = THREE.MathUtils.clamp((topUvY - uy) / uvSpanY, 0, 1);
+  }
+
+  // 4. Sculpted Lush S-Wave High Ponytail + 3 Layered Outer Wavy Accent Locks!
+  const knot = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.44, headCenter.z - headR * 0.92);
+  const xAxis = new THREE.Vector3(1, 0, 0);
+  const ptTmp = new THREE.Vector3();
+  const tanTmp = new THREE.Vector3();
+  const bTmp = new THREE.Vector3();
+  const nTmp = new THREE.Vector3();
+
+  const appendWavyPonytailStrand = (
+    ctrlPts: THREE.Vector3[],
+    rxBase: number,
+    rzBase: number,
+    tubularSegs: number,
+    radialSegs: number,
+    fluteLobes: number,
+    fluteAmp: number,
+    uvRepeatU: number,
+    chestMaxBlend: number
+  ) => {
+    const curve = new THREE.CatmullRomCurve3(ctrlPts);
+    const startIdx = positions.length / 3;
+    const stride = radialSegs + 1;
+
+    for (let i = 0; i <= tubularSegs; i++) {
+      const t = i / tubularSegs;
+      curve.getPointAt(t, ptTmp);
+      curve.getTangentAt(t, tanTmp).normalize();
+
+      // Right-handed twist-free basis (N, B, T) where N x B = T
+      bTmp.crossVectors(tanTmp, xAxis);
+      if (bTmp.lengthSq() < 1e-5) bTmp.set(0, 0, -1);
+      else bTmp.normalize();
+      nTmp.crossVectors(bTmp, tanTmp).normalize();
+
+      // Cinched at the hair tie -> blooms into lush wavy mid-volume -> tapers to delicate curled point!
+      const rootBloom = 0.36 + 0.64 * Math.sin(Math.min(1, t / 0.34) * (Math.PI * 0.5));
+      const tipTaper = 1.0 - Math.pow(Math.max(0, (t - 0.46) / 0.54), 1.55);
+      const profile = Math.max(0.035, rootBloom * tipTaper);
+      const rx = rxBase * profile;
+      const rz = rzBase * profile;
+
+      // Blend lower ponytail skinning smoothly from Head (bone 5) -> Upper Chest (bone 2)
+      const chestBlend = t > 0.35 ? THREE.MathUtils.smoothstep(t, 0.35, 0.95) * chestMaxBlend : 0;
+
+      for (let j = 0; j <= radialSegs; j++) {
+        const uFrac = j / radialSegs;
+        const ang = uFrac * Math.PI * 2;
+        const flute =
+          1.0 + fluteAmp * Math.sin(ang * fluteLobes + t * Math.PI * 3.2) * Math.sin(t * Math.PI);
+        const cA = Math.cos(ang) * rx * flute;
+        const sA = Math.sin(ang) * rz * flute;
+
+        positions.push(
+          ptTmp.x + nTmp.x * cA + bTmp.x * sA,
+          ptTmp.y + nTmp.y * cA + bTmp.y * sA,
+          ptTmp.z + nTmp.z * cA + bTmp.z * sA
+        );
+        uvs.push(uFrac * uvRepeatU, 0.14 + t * 0.84);
+        if (hasSkin) {
+          skinIndices.push(5, 2, 0, 0);
+          skinWeights.push(1 - chestBlend, chestBlend, 0, 0);
+        }
+      }
+    }
+
+    for (let i = 0; i < tubularSegs; i++) {
+      for (let j = 0; j < radialSegs; j++) {
+        const a = startIdx + i * stride + j;
+        const b = startIdx + (i + 1) * stride + j;
+        const c = startIdx + (i + 1) * stride + (j + 1);
+        const d = startIdx + i * stride + (j + 1);
+        // Verified outward CCW winding: (d - a) x (b - a) = B x T = +N (radial_out)
+        hairIndices.push(a, d, b, b, d, c);
+      }
+    }
+  };
+
+  // Main voluminous S-wave high ponytail core
+  const mainTailPts = [
+    knot.clone().add(new THREE.Vector3(0, 0.0, 0.02 * headR)),
+    knot.clone().add(new THREE.Vector3(0, 0.16 * headR, -0.44 * headR)),
+    knot.clone().add(new THREE.Vector3(0.05 * headR, -0.22 * headR, -0.84 * headR)),
+    knot.clone().add(new THREE.Vector3(-0.07 * headR, -0.88 * headR, -0.74 * headR)),
+    knot.clone().add(new THREE.Vector3(0.06 * headR, -1.56 * headR, -0.94 * headR)),
+    knot.clone().add(new THREE.Vector3(-0.03 * headR, -2.14 * headR, -0.74 * headR)),
+    knot.clone().add(new THREE.Vector3(0.0, -2.44 * headR, -0.52 * headR))
+  ];
+  appendWavyPonytailStrand(mainTailPts, headR * 0.44, headR * 0.40, 34, 22, 6, 0.17, 3.0, 0.22);
+
+  // 3 layered outer S-wave accent locks hugging the ponytail for sculpted anime fullness from every angle
+  const leftLockPts = [
+    knot.clone().add(new THREE.Vector3(-0.06 * headR, 0.02 * headR, -0.02 * headR)),
+    knot.clone().add(new THREE.Vector3(-0.26 * headR, 0.12 * headR, -0.46 * headR)),
+    knot.clone().add(new THREE.Vector3(-0.44 * headR, -0.44 * headR, -0.82 * headR)),
+    knot.clone().add(new THREE.Vector3(-0.32 * headR, -1.18 * headR, -0.92 * headR)),
+    knot.clone().add(new THREE.Vector3(-0.46 * headR, -1.78 * headR, -0.78 * headR)),
+    knot.clone().add(new THREE.Vector3(-0.22 * headR, -2.26 * headR, -0.60 * headR))
+  ];
+  appendWavyPonytailStrand(leftLockPts, headR * 0.21, headR * 0.18, 24, 12, 3, 0.12, 1.5, 0.22);
+
+  const rightLockPts = [
+    knot.clone().add(new THREE.Vector3(0.06 * headR, 0.02 * headR, -0.02 * headR)),
+    knot.clone().add(new THREE.Vector3(0.26 * headR, 0.12 * headR, -0.46 * headR)),
+    knot.clone().add(new THREE.Vector3(0.44 * headR, -0.40 * headR, -0.86 * headR)),
+    knot.clone().add(new THREE.Vector3(0.32 * headR, -1.14 * headR, -0.80 * headR)),
+    knot.clone().add(new THREE.Vector3(0.44 * headR, -1.74 * headR, -0.94 * headR)),
+    knot.clone().add(new THREE.Vector3(0.20 * headR, -2.22 * headR, -0.66 * headR))
+  ];
+  appendWavyPonytailStrand(rightLockPts, headR * 0.21, headR * 0.18, 24, 12, 3, 0.12, 1.5, 0.22);
+
+  const backCrestLockPts = [
+    knot.clone().add(new THREE.Vector3(0, 0.06 * headR, -0.04 * headR)),
+    knot.clone().add(new THREE.Vector3(0, 0.26 * headR, -0.52 * headR)),
+    knot.clone().add(new THREE.Vector3(-0.08 * headR, -0.18 * headR, -1.04 * headR)),
+    knot.clone().add(new THREE.Vector3(0.10 * headR, -0.96 * headR, -1.02 * headR)),
+    knot.clone().add(new THREE.Vector3(-0.08 * headR, -1.70 * headR, -1.10 * headR)),
+    knot.clone().add(new THREE.Vector3(0.02 * headR, -2.30 * headR, -0.80 * headR))
+  ];
+  appendWavyPonytailStrand(backCrestLockPts, headR * 0.24, headR * 0.20, 26, 14, 4, 0.14, 1.6, 0.22);
+
+  // 5. Burgundy-Rose Hair Tie Ring (`dây cột tóc`) — Material Group 1, locked 100% to bone 5 at the knot!
+  const tieIndices: number[] = [];
+  {
+    const tieAxis = new THREE.Vector3(0, 0.34, -0.94).normalize();
+    const tieB = new THREE.Vector3().crossVectors(tieAxis, xAxis).normalize();
+    const tieN = new THREE.Vector3().crossVectors(tieB, tieAxis).normalize();
+    const majorR = headR * 0.24;
+    const tubeR = headR * 0.064;
+    const U_SEGS = 20;
+    const V_SEGS = 10;
+    const tieBaseIdx = positions.length / 3;
+    const tieStride = V_SEGS + 1;
+    const uVec = new THREE.Vector3();
+
+    for (let iu = 0; iu <= U_SEGS; iu++) {
+      const uAng = (iu / U_SEGS) * Math.PI * 2;
+      uVec.copy(tieN).multiplyScalar(Math.cos(uAng)).addScaledVector(tieB, Math.sin(uAng));
+      for (let iv = 0; iv <= V_SEGS; iv++) {
+        const vAng = (iv / V_SEGS) * Math.PI * 2;
+        const rOff = majorR + tubeR * Math.cos(vAng);
+        const tOff = tubeR * Math.sin(vAng);
+        positions.push(
+          knot.x + uVec.x * rOff + tieAxis.x * tOff,
+          knot.y + uVec.y * rOff + tieAxis.y * tOff,
+          knot.z + uVec.z * rOff + tieAxis.z * tOff
+        );
+        uvs.push(iu / U_SEGS, iv / V_SEGS);
+        if (hasSkin) {
+          skinIndices.push(5, 0, 0, 0);
+          skinWeights.push(1, 0, 0, 0);
+        }
+      }
+    }
+
+    for (let iu = 0; iu < U_SEGS; iu++) {
+      for (let iv = 0; iv < V_SEGS; iv++) {
+        const a = tieBaseIdx + iu * tieStride + iv;
+        const b = tieBaseIdx + (iu + 1) * tieStride + iv;
+        const c = tieBaseIdx + (iu + 1) * tieStride + (iv + 1);
+        const d = tieBaseIdx + iu * tieStride + (iv + 1);
+        tieIndices.push(a, b, d, b, c, d);
+      }
+    }
+  }
+
+  const allIndices = new Uint32Array(hairIndices.length + tieIndices.length);
+  allIndices.set(hairIndices, 0);
+  allIndices.set(tieIndices, hairIndices.length);
+
+  const outGeo = new THREE.BufferGeometry();
+  outGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  outGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  if (hasSkin) {
+    outGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+    outGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  }
+  outGeo.setIndex(new THREE.BufferAttribute(allIndices, 1));
+  outGeo.clearGroups();
+  outGeo.addGroup(0, hairIndices.length, 0);
+  outGeo.addGroup(hairIndices.length, tieIndices.length, 1);
   outGeo.computeVertexNormals();
   return outGeo;
 }

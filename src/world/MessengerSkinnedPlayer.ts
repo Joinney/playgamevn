@@ -9,6 +9,7 @@ import {
 } from '../player/CustomOutfitSystem';
 import {
   buildBunFreeHair5BaseGeometry,
+  buildHighWavyPonytailGeometry,
   buildTrimmedCapHairGeometry,
   createAnimatedWavyHairMaterial,
   createAnglerBucketHatGroup,
@@ -224,6 +225,7 @@ export class MessengerSkinnedPlayer {
   private customBucketHat: THREE.Group | null = null;
   private customLongWavyHair: THREE.Group | null = null;
   private longWavyBaseMesh: THREE.SkinnedMesh | null = null;
+  private highPonytailMesh: THREE.SkinnedMesh | null = null;
   private hairPhysicsUniforms: HairPhysicsUniforms | null = null;
   private hairHatFitUniform = { value: 0 };
   private hairPhysicsSpeed = 0;
@@ -487,9 +489,24 @@ export class MessengerSkinnedPlayer {
     const { material: chestnutHairMat, uniforms: hairUniforms } = createAnimatedWavyHairMaterial(outfitGrad);
     this.hairPhysicsUniforms = hairUniforms;
     if (hair5RawGeo) {
-      // Base TOC_07 crown/bangs/cheeks on `hair5.drc` with the 2 top space-buns surgically removed!
+      // TOC_07: Long Wavy Chestnut-Brown Female Hair (single seamless SkinnedMesh)
       const bunFreeHair5 = buildBunFreeHair5BaseGeometry(hair5RawGeo, baseGeo);
       this.longWavyBaseMesh = bindAccessory(bunFreeHair5, false, chestnutHairMat, false, GarmentLayer.Hair);
+
+      // TOC_08: High Wavy Chestnut-Brown Ponytail (single multi-material SkinnedMesh: hair + burgundy hair tie)
+      const highPonytailGeo = buildHighWavyPonytailGeometry(hair5RawGeo, baseGeo);
+      const hairTieMat = new THREE.MeshToonMaterial({
+        color: 0x8e3338,
+        gradientMap: outfitGrad,
+        side: THREE.DoubleSide
+      });
+      this.highPonytailMesh = bindAccessory(
+        highPonytailGeo,
+        false,
+        [chestnutHairMat, hairTieMat],
+        false,
+        GarmentLayer.Hair
+      );
     }
     if (this.bones[5]) {
       const capGroup = createBackwardRedCapGroup(this.root, this.bones[5], baseGeo, outfitGrad);
@@ -757,13 +774,15 @@ export class MessengerSkinnedPlayer {
     const totalHairs =
       this.hairMeshes.length +
       (this.customCapBaseHairMesh ? 1 : 0) +
-      (this.customLongWavyHair ? 1 : 0);
+      (this.customLongWavyHair ? 1 : 0) +
+      (this.highPonytailMesh ? 1 : 0);
     const rawHairIdx = customHair ? customHair.baseIndex : selection.hairIndex;
     const hairIdx = ((rawHairIdx % totalHairs) + totalHairs) % totalHairs;
     const isTrimmedBoyHair = hairIdx === this.hairMeshes.length;
     const isLongWavyHair = hairIdx === this.hairMeshes.length + 1;
+    const isHighPonytailHair = hairIdx === this.hairMeshes.length + 2;
     this.hairMeshes.forEach((m, i) => {
-      if (isLongWavyHair) {
+      if (isLongWavyHair || isHighPonytailHair) {
         m.visible = false;
       } else if (isTrimmedBoyHair) {
         m.visible = !wearingAnyHat && i === 0;
@@ -782,6 +801,12 @@ export class MessengerSkinnedPlayer {
       this.longWavyBaseMesh.visible = isLongWavyHair;
       if (isLongWavyHair) {
         this.applyMeshSpec(this.longWavyBaseMesh, customHair);
+      }
+    }
+    if (this.highPonytailMesh) {
+      this.highPonytailMesh.visible = isHighPonytailHair;
+      if (isHighPonytailHair) {
+        this.applyMeshSpec(this.highPonytailMesh, customHair);
       }
     }
     if (this.customLongWavyHair) {

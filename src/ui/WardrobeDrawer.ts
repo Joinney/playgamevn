@@ -34,7 +34,7 @@ interface DrawerDisplayItem {
 
 const TOP_SWATCHES = ['#f1f5f9', '#dc2626', '#f97316', '#4d7c5f', '#0ea5e9', '#b91c1c', '#ec4899', '#eab308', '#334155'];
 const BOTTOM_SWATCHES = ['#2a607a', '#3b5240', '#1e293b', '#854d0e', '#475569', '#991b1b', '#312e81'];
-const HAIR_SWATCHES = ['#1f2428', '#5c3a21', '#27272a', '#7c4a2d', '#d97706', '#334155', '#181c20', '#6b442a'];
+const HAIR_SWATCHES = ['#1f2428', '#5c3a21', '#27272a', '#7c4a2d', '#d97706', '#334155', '#181c20', '#6b442a', '#7a4d32'];
 const SHOE_SWATCHES = ['#e2e8f0', '#ef4444', '#1e293b', '#eab308', '#92400e', '#22c55e', '#8b5cf6'];
 const EYE_SWATCHES = ['#3b2014', '#1d6fa5', '#1f8a5b', '#c97818', '#7c48c4', '#cc243c'];
 

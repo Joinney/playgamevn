@@ -120,7 +120,8 @@ export const HAIR_CATALOG: WardrobeItemDef[] = [
   { id: 'rounded-bob', name: 'Chic Jawline Bob' },
   { id: 'dj-headphones', name: 'White Studio Headphones (Tai Nghe Trắng)' },
   { id: 'backward-red-cap', name: 'Tóc Đen & Mũ Lưỡi Trai Đỏ Đội Ngược' },
-  { id: 'long-wavy-chestnut', name: 'Tóc Dài Uốn Sóng Nâu' }
+  { id: 'long-wavy-chestnut', name: 'Tóc Dài Uốn Sóng Nâu' },
+  { id: 'high-wavy-ponytail', name: 'Tóc Đuôi Ngựa Cao Sóng Nâu' }
 ];
 
 export const TOP_CATALOG: WardrobeItemDef[] = [
