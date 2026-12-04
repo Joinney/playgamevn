@@ -12,6 +12,7 @@ import {
   createAnglerBucketHatGroup,
   createBackwardRedCapGroup,
   createCustomBackpackGroup,
+  createLongWavyChestnutHairGroup,
   createVdtLogoTexture,
   replaceTop1EmblemsWithVdt,
   replaceTop2BackpackEmblemWithVdt,
@@ -163,6 +164,7 @@ export class MessengerSkinnedPlayer {
   public hairMeshes: THREE.SkinnedMesh[] = [];
   private customBackwardCapHair: THREE.Group | null = null;
   private customBucketHat: THREE.Group | null = null;
+  private customLongWavyHair: THREE.Group | null = null;
   private customBackpack: { group: THREE.Group; setStyle: (bagIndex: number) => void } | null = null;
   private customCapBaseHairMesh: THREE.SkinnedMesh[] | THREE.SkinnedMesh | null = null;
   private pendingWardrobe: WardrobeSelection | null = null;
@@ -371,6 +373,11 @@ export class MessengerSkinnedPlayer {
       bucketHat.visible = false;
       this.bones[5].add(bucketHat);
       this.customBucketHat = bucketHat;
+
+      const longWavyHair = createLongWavyChestnutHairGroup(this.root, this.bones[5], baseGeo, outfitGrad);
+      longWavyHair.visible = false;
+      this.bones[5].add(longWavyHair);
+      this.customLongWavyHair = longWavyHair;
     }
     if (this.bones[2]) {
       const pack = createCustomBackpackGroup(outfitGrad);
@@ -601,13 +608,19 @@ export class MessengerSkinnedPlayer {
       }
     }
 
-    // 3. Hair (Tóc) — supports built-in hair AND custom JSON hair!
-    const totalHairs = this.hairMeshes.length + (this.customCapBaseHairMesh ? 1 : 0);
+    // 3. Hair (Tóc) — supports built-in hair (0..5), trimmed boy hair (6), long wavy chestnut hair (7), AND custom JSON hair!
+    const totalHairs =
+      this.hairMeshes.length +
+      (this.customCapBaseHairMesh ? 1 : 0) +
+      (this.customLongWavyHair ? 1 : 0);
     const rawHairIdx = customHair ? customHair.baseIndex : selection.hairIndex;
     const hairIdx = ((rawHairIdx % totalHairs) + totalHairs) % totalHairs;
     const isTrimmedBoyHair = hairIdx === this.hairMeshes.length;
+    const isLongWavyHair = hairIdx === this.hairMeshes.length + 1;
     this.hairMeshes.forEach((m, i) => {
-      if (isTrimmedBoyHair) {
+      if (isLongWavyHair) {
+        m.visible = false;
+      } else if (isTrimmedBoyHair) {
         m.visible = !wearingAnyHat && i === 0;
       } else {
         m.visible = i === hairIdx;
@@ -618,6 +631,19 @@ export class MessengerSkinnedPlayer {
       this.customCapBaseHairMesh.visible = isTrimmedBoyHair && wearingAnyHat;
       if (this.customCapBaseHairMesh.visible) {
         this.applyMeshSpec(this.customCapBaseHairMesh, customHair);
+      }
+    }
+    if (this.customLongWavyHair) {
+      this.customLongWavyHair.visible = isLongWavyHair;
+      if (isLongWavyHair) {
+        const mat = customHair ? getCustomOutfitMaterial(customHair) : null;
+        this.customLongWavyHair.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.userData.__origMat) mesh.userData.__origMat = mesh.material;
+            mesh.material = mat ?? (mesh.userData.__origMat as THREE.Material);
+          }
+        });
       }
     }
 
