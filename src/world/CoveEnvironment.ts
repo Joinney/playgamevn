@@ -25,6 +25,7 @@ import {
 import {
   VillageBoxCollider,
   VillageCircleCollider,
+  VillageHousePlot,
   buildVietnameseVillageAndPark
 } from './VietnameseVillageAndPark';
 
@@ -161,6 +162,7 @@ export class CoveEnvironment {
   private sampleVillaFloor: ((x: number, z: number, curY: number) => { height: number; surface: 'wood' | 'rock' } | null) | null = null;
   private checkVillaDoorway: ((x: number, z: number, curY: number) => boolean) | null = null;
   private fetchVillaExitSpawn: (() => { x: number; y: number; z: number; yaw: number }) | null = null;
+  private housePlots: VillageHousePlot[] = [];
   private shoreLanternGlassMat = new THREE.MeshBasicMaterial({
     color: 0xc8b59a,
     transparent: true,
@@ -324,6 +326,12 @@ export class CoveEnvironment {
       (ang, extraOut) => this.getShoreWorldPoint(ang, extraOut)
     );
     this.aboveWaterGroup.add(village.group);
+    // Keep dynamic house owner signs & doorway rings outside static mesh batching!
+    this.housePlots = village.housePlots;
+    for (const plot of this.housePlots) {
+      this.aboveWaterGroup.add(plot.signSprite);
+      this.aboveWaterGroup.add(plot.portalRing);
+    }
     // Batch ~350+ static village, villa, bench & streetlamp meshes into ~20 draw calls (preserving all PointLights!)
     this.batchStaticMeshes(village.group);
     this.villageBoxColliders = village.boxColliders;
@@ -824,12 +832,96 @@ export class CoveEnvironment {
   }
 
   public isAtVillaDoorway(x: number, z: number, curY: number): boolean {
-    return this.checkVillaDoorway ? this.checkVillaDoorway(x, z, curY) : false;
+    return this.getDoorwayPlotAt(x, z, curY) > 0;
+  }
+
+  public getDoorwayPlotAt(x: number, z: number, curY: number): number {
+    if (this.checkVillaDoorway && this.checkVillaDoorway(x, z, curY)) {
+      return 1;
+    }
+    for (const plot of this.housePlots) {
+      if (plot.plotId === 1) continue;
+      if (Math.abs(curY - plot.doorY) > 1.5) continue;
+      if (Math.hypot(x - plot.doorX, z - plot.doorZ) <= 1.32) {
+        return plot.plotId;
+      }
+    }
+    return 0;
+  }
+
+  public getHouseExitSpawn(plotId: number): { x: number; y: number; z: number; yaw: number } {
+    if (plotId === 1 && this.fetchVillaExitSpawn) {
+      return this.fetchVillaExitSpawn();
+    }
+    const plot = this.housePlots.find((p) => p.plotId === plotId);
+    if (plot) {
+      return { x: plot.exitX, y: plot.exitY, z: plot.exitZ, yaw: plot.exitYaw };
+    }
+    if (this.fetchVillaExitSpawn) return this.fetchVillaExitSpawn();
+    return { x: 0, y: 1.5, z: 0, yaw: 0 };
   }
 
   public getVillaExitSpawn(): { x: number; y: number; z: number; yaw: number } {
-    if (this.fetchVillaExitSpawn) return this.fetchVillaExitSpawn();
-    return { x: 0, y: 1.5, z: 0, yaw: 0 };
+    return this.getHouseExitSpawn(1);
+  }
+
+  public updateHousePlotOwners(ownersByPlot: Map<number, { name: string; isSelf: boolean }>): void {
+    for (const plot of this.housePlots) {
+      const info = ownersByPlot.get(plot.plotId);
+      const label = info ? `🏠 Nhà của ${info.name}${info.isSelf ? ' (Bạn)' : ''}` : '';
+      if (plot.lastOwnerLabel !== label) {
+        plot.lastOwnerLabel = label;
+        if (!label) {
+          plot.signSprite.visible = false;
+          plot.portalRing.visible = false;
+        } else {
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d')!;
+          const fontSize = 30;
+          ctx.font = `700 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+          const textW = Math.ceil(ctx.measureText(label).width);
+          const w = Math.max(140, textW + 44);
+          const h = fontSize + 24;
+          canvas.width = w;
+          canvas.height = h;
+          const r = h * 0.46;
+          ctx.beginPath();
+          ctx.moveTo(r, 2);
+          ctx.lineTo(w - r, 2);
+          ctx.quadraticCurveTo(w - 2, 2, w - 2, r);
+          ctx.lineTo(w - 2, h - r);
+          ctx.quadraticCurveTo(w - 2, h - 2, w - r, h - 2);
+          ctx.lineTo(r, h - 2);
+          ctx.quadraticCurveTo(2, h - 2, 2, h - r);
+          ctx.lineTo(2, r);
+          ctx.quadraticCurveTo(2, 2, r, 2);
+          ctx.closePath();
+          ctx.fillStyle = info?.isSelf ? 'rgba(20, 83, 45, 0.90)' : 'rgba(30, 41, 59, 0.88)';
+          ctx.fill();
+          ctx.lineWidth = 3.5;
+          ctx.strokeStyle = info?.isSelf ? '#fde047' : '#38bdf8';
+          ctx.stroke();
+          ctx.font = `700 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, w / 2, h / 2 + 1);
+
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.needsUpdate = true;
+          plot.signSprite.material.map?.dispose();
+          plot.signSprite.material.map = tex;
+          plot.signSprite.material.needsUpdate = true;
+          const spriteH = 0.62;
+          plot.signSprite.scale.set(spriteH * (w / h), spriteH, 1);
+          plot.signSprite.visible = true;
+          plot.portalRing.visible = plot.plotId !== 1; // Plot 1 already has its built-in villa doorway ring
+        }
+      }
+    }
   }
 
   /**

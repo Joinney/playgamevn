@@ -151,6 +151,8 @@ export class FishingController {
 
   public recentCatchColors: string[] = [];
   public activeMap: GameMapId = 'outdoor-cove';
+  public ownHousePlot = 0; // 0 = guest (no house), 1..9 = assigned village house plot
+  public currentInsideHousePlot = 0; // 0 = outdoor, 1..9 = currently inside that house's interior
   public boatSummoned = false;
   public get isIndoors(): boolean {
     return this.activeMap === 'villa-interior';
@@ -796,11 +798,71 @@ export class FishingController {
     return 'Đã đứng dậy';
   }
 
+  public claimHousePlot(): number {
+    const used = new Set<number>();
+    if (this.mpClient) {
+      for (const p of this.mpClient.remotePlayers.values()) {
+        if ((p.ownHousePlot ?? 0) > 0) used.add(p.ownHousePlot!);
+      }
+    }
+    const mySlot = this.mpClient?.selfSlot || 1;
+    const preferred = ((Math.max(1, mySlot) - 1) % 9) + 1;
+    if (!used.has(preferred)) {
+      this.ownHousePlot = preferred;
+      return preferred;
+    }
+    for (let plot = 1; plot <= 9; plot++) {
+      if (!used.has(plot)) {
+        this.ownHousePlot = plot;
+        return plot;
+      }
+    }
+    this.ownHousePlot = preferred;
+    return preferred;
+  }
+
+  public getHouseOwnersMap(): Map<number, { name: string; isSelf: boolean }> {
+    const map = new Map<number, { name: string; isSelf: boolean }>();
+    if (this.mpClient) {
+      for (const p of this.mpClient.remotePlayers.values()) {
+        const plot = p.ownHousePlot ?? 0;
+        if (plot >= 1 && plot <= 9) {
+          map.set(plot, { name: p.name, isSelf: false });
+        }
+      }
+      if (this.ownHousePlot >= 1 && this.ownHousePlot <= 9) {
+        map.set(this.ownHousePlot, { name: this.mpClient.playerName, isSelf: true });
+      }
+    } else if (this.ownHousePlot >= 1 && this.ownHousePlot <= 9) {
+      map.set(this.ownHousePlot, { name: 'Bạn', isSelf: true });
+    }
+    return map;
+  }
+
+  public resolveHousePlotConflict(): void {
+    if (!this.mpClient || this.ownHousePlot <= 0) return;
+    const mySlot = this.mpClient.selfSlot || 0;
+    if (mySlot <= 0) return;
+    for (const p of this.mpClient.remotePlayers.values()) {
+      if (p.ownHousePlot === this.ownHousePlot && (p.slot ?? 0) > 0 && (p.slot ?? 0) < mySlot) {
+        const prevPlot = this.ownHousePlot;
+        const nextPlot = this.claimHousePlot();
+        if (this.activeMap === 'villa-interior' && this.currentInsideHousePlot === prevPlot) {
+          this.currentInsideHousePlot = nextPlot;
+        }
+        break;
+      }
+    }
+  }
+
   public enterPrivateHome(ownerName?: string): void {
+    if (this.ownHousePlot <= 0) {
+      this.claimHousePlot();
+    }
     const label = ownerName?.trim()
-      ? `🏠 Nhà riêng của ${ownerName.trim()} · Đi ra cửa hoặc bấm E để ra hồ`
-      : '🏠 Chào mừng về nhà riêng · Đi ra cửa hoặc bấm E để ra hồ';
-    this.enterVillaInterior(label);
+      ? `🏠 Nhà riêng của ${ownerName.trim()} (Lô #${this.ownHousePlot}) · Đi ra cửa hoặc bấm E để ra xóm làng`
+      : `🏠 Chào mừng về nhà riêng (Lô #${this.ownHousePlot}) · Đi ra cửa hoặc bấm E để ra xóm làng`;
+    this.enterVillaInterior(this.ownHousePlot, label);
   }
 
   /**
@@ -809,14 +871,17 @@ export class FishingController {
   public spawnGuestOnWater(): void {
     this.cancelActiveCast();
     this.activeMap = 'outdoor-cove';
+    this.ownHousePlot = 0;
+    this.currentInsideHousePlot = 0;
     this.placeGuestOnLand();
     this.onMapTransition?.('outdoor-cove', 'Đã đăng xuất · Chuyển về chế độ khách trên bờ hồ');
     this.onStateChanged?.();
   }
 
-  private enterVillaInterior(customToast?: string): void {
+  private enterVillaInterior(plotId: number, customToast?: string): void {
     this.cancelActiveCast();
     this.activeMap = 'villa-interior';
+    this.currentInsideHousePlot = plotId > 0 ? plotId : this.ownHousePlot || 1;
     this.doorCooldown = 1.1;
     this.isSitting = false;
     this.skiff.sitBlend = 0;
@@ -838,16 +903,27 @@ export class FishingController {
     this.skiff.setLocomotionMode('onFoot', 0, 0, 2.95, Math.PI);
     this.env.setReticle(0, 0, false);
     this.sound.playFootstep('wood', false);
-    this.onMapTransition?.(
-      'villa-interior',
-      customToast ?? '🏠 Chào mừng về nhà riêng (Đi ra thảm cửa hoặc bấm E để ra ngoài)'
-    );
+
+    let toast = customToast;
+    if (!toast) {
+      const owner = this.getHouseOwnersMap().get(this.currentInsideHousePlot);
+      if (owner?.isSelf) {
+        toast = `🏠 Chào mừng về nhà riêng của bạn (Lô #${this.currentInsideHousePlot}) · Đi ra cửa hoặc bấm E để ra ngoài`;
+      } else if (owner) {
+        toast = `🏠 Đã vào thăm nhà của ${owner.name} · Đi ra cửa hoặc bấm E để ra ngoài`;
+      } else {
+        toast = `🏠 Đã vào nhà làng #${this.currentInsideHousePlot} · Đi ra cửa hoặc bấm E để ra ngoài`;
+      }
+    }
+    this.onMapTransition?.('villa-interior', toast);
     this.onStateChanged?.();
   }
 
   private exitVillaInterior(): string {
     this.cancelActiveCast();
+    const exitPlot = this.currentInsideHousePlot || this.ownHousePlot || 1;
     this.activeMap = 'outdoor-cove';
+    this.currentInsideHousePlot = 0;
     this.doorCooldown = 1.1;
     this.isSitting = false;
     this.skiff.sitBlend = 0;
@@ -860,7 +936,7 @@ export class FishingController {
     this.charVelX = 0;
     this.charVelZ = 0;
 
-    const exit = this.env.getVillaExitSpawn();
+    const exit = this.env.getHouseExitSpawn(exitPlot);
     this.skiff.waterDepth = 0;
     // Reparent cleanly into onFootGroup at porch spawn so shore fishing rod/line originates from the standing angler, NEVER the boat!
     this.skiff.setLocomotionMode('onFoot', exit.x, exit.y, exit.z, exit.yaw);
@@ -1290,16 +1366,18 @@ export class FishingController {
       return;
     }
 
-    // Outdoor doorway portal: walking through your villa's front door switches to the Interior Map!
+    // Outdoor doorway portal: walking through ANY house's front door (your own OR a friend's!) enters that house!
     if (
       this.doorCooldown <= 0 &&
       !this.skiff.isClimbing &&
       !this.isMantling &&
-      !this.isCharJumping &&
-      this.env.isAtVillaDoorway(pos.x, pos.z, pos.y)
+      !this.isCharJumping
     ) {
-      this.enterVillaInterior();
-      return;
+      const doorPlot = this.env.getDoorwayPlotAt(pos.x, pos.z, pos.y);
+      if (doorPlot > 0) {
+        this.enterVillaInterior(doorPlot);
+        return;
+      }
     }
 
     // Ledge-mantle / cliff top-out (`vượt mép đá`):

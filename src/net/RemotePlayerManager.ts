@@ -300,7 +300,8 @@ export class RemotePlayerManager {
       isBoating: boolean;
       boatSeat: 'driver' | 'passenger';
       ridingHostSlot: number;
-    }
+    },
+    localInsideHousePlot = 0
   ): void {
     const now = performance.now();
 
@@ -340,8 +341,13 @@ export class RemotePlayerManager {
     for (const state of remoteStates.values()) {
       const ent = this.getOrCreateEntity(state);
 
-      // Private villa interior is instanced per-user: never show other players inside your private house!
-      const sameMap = localMapId !== 'villa-interior' && state.mapId === localMapId;
+      // Shared multiplayer house interiors: show friends who are inside the EXACT same house plot!
+      const sameMap =
+        localMapId === 'villa-interior'
+          ? state.mapId === 'villa-interior' &&
+            localInsideHousePlot > 0 &&
+            (state.insideHousePlot ?? 0) === localInsideHousePlot
+          : state.mapId === 'outdoor-cove';
       ent.root.visible = sameMap;
       if (!sameMap) continue;
 

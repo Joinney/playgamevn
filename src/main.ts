@@ -670,17 +670,29 @@ function animate(): void {
 
   // Update remote players BEFORE locking passenger seat so the passenger copies the exact 60FPS interpolated driver boat!
   const preFocusPos = skiff.getActiveFocusWorldPos();
+  if (frameCounter % 15 === 0) {
+    controller.resolveHousePlotConflict();
+    env.updateHousePlotOwners(controller.getHouseOwnersMap());
+  }
   if (frameCounter % 30 === 0) {
     mpClient.pruneStalePlayers();
   }
-  remotePlayers.update(dt, elapsed, controller.activeMap, mpClient.remotePlayers, preFocusPos, {
-    selfSlot: mpClient.selfSlot,
-    boatGroup: skiff.boatGroup,
-    colorway: controller.saveState.equippedColorway,
-    isBoating: skiff.locomotionMode === 'boating',
-    boatSeat: controller.boatSeat,
-    ridingHostSlot: controller.ridingHostSlot
-  });
+  remotePlayers.update(
+    dt,
+    elapsed,
+    controller.activeMap,
+    mpClient.remotePlayers,
+    preFocusPos,
+    {
+      selfSlot: mpClient.selfSlot,
+      boatGroup: skiff.boatGroup,
+      colorway: controller.saveState.equippedColorway,
+      isBoating: skiff.locomotionMode === 'boating',
+      boatSeat: controller.boatSeat,
+      ridingHostSlot: controller.ridingHostSlot
+    },
+    controller.currentInsideHousePlot
+  );
 
   // If riding as a passenger on a friend's motorboat, lock directly to their 60FPS interpolated boatGroup (ZERO jitter!)
   const passengerAnchorId = controller.getActiveRemoteAnchorId();
@@ -742,7 +754,9 @@ function animate(): void {
     boatVisible: controller.isBoatVisibleOnWater(),
     boatSeat: controller.boatSeat,
     boatHostSlot: controller.ridingHostSlot,
-    seatSwapNonce: controller.seatSwapNonce
+    seatSwapNonce: controller.seatSwapNonce,
+    ownHousePlot: controller.ownHousePlot,
+    insideHousePlot: controller.currentInsideHousePlot
   });
 
   let focusX = activeFocusPos.x;

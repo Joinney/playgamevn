@@ -29,6 +29,8 @@ export interface RemotePlayerState {
   boatSeat?: 'driver' | 'passenger';
   boatHostSlot?: number;
   seatSwapNonce?: number;
+  ownHousePlot?: number;
+  insideHousePlot?: number;
   updatedAt: number;
 }
 
@@ -321,7 +323,9 @@ export class MultiplayerClient {
     const boatVisBit = state.boatVisible ? 1 : 0;
     const boatHostSlot = Math.max(0, Math.min(255, Math.round(state.boatHostSlot ?? 0)));
     const swapNonce = (state.seatSwapNonce ?? 0) & 7;
-    const eventSig = `${state.mapId}_${state.locomotionMode}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}_${boatVisBit}_${boatSeatBit}_${boatHostSlot}_${swapNonce}`;
+    const ownPlot = Math.max(0, Math.min(15, Math.round(state.ownHousePlot ?? 0)));
+    const insidePlot = Math.max(0, Math.min(15, Math.round(state.insideHousePlot ?? 0)));
+    const eventSig = `${state.mapId}_${state.locomotionMode}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}_${boatVisBit}_${boatSeatBit}_${boatHostSlot}_${swapNonce}_${ownPlot}_${insidePlot}`;
     const isDiscreteEvent = eventSig !== this.lastEventSig;
 
     const motionSig = `${eventSig}_${Math.round(state.boatX * 25)}_${Math.round(state.boatZ * 25)}_${Math.round(state.boatYaw * 25)}_${Math.round(state.x * 25)}_${Math.round(state.y * 25)}_${Math.round(state.z * 25)}_${Math.round(state.yaw * 25)}_${Math.round(state.locoSpeed * 10)}_${Math.round(state.oarActivity * 10)}`;
@@ -365,7 +369,7 @@ export class MultiplayerClient {
       f[10] = state.locoPhase;
       f[11] = state.bobberX;
       f[12] = state.bobberZ;
-      f[13] = boatHostSlot;
+      f[13] = (boatHostSlot & 0xff) | ((ownPlot & 0x0f) << 8) | ((insidePlot & 0x0f) << 12);
 
       this.ws.send(this.txBuf);
     } else if (this.bc) {
@@ -551,7 +555,10 @@ export class MultiplayerClient {
     target.boatVisible = (boatFlags & 1) === 1;
     target.boatSeat = ((boatFlags >> 1) & 1) === 1 ? 'passenger' : 'driver';
     target.seatSwapNonce = (boatFlags >> 2) & 7;
-    target.boatHostSlot = Math.max(0, Math.round(f[13] || 0));
+    const packed13 = Math.max(0, Math.round(f[13] || 0));
+    target.boatHostSlot = packed13 & 0xff;
+    target.ownHousePlot = (packed13 >> 8) & 0x0f;
+    target.insideHousePlot = (packed13 >> 12) & 0x0f;
     target.updatedAt = Date.now();
 
     if (isNew) {

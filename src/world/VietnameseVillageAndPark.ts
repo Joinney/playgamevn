@@ -15,6 +15,24 @@ export interface VillageCircleCollider {
   r: number;
 }
 
+export interface VillageHousePlot {
+  plotId: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  doorX: number;
+  doorY: number;
+  doorZ: number;
+  exitX: number;
+  exitY: number;
+  exitZ: number;
+  exitYaw: number;
+  signSprite: THREE.Sprite;
+  portalRing: THREE.Mesh;
+  lastOwnerLabel: string;
+}
+
 export interface VillageBuildResult {
   group: THREE.Group;
   boxColliders: VillageBoxCollider[];
@@ -25,6 +43,7 @@ export interface VillageBuildResult {
   sampleVillaFloor: (x: number, z: number, curY: number) => { height: number; surface: 'wood' | 'rock' } | null;
   isAtVillaDoorway: (x: number, z: number, curY: number) => boolean;
   getVillaExitSpawn: () => { x: number; y: number; z: number; yaw: number };
+  housePlots: VillageHousePlot[];
 }
 
 interface WalkablePad {
@@ -1116,30 +1135,47 @@ export function buildVietnameseVillageAndPark(
   // 8 spacious, detailed Vietnamese houses lining the outer side of the Village Alley (`extra = 24.4m`)
   // Exact clearance: Alley outer edge = 18.0m | Garden gate = 20.1m | Porch = 21.0m | House body = 22.3m..26.5m
   // -> ZERO house, porch, step, or fence EVER touches or overlaps the walkway!
-  const outerAngles = [1.02, 1.16, 1.30, 1.44, 1.58, 1.72, 1.86, 2.00];
-  outerAngles.forEach((a, idx) => {
-    const [hx, hz] = getShorePoint(a, 24.4);
-    const lanePt = getShorePoint(a, 16.4);
-    const faceLaneYaw = Math.atan2(lanePt[0] - hx, lanePt[1] - hz);
-    const twoStory = idx % 2 === 1;
-    addVietnameseHouse(
-      hx,
-      hz,
-      faceLaneYaw,
-      4.5 + (idx % 3) * 0.2,
-      4.2,
-      twoStory ? 5.0 : 3.25,
-      wallPalette[idx % wallPalette.length],
-      twoStory,
-      idx % 2 === 0,
-      lanePt
+  const housePlots: VillageHousePlot[] = [];
+
+  const createPlotSignAndRing = (
+    signX: number,
+    signY: number,
+    signZ: number,
+    doorX: number,
+    doorY: number,
+    doorZ: number
+  ): { signSprite: THREE.Sprite; portalRing: THREE.Mesh } => {
+    const signMat = new THREE.SpriteMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false
+    });
+    const signSprite = new THREE.Sprite(signMat);
+    signSprite.position.set(signX, signY, signZ);
+    signSprite.visible = false;
+    signSprite.renderOrder = 28;
+    group.add(signSprite);
+
+    const portalRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 0.72, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.75,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
     );
-  });
+    portalRing.rotation.x = -Math.PI / 2;
+    portalRing.position.set(doorX, doorY + 0.04, doorZ);
+    portalRing.visible = false;
+    group.add(portalRing);
+
+    return { signSprite, portalRing };
+  };
 
   // =========================================================================
-  // 5. PLAYER'S OWN LAKESIDE VILLA ("NHÀ CỦA TÔI · OTTERVPLAY VILLA")
-  //    Seated cleanly on the level Upper Terrace (y = 1.68m, extra = 16.0m, ang = 2.36)
-  //    with a 100% STRAIGHT perpendicular entry walkway from the Promenade straight into the red gate!
+  // 5. PLAYER'S OWN LAKESIDE VILLA (Plot #1 — prime lakeside villa!)
   // =========================================================================
   const villaY = getGroundY(villaX, villaZ);
   const villa = buildPlayerPersonalVilla(villaX, villaZ, villaYaw, villaY);
@@ -1149,6 +1185,84 @@ export function buildVietnameseVillageAndPark(
   windowMaterials.push(...villa.windowMaterials);
   lampGlassMaterials.push(...villa.lampGlassMaterials);
   lampLights.push(...villa.lampLights);
+
+  const villaExit = villa.getOutsideExitSpawn();
+  const villaPlotVisuals = createPlotSignAndRing(
+    villaX,
+    villaY + 6.4,
+    villaZ,
+    villaExit.x,
+    villaExit.y,
+    villaExit.z
+  );
+  // Villa already has its own glowing doorway ring inside PlayerPersonalVilla
+  villaPlotVisuals.portalRing.visible = false;
+  housePlots.push({
+    plotId: 1,
+    x: villaX,
+    y: villaY,
+    z: villaZ,
+    yaw: villaYaw,
+    doorX: villaExit.x - fwdX * 0.9,
+    doorY: villaExit.y,
+    doorZ: villaExit.z - fwdZ * 0.9,
+    exitX: villaExit.x,
+    exitY: villaExit.y,
+    exitZ: villaExit.z,
+    exitYaw: villaExit.yaw,
+    signSprite: villaPlotVisuals.signSprite,
+    portalRing: villaPlotVisuals.portalRing,
+    lastOwnerLabel: ''
+  });
+
+  // Plots #2..#9: 8 spacious Vietnamese Village Houses along the Main Alley!
+  const outerAngles = [1.02, 1.16, 1.30, 1.44, 1.58, 1.72, 1.86, 2.00];
+  outerAngles.forEach((a, idx) => {
+    const [hx, hz] = getShorePoint(a, 24.4);
+    const lanePt = getShorePoint(a, 16.4);
+    const faceLaneYaw = Math.atan2(lanePt[0] - hx, lanePt[1] - hz);
+    const twoStory = idx % 2 === 1;
+    const houseH = twoStory ? 5.0 : 3.25;
+    addVietnameseHouse(
+      hx,
+      hz,
+      faceLaneYaw,
+      4.5 + (idx % 3) * 0.2,
+      4.2,
+      houseH,
+      wallPalette[idx % wallPalette.length],
+      twoStory,
+      idx % 2 === 0,
+      lanePt
+    );
+
+    const hy = getGroundY(hx, hz);
+    const hFwdX = Math.sin(faceLaneYaw);
+    const hFwdZ = Math.cos(faceLaneYaw);
+    const doorX = hx + hFwdX * 3.1;
+    const doorZ = hz + hFwdZ * 3.1;
+    const exitX = hx + hFwdX * 4.55;
+    const exitZ = hz + hFwdZ * 4.55;
+    const vis = createPlotSignAndRing(hx, hy + houseH + 2.3, hz, doorX, hy + 0.08, doorZ);
+
+    housePlots.push({
+      plotId: idx + 2,
+      x: hx,
+      y: hy,
+      z: hz,
+      yaw: faceLaneYaw,
+      doorX,
+      doorY: hy + 0.08,
+      doorZ,
+      exitX,
+      exitY: hy + 0.08,
+      exitZ,
+      exitYaw: faceLaneYaw,
+      signSprite: vis.signSprite,
+      portalRing: vis.portalRing,
+      lastOwnerLabel: ''
+    });
+  });
 
   // Clean 4-step granite staircase from Promenade inner edge (y=1.15m) up to flat Villa Gate (y=1.68m)
   // + flush threshold landing straight under the red gate roof!
@@ -1200,6 +1314,7 @@ export function buildVietnameseVillageAndPark(
     lampLights,
     sampleVillaFloor: sampleVillageAndVillaFloor,
     isAtVillaDoorway: villa.isAtDoorway,
-    getVillaExitSpawn: villa.getOutsideExitSpawn
+    getVillaExitSpawn: villa.getOutsideExitSpawn,
+    housePlots
   };
 }
