@@ -1379,9 +1379,12 @@ export function buildBunFreeHair5BaseGeometry(
     curIndices.push(i0, i1, i2);
   }
 
-  // Smoothly clamp any welded bun protrusions onto the rounded crown dome
-  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.04, headCenter.z - headR * 0.02);
-  const maxDomeR = headR * 1.13;
+  // Smoothly clamp ANY welded bun/cap-flap protrusions onto a sleek, rounded human crown ellipsoid
+  // (eliminates both upper-left/right mushroom nubs with ZERO sharp step or ledge!)
+  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.02, headCenter.z - headR * 0.02);
+  const domeRx = headR * 1.02;
+  const domeRy = headR * 1.06;
+  const domeRz = headR * 1.04;
   const positions: number[] = Array.from(posAttr.array as ArrayLike<number>);
   const uvAttr = geo.attributes.uv as THREE.BufferAttribute | undefined;
   const uvs: number[] = uvAttr ? Array.from(uvAttr.array as ArrayLike<number>) : new Array((positions.length / 3) * 2).fill(0);
@@ -1395,16 +1398,24 @@ export function buildBunFreeHair5BaseGeometry(
     const px = positions[i * 3];
     const py = positions[i * 3 + 1];
     const pz = positions[i * 3 + 2];
+    const rx = px - headCenter.x;
     const dy = py - headCenter.y;
-    const dx = Math.abs(px - headCenter.x);
-    if (dy > headR * 0.32 && dx > headR * 0.36) {
-      tmp.set(px - domeCenter.x, py - domeCenter.y, pz - domeCenter.z);
-      const dist = tmp.length();
-      if (dist > maxDomeR) {
-        tmp.multiplyScalar(maxDomeR / dist);
-        positions[i * 3] = domeCenter.x + tmp.x;
-        positions[i * 3 + 1] = domeCenter.y + tmp.y;
-        positions[i * 3 + 2] = domeCenter.z + tmp.z;
+    const rz = pz - headCenter.z;
+    // Preserve front forehead bangs untouched
+    if (rz > headR * 0.36 && Math.abs(rx) < headR * 0.65 && dy < headR * 0.62) continue;
+    const upperMask = THREE.MathUtils.smoothstep(dy, headR * 0.06, headR * 0.24);
+    if (upperMask > 0.001) {
+      const ex = (px - domeCenter.x) / domeRx;
+      const ey = (py - domeCenter.y) / domeRy;
+      const ez = (pz - domeCenter.z) / domeRz;
+      const ellip = Math.hypot(ex, ey, ez);
+      if (ellip > 1.0) {
+        const targetX = domeCenter.x + (px - domeCenter.x) / ellip;
+        const targetY = domeCenter.y + (py - domeCenter.y) / ellip;
+        const targetZ = domeCenter.z + (pz - domeCenter.z) / ellip;
+        positions[i * 3] = THREE.MathUtils.lerp(px, targetX, upperMask);
+        positions[i * 3 + 1] = THREE.MathUtils.lerp(py, targetY, upperMask);
+        positions[i * 3 + 2] = THREE.MathUtils.lerp(pz, targetZ, upperMask);
       }
     }
   }
@@ -1746,12 +1757,18 @@ export function buildBunFreeHair5BaseGeometry(
     neighbors[b].add(a); neighbors[b].add(c);
     neighbors[c].add(a); neighbors[c].add(b);
   }
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const nextPos = positions.slice();
     for (let i = 0; i < vCount; i++) {
-      const dy = positions[i * 3 + 1] - headCenter.y;
-      const dx = Math.abs(positions[i * 3] - headCenter.x);
-      if (dy > headR * 0.26 && dx > headR * 0.26 && neighbors[i].size >= 3) {
+      const px = positions[i * 3];
+      const py = positions[i * 3 + 1];
+      const pz = positions[i * 3 + 2];
+      const dy = py - headCenter.y;
+      const rx = px - headCenter.x;
+      const rz = pz - headCenter.z;
+      // Smooth the entire upper crown & side-flap transition zone (keep front bangs crisp!)
+      if (rz > headR * 0.36 && Math.abs(rx) < headR * 0.65 && dy < headR * 0.62) continue;
+      if (dy > headR * 0.14 && neighbors[i].size >= 3) {
         let sx = 0, sy = 0, sz = 0;
         for (const n of neighbors[i]) {
           sx += positions[n * 3];
@@ -1759,9 +1776,9 @@ export function buildBunFreeHair5BaseGeometry(
           sz += positions[n * 3 + 2];
         }
         const inv = 1 / neighbors[i].size;
-        nextPos[i * 3] = positions[i * 3] * 0.55 + sx * inv * 0.45;
-        nextPos[i * 3 + 1] = positions[i * 3 + 1] * 0.55 + sy * inv * 0.45;
-        nextPos[i * 3 + 2] = positions[i * 3 + 2] * 0.55 + sz * inv * 0.45;
+        nextPos[i * 3] = px * 0.5 + sx * inv * 0.5;
+        nextPos[i * 3 + 1] = py * 0.5 + sy * inv * 0.5;
+        nextPos[i * 3 + 2] = pz * 0.5 + sz * inv * 0.5;
       }
     }
     for (let i = 0; i < positions.length; i++) positions[i] = nextPos[i];
