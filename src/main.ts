@@ -595,7 +595,9 @@ function applyViewportResolution(): void {
 
 window.addEventListener('resize', applyViewportResolution);
 
-const camLookTarget = new THREE.Vector3(-1.4, 0, 0.8);
+const initialFocus = skiff.getActiveFocusWorldPos();
+const camLookTarget = new THREE.Vector3(initialFocus.x, initialFocus.y, initialFocus.z);
+camera.position.set(initialFocus.x, initialFocus.y + 12.5, initialFocus.z + 18.5);
 const desiredCamPos = new THREE.Vector3();
 const wdCamPos = new THREE.Vector3();
 const wdLookPos = new THREE.Vector3();

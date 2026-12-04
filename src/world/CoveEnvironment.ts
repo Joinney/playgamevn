@@ -527,7 +527,7 @@ export class CoveEnvironment {
     );
   }
 
-  private getShoreWorldPoint(ang: number, radialOffset = 0): [number, number] {
+  public getShoreWorldPoint(ang: number, radialOffset = 0): [number, number] {
     const r0 = this.getShoreRadius(ang) + radialOffset;
     const x0 = (r0 / 0.92) * Math.cos(ang);
     const z0 = (r0 / 0.96) * Math.sin(ang);

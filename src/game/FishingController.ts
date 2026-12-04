@@ -162,6 +162,26 @@ export class FishingController {
     this.skiff.setLure(this.saveState.equippedLure);
     this.skiff.setColorway(this.saveState.equippedColorway);
     this.skiff.setWardrobe(this.saveState.wardrobe);
+    // Unauthenticated guests always start standing on dry land (Central Lakeside Promenade), NOT on the boat!
+    this.placeGuestOnLand();
+  }
+
+  private placeGuestOnLand(): void {
+    const [sx, sz] = this.env.getShoreWorldPoint(1.50, 6.4);
+    const surf = this.env.sampleWalkableSurface(sx, sz, 1.4);
+    const yaw = Math.atan2(-sx, -sz);
+    this.isSitting = false;
+    this.skiff.sitBlend = 0;
+    this.charVelX = 0;
+    this.charVelZ = 0;
+    this.forwardVelocity = 0;
+    this.turnVelocity = 0;
+    this.skiff.waterDepth = 0;
+    this.skiff.setLocomotionMode('onFoot', sx, surf.height, sz, yaw);
+    // Moor the wooden skiff gently in the lake right in front of the central beach staircase
+    const [bx, bz] = this.env.getShoreWorldPoint(1.50, -5.2);
+    this.skiff.boatGroup.position.set(bx, 0.04, bz);
+    this.skiff.boatGroup.rotation.y = Math.atan2(-bx, -bz) + 0.35;
   }
 
   public getDiscoveredCount(): number {
@@ -502,15 +522,13 @@ export class FishingController {
   }
 
   /**
-   * Ensures unauthenticated / signed-out guests start outside on the lake boat (`outdoor-cove`).
+   * Ensures unauthenticated / signed-out guests start outside standing on dry land (`outdoor-cove` promenade).
    */
   public spawnGuestOnWater(): void {
     this.cancelActiveCast();
     this.activeMap = 'outdoor-cove';
-    this.isSitting = false;
-    this.skiff.sitBlend = 0;
-    this.skiff.setLocomotionMode('boating');
-    this.onMapTransition?.('outdoor-cove', 'Đã đăng xuất · Chuyển về chế độ khách trên mặt hồ');
+    this.placeGuestOnLand();
+    this.onMapTransition?.('outdoor-cove', 'Đã đăng xuất · Chuyển về chế độ khách trên bờ hồ');
     this.onStateChanged?.();
   }
 
