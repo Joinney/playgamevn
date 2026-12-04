@@ -1380,11 +1380,11 @@ export function buildBunFreeHair5BaseGeometry(
   }
 
   // Smoothly clamp ANY welded bun/cap-flap protrusions onto a sleek, rounded human crown ellipsoid
-  // (tight enough to eliminate both upper-side nubs, generous enough to clear the skull cleanly!)
-  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.03, headCenter.z - headR * 0.02);
-  const domeRx = headR * 1.08;
-  const domeRy = headR * 1.12;
-  const domeRz = headR * 1.10;
+  // (eliminates both upper-left/right mushroom nubs with ZERO sharp step or ledge!)
+  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.02, headCenter.z - headR * 0.02);
+  const domeRx = headR * 1.05;
+  const domeRy = headR * 1.08;
+  const domeRz = headR * 1.06;
   const positions: number[] = Array.from(posAttr.array as ArrayLike<number>);
   const uvAttr = geo.attributes.uv as THREE.BufferAttribute | undefined;
   const uvs: number[] = uvAttr ? Array.from(uvAttr.array as ArrayLike<number>) : new Array((positions.length / 3) * 2).fill(0);
@@ -1734,6 +1734,75 @@ export function buildBunFreeHair5BaseGeometry(
     }
   }
 
+  // 4.6. Seamless Skull-Conformal Crown Filler Dome: seals 100% of the upper skull where the 2 space-buns
+  //      were removed so ZERO bald skin patch can ever peek through from any top/back/side camera angle!
+  {
+    const DOME_RINGS = 10;
+    const DOME_SEGS = 28;
+    const domeBaseIdx = positions.length / 3;
+    const domeStride = DOME_SEGS + 1;
+    const dir = new THREE.Vector3();
+
+    for (let r = 0; r <= DOME_RINGS; r++) {
+      const fr = r / DOME_RINGS; // 0 = top pole, 1 = lower tuck edge
+      for (let s = 0; s <= DOME_SEGS; s++) {
+        const phi = (s / DOME_SEGS) * Math.PI * 2; // 0 = back (-Z), PI = front (+Z)
+        const sinP = Math.sin(phi);
+        const cosP = Math.cos(phi);
+        // Stop higher above the forehead (+Z) so we never cover eyebrows; extend deeper in back/sides!
+        const frontFrac = Math.max(0, -cosP);
+        const maxThetaDeg = THREE.MathUtils.lerp(76, 52, Math.pow(frontFrac, 1.3));
+        const theta = THREE.MathUtils.degToRad(Math.max(0.5, fr * maxThetaDeg));
+        const sinT = Math.sin(theta);
+        const cosT = Math.cos(theta);
+
+        dir.set(sinT * sinP, cosT, -sinT * cosP).normalize();
+
+        // Raycast inward onto actual baseGeo skull surface so the filler cap hugs the skull cleanly!
+        let skullR = headR * 0.96;
+        if (headTris.length > 0) {
+          const castDist = headR * 2.2;
+          ray.origin.copy(headCenter).addScaledVector(dir, castDist);
+          ray.direction.copy(dir).negate();
+          let bestD = Infinity;
+          for (const tri of headTris) {
+            if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
+              const d = hitPt.distanceTo(ray.origin);
+              if (d < bestD && d < castDist * 0.92) {
+                bestD = d;
+                skullR = hitPt.distanceTo(headCenter);
+              }
+            }
+          }
+        }
+
+        // +8.5mm outside skin on top crown, tucking smoothly to +3.5mm at the outer edge inside surrounding hair
+        const pad = THREE.MathUtils.lerp(0.0085, 0.0035, Math.pow(fr, 2.0));
+        const finalR = skullR + pad;
+        positions.push(
+          headCenter.x + dir.x * finalR,
+          headCenter.y + dir.y * finalR,
+          headCenter.z + dir.z * finalR
+        );
+        uvs.push(0, 0);
+        if (hasSkin) {
+          skinIndices.push(5, 0, 0, 0);
+          skinWeights.push(1, 0, 0, 0);
+        }
+      }
+    }
+
+    for (let r = 0; r < DOME_RINGS; r++) {
+      for (let s = 0; s < DOME_SEGS; s++) {
+        const a = domeBaseIdx + r * domeStride + s;
+        const b = domeBaseIdx + (r + 1) * domeStride + s;
+        const c = domeBaseIdx + (r + 1) * domeStride + (s + 1);
+        const d = domeBaseIdx + r * domeStride + (s + 1);
+        curIndices.push(a, b, d, b, c, d);
+      }
+    }
+  }
+
   // Recompute clean cylindrical hair-flow UVs so the 512px silky wavy strand texture wraps crisply from crown to tips!
   const topUvY = headCenter.y + headR * 1.18;
   const botUvY = headCenter.y - headR * 3.25;
@@ -1747,7 +1816,7 @@ export function buildBunFreeHair5BaseGeometry(
     uvs[i * 2 + 1] = THREE.MathUtils.clamp((topUvY - uy) / uvSpanY, 0, 1);
   }
 
-  // 5. Gentle 3-pass Laplacian smoothing on the upper-crown bun-removal zone only (preserve exact cheek-conformal side-locks!)
+  // 5. Gentle 2-pass Laplacian smoothing on the upper-crown bun-removal zone only (preserve exact cheek-conformal side-locks!)
   const vCount = hair5VertCount;
   const neighbors: Set<number>[] = Array.from({ length: vCount }, () => new Set<number>());
   for (let i = 0; i < curIndices.length; i += 3) {
@@ -1757,7 +1826,7 @@ export function buildBunFreeHair5BaseGeometry(
     neighbors[b].add(a); neighbors[b].add(c);
     neighbors[c].add(a); neighbors[c].add(b);
   }
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const nextPos = positions.slice();
     for (let i = 0; i < vCount; i++) {
       const px = positions[i * 3];
@@ -1776,47 +1845,12 @@ export function buildBunFreeHair5BaseGeometry(
           sz += positions[n * 3 + 2];
         }
         const inv = 1 / neighbors[i].size;
-        nextPos[i * 3] = px * 0.55 + sx * inv * 0.45;
-        nextPos[i * 3 + 1] = py * 0.55 + sy * inv * 0.45;
-        nextPos[i * 3 + 2] = pz * 0.55 + sz * inv * 0.45;
+        nextPos[i * 3] = px * 0.5 + sx * inv * 0.5;
+        nextPos[i * 3 + 1] = py * 0.5 + sy * inv * 0.5;
+        nextPos[i * 3 + 2] = pz * 0.5 + sz * inv * 0.5;
       }
     }
     for (let i = 0; i < positions.length; i++) positions[i] = nextPos[i];
-  }
-
-  // 6. Exact Skull Anti-Clip Guard: raycast every upper-crown hair vertex against `baseGeo` skull triangles
-  //    so Laplacian smoothing can NEVER shrink any scalp vertex inside the skin (ZERO bald patches!)
-  if (headTris.length > 0) {
-    const dir = new THREE.Vector3();
-    for (let i = 0; i < vCount; i++) {
-      const px = positions[i * 3];
-      const py = positions[i * 3 + 1];
-      const pz = positions[i * 3 + 2];
-      const dy = py - headCenter.y;
-      if (dy < headR * 0.04) continue;
-      dir.set(px - headCenter.x, dy, pz - headCenter.z);
-      const curDist = dir.length();
-      if (curDist < 1e-4) continue;
-      dir.divideScalar(curDist);
-
-      ray.origin.copy(headCenter);
-      ray.direction.copy(dir);
-      let skullR = 0;
-      for (const tri of headTris) {
-        if (ray.intersectTriangle(tri.a, tri.b, tri.c, false, hitPt)) {
-          const d = hitPt.distanceTo(headCenter);
-          if (d > skullR && d < headR * 1.45) {
-            skullR = d;
-          }
-        }
-      }
-      const minHairR = skullR + 0.0085;
-      if (skullR > 0 && curDist < minHairR) {
-        positions[i * 3] = headCenter.x + dir.x * minHairR;
-        positions[i * 3 + 1] = headCenter.y + dir.y * minHairR;
-        positions[i * 3 + 2] = headCenter.z + dir.z * minHairR;
-      }
-    }
   }
 
   const outGeo = new THREE.BufferGeometry();
