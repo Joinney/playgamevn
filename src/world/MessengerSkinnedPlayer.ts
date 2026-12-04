@@ -8,6 +8,7 @@ import {
   getCustomOutfitMaterial
 } from '../player/CustomOutfitSystem';
 import {
+  buildBunFreeHair5BaseGeometry,
   buildTrimmedCapHairGeometry,
   createAnglerBucketHatGroup,
   createBackwardRedCapGroup,
@@ -372,8 +373,9 @@ export class MessengerSkinnedPlayer {
       side: THREE.DoubleSide
     });
     if (hair5RawGeo) {
-      // Base TOC_07 crown/bangs/cheeks on the real artist-sculpted `hair5.drc` bob (ZERO high forehead!)
-      this.longWavyBaseMesh = bindAccessory(hair5RawGeo.clone(), false, chestnutHairMat);
+      // Base TOC_07 crown/bangs/cheeks on `hair5.drc` with the 2 top space-buns surgically removed!
+      const bunFreeHair5 = buildBunFreeHair5BaseGeometry(hair5RawGeo, baseGeo);
+      this.longWavyBaseMesh = bindAccessory(bunFreeHair5, false, chestnutHairMat);
     }
     if (this.bones[5]) {
       const capGroup = createBackwardRedCapGroup(this.root, this.bones[5], baseGeo, outfitGrad);

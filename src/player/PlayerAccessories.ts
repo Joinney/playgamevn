@@ -1096,6 +1096,131 @@ function buildSculptedHairLockGeometry(
  * - Delicate forehead-hugging wispy bangs framing the anime eyes cleanly
  * - Slim cheek & front-shoulder S-wave curls tucked neatly to the body
  */
+/**
+ * Clones `hair5.drc` (which has ideal artist-sculpted anime bangs & cheek frame) and cleanly removes
+ * the two top space-buns (both disconnected bun islands AND any welded bun protrusions) so the top
+ * crown is a sleek, smooth natural rounded dome with ZERO buns!
+ */
+export function buildBunFreeHair5BaseGeometry(
+  hair5Geo: THREE.BufferGeometry,
+  baseGeo: THREE.BufferGeometry | null
+): THREE.BufferGeometry {
+  const geo = hair5Geo.clone();
+  const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
+  const idx = geo.index;
+  if (!pos || !idx) return geo;
+
+  // Estimate head center & skull radius from baseGeo
+  const headCenter = new THREE.Vector3(0, 1.54, 0.01);
+  let headR = 0.145;
+  if (baseGeo && baseGeo.attributes.position) {
+    const bp = baseGeo.attributes.position;
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < bp.count; i++) {
+      v.fromBufferAttribute(bp, i);
+      if (v.y > 1.34) box.expandByPoint(v);
+    }
+    if (!box.isEmpty()) {
+      headCenter.copy(box.getCenter(new THREE.Vector3()));
+      const sz = box.getSize(new THREE.Vector3());
+      headR = Math.max(0.125, Math.min(0.165, (sz.x + sz.z) * 0.25));
+    }
+  }
+
+  // 1. Remove any disconnected polygon islands sitting high on the upper-left/right (the 2 space buns)
+  const arr = idx.array;
+  const triCount = Math.floor(idx.count / 3);
+  const vertToKey: string[] = new Array(pos.count);
+  for (let v = 0; v < pos.count; v++) {
+    vertToKey[v] = `${Math.round(pos.getX(v) * 1000)}_${Math.round(pos.getY(v) * 1000)}_${Math.round(pos.getZ(v) * 1000)}`;
+  }
+  const keyToTris = new Map<string, number[]>();
+  for (let t = 0; t < triCount; t++) {
+    for (let c = 0; c < 3; c++) {
+      const k = vertToKey[arr[t * 3 + c]];
+      let list = keyToTris.get(k);
+      if (!list) {
+        list = [];
+        keyToTris.set(k, list);
+      }
+      list.push(t);
+    }
+  }
+
+  const visited = new Uint8Array(triCount);
+  const removeSet = new Set<number>();
+  const tmp = new THREE.Vector3();
+
+  for (let t = 0; t < triCount; t++) {
+    if (visited[t]) continue;
+    const comp: number[] = [];
+    const stack = [t];
+    visited[t] = 1;
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      comp.push(cur);
+      for (let c = 0; c < 3; c++) {
+        const nbrs = keyToTris.get(vertToKey[arr[cur * 3 + c]]);
+        if (nbrs) {
+          for (const nt of nbrs) {
+            if (!visited[nt]) {
+              visited[nt] = 1;
+              stack.push(nt);
+            }
+          }
+        }
+      }
+    }
+
+    // If this island is much smaller than the main hair cap and sits high on the left/right crown, it's a space bun!
+    if (comp.length < triCount * 0.45) {
+      const box = new THREE.Box3();
+      for (const ct of comp) {
+        for (let c = 0; c < 3; c++) {
+          tmp.fromBufferAttribute(pos, arr[ct * 3 + c]);
+          box.expandByPoint(tmp);
+        }
+      }
+      const c = box.getCenter(new THREE.Vector3());
+      if (Math.abs(c.x - headCenter.x) > headR * 0.45 && c.y > headCenter.y + headR * 0.35) {
+        for (const ct of comp) removeSet.add(ct);
+      }
+    }
+  }
+
+  if (removeSet.size > 0) {
+    const kept: number[] = [];
+    for (let t = 0; t < triCount; t++) {
+      if (!removeSet.has(t)) {
+        kept.push(arr[t * 3], arr[t * 3 + 1], arr[t * 3 + 2]);
+      }
+    }
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(kept), 1));
+  }
+
+  // 2. Also smoothly clamp any welded upper-side bun bulge back onto the natural rounded crown dome
+  const domeCenter = new THREE.Vector3(headCenter.x, headCenter.y + headR * 0.04, headCenter.z - headR * 0.02);
+  const maxDomeR = headR * 1.15;
+  for (let i = 0; i < pos.count; i++) {
+    tmp.fromBufferAttribute(pos, i);
+    const dy = tmp.y - headCenter.y;
+    const dx = Math.abs(tmp.x - headCenter.x);
+    if (dy > headR * 0.35 && dx > headR * 0.38) {
+      const rel = tmp.clone().sub(domeCenter);
+      const dist = rel.length();
+      if (dist > maxDomeR) {
+        rel.multiplyScalar(maxDomeR / dist);
+        pos.setXYZ(i, domeCenter.x + rel.x, domeCenter.y + rel.y, domeCenter.z + rel.z);
+      }
+    }
+  }
+
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function createLongWavyChestnutHairGroup(
   root: THREE.Group,
   headBone: THREE.Bone,
@@ -1203,31 +1328,46 @@ export function createLongWavyChestnutHairGroup(
   shellGeo.computeVertexNormals();
   addMesh(shellGeo);
 
-  // Soft front collarbone S-wave curls (2 sleek locks per side curving gently INWARD at the tips like the reference!)
+  // Soft front collarbone S-wave curls (3 sleek high-res locks per side curving gently INWARD like the reference!)
   for (const side of [-1, 1] as const) {
+    // 1. Inner face-framing wave hugging cheek & curving softly inward over collarbone
     const ptsFront: THREE.Vector3[] = [];
-    for (let k = 0; k <= 8; k++) {
-      const t = k / 8;
-      const wave = Math.sin(t * Math.PI * 2.4 + 0.25) * 0.015 * Math.sin(t * Math.PI * 0.9);
-      const tipCurlIn = Math.pow(t, 2.4) * 0.028;
-      const x = side * headR * THREE.MathUtils.lerp(0.84, 1.06, Math.sin(t * Math.PI * 0.72)) + side * (wave - tipCurlIn);
-      const y = -headR * 0.10 - t * (headR * 2.45);
-      const z = headR * THREE.MathUtils.lerp(0.32, 0.36, t) + Math.cos(t * Math.PI * 2.2) * 0.010;
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      const wave = Math.sin(t * Math.PI * 2.5 + 0.25) * 0.020 * Math.sin(t * Math.PI * 0.92);
+      const tipCurlIn = Math.pow(t, 2.2) * 0.036;
+      const x = side * headR * THREE.MathUtils.lerp(0.80, 1.04, Math.sin(t * Math.PI * 0.72)) + side * (wave - tipCurlIn);
+      const y = headR * 0.04 - t * (headR * 2.65);
+      const z = headR * THREE.MathUtils.lerp(0.28, 0.34, t) + Math.cos(t * Math.PI * 2.3) * 0.012;
       ptsFront.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsFront, 0.032, 0.018, 18, 8));
+    addMesh(buildSculptedHairLockGeometry(ptsFront, 0.034, 0.018, 26, 12));
 
-    const ptsOuter: THREE.Vector3[] = [];
-    for (let k = 0; k <= 8; k++) {
-      const t = k / 8;
-      const wave = Math.sin(t * Math.PI * 2.5 + 1.4) * 0.017 * Math.sin(t * Math.PI * 0.9);
-      const tipCurlIn = Math.pow(t, 2.3) * 0.022;
-      const x = side * headR * THREE.MathUtils.lerp(0.95, 1.18, Math.sin(t * Math.PI * 0.72)) + side * (wave - tipCurlIn);
-      const y = -headR * 0.06 - t * (headR * 2.65);
-      const z = headR * THREE.MathUtils.lerp(0.08, 0.12, t) + Math.cos(t * Math.PI * 2.4 + 1.1) * 0.012;
-      ptsOuter.push(new THREE.Vector3(x, y, z));
+    // 2. Mid-shoulder voluminous S-wave lock cascading gracefully along front of shoulder
+    const ptsMid: THREE.Vector3[] = [];
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      const wave = Math.sin(t * Math.PI * 2.6 + 1.35) * 0.024 * Math.sin(t * Math.PI * 0.92);
+      const tipCurlIn = Math.pow(t, 2.2) * 0.026;
+      const x = side * headR * THREE.MathUtils.lerp(0.90, 1.18, Math.sin(t * Math.PI * 0.72)) + side * (wave - tipCurlIn);
+      const y = headR * 0.06 - t * (headR * 2.85);
+      const z = headR * THREE.MathUtils.lerp(0.06, 0.14, t) + Math.cos(t * Math.PI * 2.4 + 1.0) * 0.014;
+      ptsMid.push(new THREE.Vector3(x, y, z));
     }
-    addMesh(buildSculptedHairLockGeometry(ptsOuter, 0.036, 0.020, 18, 8));
+    addMesh(buildSculptedHairLockGeometry(ptsMid, 0.038, 0.020, 26, 12));
+
+    // 3. Outer/rear layered wave blending smoothly into the wavy back curtain
+    const ptsRear: THREE.Vector3[] = [];
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      const wave = Math.sin(t * Math.PI * 2.4 + 2.3) * 0.020 * Math.sin(t * Math.PI * 0.9);
+      const tipCurlIn = Math.pow(t, 2.1) * 0.020;
+      const x = side * headR * THREE.MathUtils.lerp(0.94, 1.16, Math.sin(t * Math.PI * 0.72)) + side * (wave - tipCurlIn);
+      const y = headR * 0.05 - t * (headR * 2.95);
+      const z = headR * THREE.MathUtils.lerp(-0.18, -0.22, t) + Math.cos(t * Math.PI * 2.3 + 2.0) * 0.015;
+      ptsRear.push(new THREE.Vector3(x, y, z));
+    }
+    addMesh(buildSculptedHairLockGeometry(ptsRear, 0.040, 0.022, 26, 12));
   }
 
   return g;
