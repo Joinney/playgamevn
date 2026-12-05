@@ -1,22 +1,28 @@
 import { MULTIPLAYER_SERVERS, MultiplayerChatMessage, MultiplayerClient } from './MultiplayerClient';
 
 /**
- * Compact, unobtrusive Multiplayer HUD (`src/net/MultiplayerHUD.ts`):
- * - Live online player badge (Cloudflare Edge WS or Local Multi-Tab mode)
- * - One-click player nickname editor
- * - Collapsible mini chat feed + quick-emote buttons (blocks game keys while typing)
+ * Clean, responsive glassmorphic Multiplayer HUD (`src/net/MultiplayerHUD.ts`):
+ * - Properly sized fit-content status dock (never clips/overflows children at any name length!)
+ * - Live glowing connection status dot + online player count & ping
+ * - One-click Server switcher (SV1 / SV2)
+ * - Compact avatar + ellipsized display name pill -> opens Account/Profile
+ * - Collapsible glassmorphic live chat panel with unread indicator & quick emotes
  */
 export class MultiplayerHUD {
   public readonly root: HTMLDivElement;
-  private statusEl: HTMLSpanElement;
+  private statusDot: HTMLSpanElement;
+  private statusText: HTMLSpanElement;
   private serverBtn: HTMLButtonElement;
   private nameBtn: HTMLButtonElement;
   private avatarThumb: HTMLSpanElement;
   private nameText: HTMLSpanElement;
+  private chatToggleBtn: HTMLButtonElement;
+  private chatUnreadDot: HTMLSpanElement;
   private chatBox: HTMLDivElement;
   private chatFeed: HTMLDivElement;
   private chatInput: HTMLInputElement;
   private chatOpen = false;
+  private unreadCount = 0;
   private messages: MultiplayerChatMessage[] = [];
 
   public onOpenAccount?: () => void;
@@ -25,26 +31,37 @@ export class MultiplayerHUD {
 
   constructor(private client: MultiplayerClient) {
     this.root = document.createElement('div');
-    this.root.style.cssText =
-      'position:fixed;left:14px;bottom:14px;z-index:840;display:flex;flex-direction:column;gap:6px;max-width:300px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;pointer-events:auto;';
+    this.root.className = 'mp-hud-root';
 
-    // Compact chat box (collapsed by default)
+    // 1. Collapsible Glassmorphic Chat Panel
     this.chatBox = document.createElement('div');
-    this.chatBox.style.cssText =
-      'display:none;flex-direction:column;gap:6px;padding:8px 10px;border-radius:14px;background:rgba(15,23,42,0.82);border:1px solid rgba(255,255,255,0.18);backdrop-filter:blur(10px);box-shadow:0 8px 24px rgba(0,0,0,0.32);color:#f8fafc;';
+    this.chatBox.className = 'mp-chat-panel';
+
+    const chatHead = document.createElement('div');
+    chatHead.className = 'mp-chat-head';
+    const chatTitle = document.createElement('span');
+    chatTitle.textContent = '💬 Trò chuyện trực tuyến';
+    const chatCloseBtn = document.createElement('button');
+    chatCloseBtn.type = 'button';
+    chatCloseBtn.className = 'mp-chat-close';
+    chatCloseBtn.textContent = '✕';
+    chatCloseBtn.title = 'Thu gọn khung chat';
+    chatCloseBtn.addEventListener('click', () => {
+      chatCloseBtn.blur();
+      this.toggleChat(false);
+    });
+    chatHead.append(chatTitle, chatCloseBtn);
 
     this.chatFeed = document.createElement('div');
-    this.chatFeed.style.cssText =
-      'display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;font-size:12px;line-height:1.35;';
+    this.chatFeed.className = 'mp-chat-feed';
 
     const quickRow = document.createElement('div');
-    quickRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;';
-    for (const q of ['👋 Chào bạn!', '🎣 Cá cắn!', '🔥 Quá đỉnh!', '⛵ Đua thuyền!']) {
+    quickRow.className = 'mp-quick-row';
+    for (const q of ['👋 Chào bạn!', '🎣 Cá cắn!', '🌾 Vào nông trại!', '⛵ Đua thuyền!']) {
       const qb = document.createElement('button');
       qb.type = 'button';
+      qb.className = 'mp-quick-chip';
       qb.textContent = q;
-      qb.style.cssText =
-        'padding:3px 7px;border-radius:999px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.1);color:#e2e8f0;font-size:11px;cursor:pointer;';
       qb.addEventListener('click', () => {
         this.client.sendChat(q);
         qb.blur();
@@ -53,19 +70,17 @@ export class MultiplayerHUD {
     }
 
     const inputRow = document.createElement('form');
-    inputRow.style.cssText = 'display:flex;gap:5px;';
+    inputRow.className = 'mp-input-row';
     this.chatInput = document.createElement('input');
     this.chatInput.type = 'text';
+    this.chatInput.className = 'mp-chat-input';
     this.chatInput.maxLength = 90;
     this.chatInput.placeholder = 'Nhập tin nhắn... (Enter gửi)';
-    this.chatInput.style.cssText =
-      'flex:1;min-width:0;padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);background:rgba(15,23,42,0.75);color:#fff;font-size:12px;outline:none;';
 
     const sendBtn = document.createElement('button');
     sendBtn.type = 'submit';
+    sendBtn.className = 'mp-chat-send';
     sendBtn.textContent = 'Gửi';
-    sendBtn.style.cssText =
-      'padding:5px 10px;border-radius:8px;border:none;background:#0ea5e9;color:#fff;font-size:12px;font-weight:600;cursor:pointer;';
 
     inputRow.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -76,25 +91,27 @@ export class MultiplayerHUD {
       }
       this.chatInput.blur();
     });
-    inputRow.appendChild(this.chatInput);
-    inputRow.appendChild(sendBtn);
+    inputRow.append(this.chatInput, sendBtn);
+    this.chatBox.append(chatHead, this.chatFeed, quickRow, inputRow);
 
-    this.chatBox.appendChild(this.chatFeed);
-    this.chatBox.appendChild(quickRow);
-    this.chatBox.appendChild(inputRow);
-
-    // Bottom status bar pill
+    // 2. Unified Bottom-Left Multiplayer Status Bar Pill (fit-content, zero overflow!)
     const bar = document.createElement('div');
-    bar.style.cssText =
-      'display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:rgba(15,23,42,0.78);border:1px solid rgba(255,255,255,0.22);backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.26);color:#f8fafc;font-size:12px;';
+    bar.className = 'mp-bar';
 
-    this.statusEl = document.createElement('span');
-    this.statusEl.style.cssText = 'font-weight:600;white-space:nowrap;';
+    const statusWrap = document.createElement('span');
+    statusWrap.className = 'mp-status-wrap';
+    this.statusDot = document.createElement('span');
+    this.statusDot.className = 'mp-status-dot online';
+    this.statusText = document.createElement('span');
+    this.statusText.className = 'mp-status-text';
+    statusWrap.append(this.statusDot, this.statusText);
+
+    const sep1 = document.createElement('span');
+    sep1.className = 'mp-bar-sep';
 
     this.serverBtn = document.createElement('button');
     this.serverBtn.type = 'button';
-    this.serverBtn.style.cssText =
-      'padding:2px 7px;border-radius:999px;border:1px solid rgba(167,243,208,0.4);background:rgba(16,185,129,0.22);color:#d1fae5;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;';
+    this.serverBtn.className = 'mp-server-pill';
     this.serverBtn.addEventListener('click', () => {
       this.serverBtn.blur();
       const idx = MULTIPLAYER_SERVERS.findIndex((s) => s.id === this.client.activeServerId);
@@ -112,15 +129,14 @@ export class MultiplayerHUD {
 
     this.nameBtn = document.createElement('button');
     this.nameBtn.type = 'button';
+    this.nameBtn.className = 'mp-user-pill';
     this.nameBtn.title = 'Mở Hồ Sơ, Ảnh Đại Diện & Tài Khoản Supabase';
-    this.nameBtn.style.cssText =
-      'display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 3px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.1);color:#bae6fd;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;';
 
     this.avatarThumb = document.createElement('span');
-    this.avatarThumb.style.cssText =
-      'width:18px;height:18px;border-radius:999px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#1e293b;font-size:11px;flex-shrink:0;';
+    this.avatarThumb.className = 'mp-user-avatar';
 
     this.nameText = document.createElement('span');
+    this.nameText.className = 'mp-user-name';
     this.nameBtn.append(this.avatarThumb, this.nameText);
 
     this.nameBtn.addEventListener('click', () => {
@@ -135,23 +151,23 @@ export class MultiplayerHUD {
       }
     });
 
-    const chatToggleBtn = document.createElement('button');
-    chatToggleBtn.type = 'button';
-    chatToggleBtn.textContent = '💬 Chat';
-    chatToggleBtn.style.cssText =
-      'padding:2px 9px;border-radius:999px;border:1px solid rgba(56,189,248,0.45);background:rgba(14,165,233,0.24);color:#e0f2fe;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;';
-    chatToggleBtn.addEventListener('click', () => {
-      chatToggleBtn.blur();
+    this.chatToggleBtn = document.createElement('button');
+    this.chatToggleBtn.type = 'button';
+    this.chatToggleBtn.className = 'mp-chat-btn';
+    const chatLabel = document.createElement('span');
+    chatLabel.textContent = '💬 Chat';
+    this.chatUnreadDot = document.createElement('span');
+    this.chatUnreadDot.className = 'mp-unread-badge';
+    this.chatUnreadDot.style.display = 'none';
+    this.chatToggleBtn.append(chatLabel, this.chatUnreadDot);
+    this.chatToggleBtn.addEventListener('click', () => {
+      this.chatToggleBtn.blur();
       this.toggleChat();
     });
 
-    bar.appendChild(this.statusEl);
-    bar.appendChild(this.serverBtn);
-    bar.appendChild(this.nameBtn);
-    bar.appendChild(chatToggleBtn);
+    bar.append(statusWrap, sep1, this.serverBtn, this.nameBtn, this.chatToggleBtn);
 
-    this.root.appendChild(this.chatBox);
-    this.root.appendChild(bar);
+    this.root.append(this.chatBox, bar);
     document.body.appendChild(this.root);
 
     this.syncStatus();
@@ -163,67 +179,96 @@ export class MultiplayerHUD {
 
   public toggleChat(force?: boolean): void {
     this.chatOpen = force !== undefined ? force : !this.chatOpen;
-    this.chatBox.style.display = this.chatOpen ? 'flex' : 'none';
+    this.chatBox.classList.toggle('open', this.chatOpen);
+    this.chatToggleBtn.classList.toggle('active', this.chatOpen);
     if (this.chatOpen) {
+      this.unreadCount = 0;
+      this.syncUnreadBadge();
       this.chatInput.focus();
     } else {
       this.chatInput.blur();
     }
   }
 
+  private syncUnreadBadge(): void {
+    if (this.unreadCount > 0 && !this.chatOpen) {
+      this.chatUnreadDot.textContent = this.unreadCount > 9 ? '9+' : String(this.unreadCount);
+      this.chatUnreadDot.style.display = 'inline-flex';
+    } else {
+      this.chatUnreadDot.style.display = 'none';
+    }
+  }
+
   public syncStatus(): void {
     const count = this.client.getOnlineCount();
-    const dot =
-      this.client.connectionMode === 'cloudflare-ws'
-        ? '🟢'
-        : this.client.connectionMode === 'connecting'
-          ? '🟡'
-          : '🔵';
+    const mode = this.client.connectionMode;
+    this.statusDot.className =
+      mode === 'cloudflare-ws'
+        ? 'mp-status-dot online'
+        : mode === 'connecting'
+          ? 'mp-status-dot connecting'
+          : 'mp-status-dot local';
+
     const modeLabel =
-      this.client.connectionMode === 'cloudflare-ws'
+      mode === 'cloudflare-ws'
         ? this.client.pingMs !== null
           ? `${this.client.pingMs}ms`
           : 'Live'
-        : this.client.connectionMode === 'connecting'
-          ? 'Đang kết nối...'
+        : mode === 'connecting'
+          ? '...'
           : 'Local';
-    this.statusEl.textContent = `${dot} ${count} online · ${modeLabel}`;
+    this.statusText.textContent = `${count} online · ${modeLabel}`;
+
     const sv = this.client.getActiveServer();
     this.serverBtn.textContent = `🌐 ${sv.shortLabel}`;
     this.serverBtn.title = `${sv.label} · Click để chuyển Server`;
+
     const av = this.getAvatarUrl?.() ?? null;
-    this.avatarThumb.innerHTML = '';
     if (av) {
-      const img = document.createElement('img');
-      img.src = av;
-      img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
-      this.avatarThumb.appendChild(img);
+      if (this.avatarThumb.dataset.av !== av) {
+        this.avatarThumb.dataset.av = av;
+        this.avatarThumb.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = av;
+        img.alt = '';
+        this.avatarThumb.appendChild(img);
+      }
     } else {
-      this.avatarThumb.textContent = this.isSignedIn?.() ? '☁️' : '👤';
+      const tag = this.isSignedIn?.() ? 'cloud' : 'guest';
+      if (this.avatarThumb.dataset.av !== tag) {
+        this.avatarThumb.dataset.av = tag;
+        this.avatarThumb.textContent = tag === 'cloud' ? '☁️' : '👤';
+      }
     }
     this.nameText.textContent = this.client.playerName;
   }
 
   public pushChatMessage(msg: MultiplayerChatMessage): void {
     this.messages.push(msg);
-    if (this.messages.length > 18) this.messages.shift();
+    if (this.messages.length > 24) this.messages.shift();
     this.renderFeed();
-    // Auto-reveal chat box briefly on incoming messages so players see live chat
     if (!this.chatOpen) {
-      this.chatBox.style.display = 'flex';
+      this.unreadCount += 1;
+      this.syncUnreadBadge();
     }
   }
 
   private renderFeed(): void {
     this.chatFeed.innerHTML = '';
-    for (const m of this.messages.slice(-8)) {
+    if (this.messages.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'mp-chat-empty';
+      empty.textContent = 'Chưa có tin nhắn — gửi lời chào đến mọi người nhé!';
+      this.chatFeed.appendChild(empty);
+      return;
+    }
+    for (const m of this.messages.slice(-10)) {
       const row = document.createElement('div');
-      row.style.cssText = m.isSystem ? 'color:#fde68a;' : 'color:#f1f5f9;';
+      row.className = m.isSystem ? 'mp-chat-row system' : 'mp-chat-row';
       const strong = document.createElement('strong');
-      strong.style.color = m.playerId === this.client.selfId ? '#7dd3fc' : '#86efac';
+      strong.className = m.playerId === this.client.selfId ? 'self' : 'other';
       strong.textContent = `${m.name}: `;
-      row.appendChild(strong);
-      row.appendChild(document.createTextNode(m.text));
+      row.append(strong, document.createTextNode(m.text));
       this.chatFeed.appendChild(row);
     }
     this.chatFeed.scrollTop = this.chatFeed.scrollHeight;
