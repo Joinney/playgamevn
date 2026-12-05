@@ -124,6 +124,65 @@ function createEmoteBubbleTexture(kind: EmoteKind): THREE.CanvasTexture {
   return tex;
 }
 
+function createCowSpotTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  // Warm creamy-white plush base
+  ctx.fillStyle = '#fffdf7';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Smooth organic chocolate-charcoal cow patches (painted flat, zero bumpy spheres!)
+  ctx.fillStyle = '#332824';
+  const blobs: [number, number, number, number, number][] = [
+    [95, 95, 68, 46, 0.25],
+    [145, 130, 48, 36, -0.2],
+    [290, 82, 74, 48, -0.3],
+    [340, 128, 52, 38, 0.2],
+    [445, 110, 58, 44, 0.15],
+    [40, 160, 42, 30, -0.15],
+    [220, 175, 45, 32, 0.1]
+  ];
+  for (const [x, y, rx, ry, rot] of blobs) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createCowHeadTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fffdf7';
+  ctx.fillRect(0, 0, 256, 256);
+  // Cute forehead patch on one side (just like the cow in the video!)
+  ctx.fillStyle = '#332824';
+  ctx.beginPath();
+  ctx.ellipse(90, 92, 56, 46, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(195, 85, 36, 28, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Storybook Cozy Animal Pasture (`FarmLivestockManager`):
  * One spacious, lush sunlit green meadow right in the heart of `/nongtrai`:
@@ -716,331 +775,168 @@ export class FarmLivestockManager {
     return sprite;
   }
 
-  private addCuteEyesAndBlush(head: THREE.Group, eyeX: number, eyeY: number, eyeZ: number, blushY: number): void {
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x262121 });
+  private addCuteEyesAndBlush(
+    head: THREE.Group,
+    eyeX: number,
+    eyeY: number,
+    eyeZ: number,
+    blushY: number,
+    eyeRadius = 0.042
+  ): void {
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x261f1e });
     const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const blushMat = new THREE.MeshBasicMaterial({ color: 0xfda4af, transparent: true, opacity: 0.78 });
+    const blushMat = new THREE.MeshBasicMaterial({ color: 0xffa8b8, transparent: true, opacity: 0.65 });
     for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeMat);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius, 10, 8), eyeMat);
+      eye.scale.set(1.0, 1.12, 0.65);
       eye.position.set(side * eyeX, eyeY, eyeZ);
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), shineMat);
-      shine.position.set(side * eyeX + 0.016, eyeY + 0.018, eyeZ + 0.042);
-      const blush = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 6), blushMat);
-      blush.scale.set(1.35, 0.65, 0.4);
-      blush.position.set(side * (eyeX + 0.08), blushY, eyeZ - 0.01);
+      const shine = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius * 0.36, 6, 6), shineMat);
+      shine.position.set(side * eyeX + eyeRadius * 0.28, eyeY + eyeRadius * 0.32, eyeZ + eyeRadius * 0.55);
+      const blush = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius * 1.45, 8, 6), blushMat);
+      blush.scale.set(1.35, 0.62, 0.35);
+      blush.position.set(side * (eyeX + eyeRadius * 1.55), blushY, eyeZ - 0.01);
       head.add(eye, shine, blush);
     }
   }
 
   private spawnCow(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    // Extra-chubby, low-slung plush dairy cow (scaled 1.22x so it's the gentle giant of the pasture!)
+    // Seamless, super-chubby low-slung marshmallow loaf cow with FLAT painted cow patches!
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.85 });
-    const spotMat = new THREE.MeshStandardMaterial({ color: 0x3a2d28, roughness: 0.86 });
-    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xffd1c9, roughness: 0.78 });
-    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.68 });
+    const bodyTex = createCowSpotTexture();
+    const headTex = createCowHeadTexture();
+    const cowBodyMat = new THREE.MeshStandardMaterial({ map: bodyTex, roughness: 0.92, metalness: 0.0 });
+    const cowHeadMat = new THREE.MeshStandardMaterial({ map: headTex, roughness: 0.92, metalness: 0.0 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffdf7, roughness: 0.92 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x332824, roughness: 0.9 });
+    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xffd5c8, roughness: 0.86 });
+    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfbe5a2, roughness: 0.78 });
 
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.76, 18, 14), whiteMat);
-    body.scale.set(1.08, 0.86, 1.28);
-    body.position.set(0, 0.76, 0);
+    // Smooth plump capsule-loaf body sitting super low to the grass
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.64, 0.62, 12, 22), cowBodyMat);
+    body.rotation.x = Math.PI * 0.5;
+    body.scale.set(1.06, 1.0, 0.90);
+    body.position.set(0, 0.66, -0.05);
     body.castShadow = true;
+    body.receiveShadow = true;
     g.add(body);
 
-    // Big soft dark-brown cow spots
-    for (const [sx, sy, sz, r] of [
-      [-0.44, 0.88, -0.22, 0.38],
-      [0.46, 0.82, 0.24, 0.34],
-      [0.10, 1.04, -0.45, 0.30],
-      [-0.22, 0.72, 0.42, 0.28]
-    ]) {
-      const sp = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), spotMat);
-      sp.scale.set(1.1, 0.85, 1.05);
-      sp.position.set(sx, sy, sz);
-      g.add(sp);
-    }
-
-    // Huge adorable rounded head with big soft pastel-peach muzzle
+    // Big adorable marshmallow-rounded head blended snugly into the front of the body
     const head = new THREE.Group();
-    head.position.set(0, 0.90, 0.82);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.50, 16, 12), whiteMat);
-    skull.scale.set(1.12, 0.96, 1.0);
+    head.position.set(0, 0.78, 0.68);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.49, 18, 14), cowHeadMat);
+    skull.scale.set(1.12, 0.96, 0.94);
     skull.castShadow = true;
-    const headSpot = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), spotMat);
-    headSpot.position.set(-0.26, 0.16, 0.06);
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 10), snoutMat);
-    snout.scale.set(1.26, 0.72, 0.82);
-    snout.position.set(0, -0.16, 0.30);
+
+    // Wide soft pastel-peach pill muzzle (just like the cow in the video!)
+    const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.30, 8, 14), snoutMat);
+    snout.rotation.z = Math.PI * 0.5;
+    snout.scale.set(1.0, 1.0, 0.78);
+    snout.position.set(0, -0.17, 0.34);
+
     for (const side of [-1, 1]) {
-      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), spotMat);
-      nostril.position.set(side * 0.14, -0.14, 0.58);
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), spotMat);
-      ear.scale.set(1.45, 0.65, 0.75);
-      ear.position.set(side * 0.52, 0.14, -0.04);
-      ear.rotation.z = side * -0.22;
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 8), hornMat);
-      horn.position.set(side * 0.25, 0.44, -0.04);
-      horn.rotation.z = side * -0.30;
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), darkMat);
+      nostril.scale.set(0.85, 1.25, 0.6);
+      nostril.position.set(side * 0.14, -0.15, 0.51);
+
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), darkMat);
+      ear.scale.set(1.55, 0.58, 0.68);
+      ear.position.set(side * 0.52, 0.16, -0.04);
+      ear.rotation.z = side * -0.18;
+
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.18, 8), hornMat);
+      horn.position.set(side * 0.24, 0.44, -0.04);
+      horn.rotation.z = side * -0.28;
       head.add(nostril, ear, horn);
     }
-    this.addCuteEyesAndBlush(head, 0.21, 0.08, 0.44, -0.02);
-    head.add(skull, headSpot, snout);
+    this.addCuteEyesAndBlush(head, 0.22, 0.08, 0.44, -0.02, 0.044);
+    head.add(skull, snout);
     g.add(head);
 
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.42, 8), spotMat);
-    tail.position.set(0, 0.66, -0.96);
-    tail.rotation.x = 0.35;
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 0.34, 8), darkMat);
+    tail.position.set(0, 0.58, -0.94);
+    tail.rotation.x = 0.45;
     g.add(tail);
 
+    // Tiny stubby rounded plushie legs tucked low under the belly
     const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.36, 0.44], [0.36, 0.44], [-0.36, -0.44], [0.36, -0.44]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.12, 0.34, 10), whiteMat);
-      leg.position.set(lx, 0.17, lz);
+    for (const [lx, lz] of [[-0.36, 0.34], [0.36, 0.34], [-0.36, -0.42], [0.36, -0.42]]) {
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.12, 6, 10), whiteMat);
+      leg.position.set(lx, 0.14, lz);
       leg.castShadow = true;
-      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.13, 0.09, 10), spotMat);
-      hoof.position.y = -0.14;
+      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.11, 0.07, 10), darkMat);
+      hoof.position.y = -0.10;
       leg.add(hoof);
       g.add(leg);
       legs.push(leg);
     }
 
-    const bubble = this.createBubble(2.05);
+    const bubble = this.createBubble(1.92);
     g.add(bubble);
     this.parent.add(g);
     this.animals.push({
       group: g, kind: 'cow', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.62,
+      targetX: x, targetZ: z, speed: 0.58,
       pauseTimer: Math.random() * 2.5, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 2.05,
+      head, tail, legs, bubble, bubbleBaseY: 1.92,
       bubbleTimer: 0.6 + Math.random() * 3, bubbleVisible: true
     });
   }
 
   private spawnPig(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+    // Seamless squishy baby-pink mochi piggy (body & head smoothly blended into one chubby bean!)
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xffcad8, roughness: 0.8 });
-    const earMat = new THREE.MeshStandardMaterial({ color: 0xfba8be, roughness: 0.78 });
-    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xf592b0, roughness: 0.74 });
-    const darkMat = new THREE.MeshBasicMaterial({ color: 0x3b2f2f });
+    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xffd4df, roughness: 0.88 });
+    const earMat = new THREE.MeshStandardMaterial({ color: 0xffb3c6, roughness: 0.86 });
+    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xff9eb8, roughness: 0.82 });
+    const darkMat = new THREE.MeshBasicMaterial({ color: 0x3b2a2a });
 
-    // Super chubby marshmallow-round pink piggy!
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.56, 16, 14), pinkMat);
-    body.scale.set(1.10, 0.92, 1.24);
-    body.position.set(0, 0.54, 0);
+    // One smooth plump marshmallow-bean body
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 0.42, 12, 20), pinkMat);
+    body.rotation.x = Math.PI * 0.5;
+    body.scale.set(1.06, 1.0, 0.94);
+    body.position.set(0, 0.48, -0.02);
     body.castShadow = true;
+    body.receiveShadow = true;
     g.add(body);
 
+    // Rounded face merged right into the front of the body (no skinny neck!)
     const head = new THREE.Group();
-    head.position.set(0, 0.62, 0.50);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), pinkMat);
-    skull.scale.set(1.08, 0.98, 0.96);
+    head.position.set(0, 0.52, 0.34);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 14), pinkMat);
+    skull.scale.set(1.08, 0.96, 0.92);
     skull.castShadow = true;
-    const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.12, 12), snoutMat);
-    snout.rotation.x = Math.PI * 0.5;
-    snout.scale.set(1.28, 1.0, 0.85);
-    snout.position.set(0, -0.05, 0.38);
+
+    const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.08, 6, 12), snoutMat);
+    snout.rotation.z = Math.PI * 0.5;
+    snout.scale.set(1.0, 1.0, 0.72);
+    snout.position.set(0, -0.06, 0.37);
+
     for (const side of [-1, 1]) {
-      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), darkMat);
-      nostril.position.set(side * 0.065, -0.05, 0.45);
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), earMat);
-      ear.scale.set(0.85, 1.15, 0.55);
-      ear.position.set(side * 0.28, 0.30, 0.02);
-      ear.rotation.z = side * -0.42;
-      ear.rotation.x = 0.25;
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), darkMat);
+      nostril.position.set(side * 0.048, -0.06, 0.435);
+
+      // Cute perky-rounded piggy ears on top
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 10), earMat);
+      ear.scale.set(1.0, 1.0, 0.55);
+      ear.position.set(side * 0.24, 0.34, 0.04);
+      ear.rotation.z = side * -0.35;
+      ear.rotation.x = 0.22;
       head.add(nostril, ear);
     }
-    this.addCuteEyesAndBlush(head, 0.16, 0.07, 0.36, -0.02);
+    this.addCuteEyesAndBlush(head, 0.16, 0.04, 0.36, -0.04, 0.036);
     head.add(skull, snout);
     g.add(head);
 
-    const tail = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.032, 6, 10), snoutMat);
-    tail.position.set(0, 0.58, -0.68);
+    const tail = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.028, 6, 10), snoutMat);
+    tail.position.set(0, 0.50, -0.66);
     g.add(tail);
 
     const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.24, 0.26], [0.24, 0.26], [-0.24, -0.26], [0.24, -0.26]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.085, 0.22, 8), earMat);
-      leg.position.set(lx, 0.11, lz);
-      leg.castShadow = true;
-      g.add(leg);
-      legs.push(leg);
-    }
-
-    const bubble = this.createBubble(1.56);
-    g.add(bubble);
-    this.parent.add(g);
-    this.animals.push({
-      group: g, kind: 'pig', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.86,
-      pauseTimer: Math.random() * 2.0, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.56,
-      bubbleTimer: 0.8 + Math.random() * 3.0, bubbleVisible: true
-    });
-  }
-
-  private spawnDuck(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.82 });
-    const beakMat = new THREE.MeshStandardMaterial({ color: 0xfb923c, roughness: 0.58 });
-
-    // Two adorable stacked snow-white spheres (just like the duck in the video!)
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), bodyMat);
-    body.scale.set(0.96, 0.86, 1.24);
-    body.position.set(0, 0.32, 0);
-    body.castShadow = true;
-    const wingL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), wingMat);
-    wingL.scale.set(0.45, 0.78, 1.15);
-    wingL.position.set(-0.28, 0.34, -0.02);
-    const wingR = wingL.clone();
-    wingR.position.x = 0.28;
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 8), bodyMat);
-    tail.rotation.x = -0.95;
-    tail.position.set(0, 0.42, -0.38);
-    g.add(body, wingL, wingR, tail);
-
-    const head = new THREE.Group();
-    head.position.set(0, 0.62, 0.16);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), bodyMat);
-    skull.castShadow = true;
-    const beak = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), beakMat);
-    beak.scale.set(1.25, 0.55, 1.35);
-    beak.position.set(0, -0.02, 0.24);
-    this.addCuteEyesAndBlush(head, 0.11, 0.04, 0.20, -0.02);
-    head.add(skull, beak);
-    g.add(head);
-
-    const legs: THREE.Object3D[] = [];
-    for (const lx of [-0.09, 0.09]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.14, 6), beakMat);
-      leg.position.set(lx, 0.07, 0.02);
-      g.add(leg);
-      legs.push(leg);
-    }
-
-    const bubble = this.createBubble(1.30);
-    g.add(bubble);
-    this.parent.add(g);
-    this.animals.push({
-      group: g, kind: 'duck', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 1.02,
-      pauseTimer: Math.random() * 1.8, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.30,
-      bubbleTimer: 1.0 + Math.random() * 3.5, bubbleVisible: true
-    });
-  }
-
-  private spawnSheep(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const woolMat = new THREE.MeshStandardMaterial({ color: 0xfffef9, roughness: 0.96 });
-    const faceMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.82 });
-
-    // Super fluffy big white cloud-puff sheep (just like the video!)
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 12), woolMat);
-    core.scale.set(1.08, 0.95, 1.18);
-    core.position.set(0, 0.66, 0);
-    core.castShadow = true;
-    g.add(core);
-    for (const [px, py, pz, r] of [
-      [-0.36, 0.76, 0.18, 0.36],
-      [0.36, 0.76, 0.18, 0.36],
-      [-0.34, 0.72, -0.30, 0.36],
-      [0.34, 0.72, -0.30, 0.36],
-      [0.0, 1.00, -0.06, 0.40],
-      [0.0, 0.70, -0.54, 0.34]
-    ]) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 10), woolMat);
-      puff.position.set(px, py, pz);
-      puff.castShadow = true;
-      g.add(puff);
-    }
-
-    const head = new THREE.Group();
-    head.position.set(0, 0.76, 0.66);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), faceMat);
-    skull.scale.set(0.96, 0.92, 1.08);
-    skull.castShadow = true;
-    const crownWool = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), woolMat);
-    crownWool.scale.set(1.18, 0.8, 0.98);
-    crownWool.position.set(0, 0.22, -0.04);
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), faceMat);
-      ear.scale.set(1.4, 0.6, 0.7);
-      ear.position.set(side * 0.30, 0.04, -0.04);
-      ear.rotation.z = side * -0.45;
-      head.add(ear);
-    }
-    this.addCuteEyesAndBlush(head, 0.11, 0.04, 0.24, -0.03);
-    head.add(skull, crownWool);
-    g.add(head);
-
-    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), woolMat);
-    tail.position.set(0, 0.66, -0.78);
-    g.add(tail);
-
-    const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.24, 0.30], [0.24, 0.30], [-0.24, -0.30], [0.24, -0.30]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.28, 8), faceMat);
-      leg.position.set(lx, 0.14, lz);
-      leg.castShadow = true;
-      g.add(leg);
-      legs.push(leg);
-    }
-
-    const bubble = this.createBubble(1.75);
-    g.add(bubble);
-    this.parent.add(g);
-    this.animals.push({
-      group: g, kind: 'sheep', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.72,
-      pauseTimer: Math.random() * 2.5, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.75,
-      bubbleTimer: 1.4 + Math.random() * 4.0, bubbleVisible: Math.random() > 0.5
-    });
-  }
-
-  private spawnBrownCapy(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const furMat = new THREE.MeshStandardMaterial({ color: 0xb55d34, roughness: 0.86 });
-    const muzzleMat = new THREE.MeshStandardMaterial({ color: 0xd38862, roughness: 0.82 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.86 });
-
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.48, 14, 12), furMat);
-    body.scale.set(0.92, 0.84, 1.36);
-    body.position.set(0, 0.50, 0);
-    body.castShadow = true;
-    g.add(body);
-
-    const head = new THREE.Group();
-    head.position.set(0, 0.66, 0.56);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), furMat);
-    skull.scale.set(0.98, 0.92, 1.18);
-    skull.castShadow = true;
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), muzzleMat);
-    snout.scale.set(1.12, 0.82, 0.92);
-    snout.position.set(0, -0.06, 0.27);
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 6), furMat);
-      ear.scale.set(1.1, 0.7, 0.7);
-      ear.position.set(side * 0.25, 0.17, -0.06);
-      head.add(ear);
-    }
-    this.addCuteEyesAndBlush(head, 0.13, 0.05, 0.28, -0.03);
-    head.add(skull, snout);
-    g.add(head);
-
-    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), darkMat);
-    tail.position.set(0, 0.52, -0.64);
-    g.add(tail);
-
-    const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.20, 0.28], [0.20, 0.28], [-0.20, -0.28], [0.20, -0.28]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.08, 0.26, 8), darkMat);
-      leg.position.set(lx, 0.13, lz);
+    for (const [lx, lz] of [[-0.22, 0.20], [0.22, 0.20], [-0.22, -0.24], [0.22, -0.24]]) {
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.08, 6, 8), earMat);
+      leg.position.set(lx, 0.10, lz);
       leg.castShadow = true;
       g.add(leg);
       legs.push(leg);
@@ -1050,10 +946,215 @@ export class FarmLivestockManager {
     g.add(bubble);
     this.parent.add(g);
     this.animals.push({
-      group: g, kind: 'capy', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.88,
-      pauseTimer: Math.random() * 2.2, phase: Math.random() * Math.PI * 2,
+      group: g, kind: 'pig', minX, maxX, minZ, maxZ,
+      targetX: x, targetZ: z, speed: 0.82,
+      pauseTimer: Math.random() * 2.0, phase: Math.random() * Math.PI * 2,
       head, tail, legs, bubble, bubbleBaseY: 1.48,
+      bubbleTimer: 0.8 + Math.random() * 3.0, bubbleVisible: true
+    });
+  }
+
+  private spawnDuck(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+    // Classic adorable chibi snow-white duck/goose with smooth curved neck & upturned tail (like the video!)
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.85 });
+    const beakMat = new THREE.MeshStandardMaterial({ color: 0xff9f43, roughness: 0.65 });
+
+    // Plump snow-white oval duck body
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), whiteMat);
+    body.scale.set(0.92, 0.82, 1.32);
+    body.position.set(0, 0.30, -0.02);
+    body.castShadow = true;
+
+    const wingL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), wingMat);
+    wingL.scale.set(0.42, 0.72, 1.25);
+    wingL.position.set(-0.26, 0.32, -0.04);
+    const wingR = wingL.clone();
+    wingR.position.x = 0.26;
+
+    // Cute upturned duck tail
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.28, 10), whiteMat);
+    tail.rotation.x = -1.05;
+    tail.position.set(0, 0.42, -0.42);
+
+    // Smooth upright white neck connecting body to round head
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.34, 12), whiteMat);
+    neck.position.set(0, 0.54, 0.20);
+    neck.rotation.x = 0.14;
+    neck.castShadow = true;
+    g.add(body, wingL, wingR, tail, neck);
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.72, 0.24);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), whiteMat);
+    skull.castShadow = true;
+    // Cute flat-rounded orange duck bill
+    const beak = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.08, 6, 10), beakMat);
+    beak.rotation.x = Math.PI * 0.5;
+    beak.scale.set(1.35, 1.0, 0.62);
+    beak.position.set(0, -0.03, 0.22);
+    this.addCuteEyesAndBlush(head, 0.11, 0.04, 0.17, -0.02, 0.028);
+    head.add(skull, beak);
+    g.add(head);
+
+    const legs: THREE.Object3D[] = [];
+    for (const lx of [-0.09, 0.09]) {
+      const leg = new THREE.Group();
+      leg.position.set(lx, 0.12, 0.02);
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.12, 6), beakMat);
+      shin.position.y = -0.04;
+      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), beakMat);
+      foot.scale.set(1.1, 0.35, 1.45);
+      foot.position.set(0, -0.10, 0.04);
+      leg.add(shin, foot);
+      g.add(leg);
+      legs.push(leg);
+    }
+
+    const bubble = this.createBubble(1.38);
+    g.add(bubble);
+    this.parent.add(g);
+    this.animals.push({
+      group: g, kind: 'duck', minX, maxX, minZ, maxZ,
+      targetX: x, targetZ: z, speed: 0.98,
+      pauseTimer: Math.random() * 1.8, phase: Math.random() * Math.PI * 2,
+      head, tail, legs, bubble, bubbleBaseY: 1.38,
+      bubbleTimer: 1.0 + Math.random() * 3.5, bubbleVisible: true
+    });
+  }
+
+  private spawnSheep(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+    // Ultra-fluffy pure snow-white marshmallow cloud sheep with tiny soft-beige face tucked right inside!
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const woolMat = new THREE.MeshStandardMaterial({ color: 0xfffef9, roughness: 0.98 });
+    const faceMat = new THREE.MeshStandardMaterial({ color: 0xe8c7a8, roughness: 0.88 });
+    const hoofMat = new THREE.MeshStandardMaterial({ color: 0x8c725c, roughness: 0.88 });
+
+    // Big round cloud-ball body of overlapping smooth wool spheres
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 14), woolMat);
+    core.scale.set(1.06, 0.96, 1.15);
+    core.position.set(0, 0.62, 0);
+    core.castShadow = true;
+    g.add(core);
+    for (const [px, py, pz, r] of [
+      [-0.36, 0.72, 0.16, 0.38],
+      [0.36, 0.72, 0.16, 0.38],
+      [-0.34, 0.66, -0.28, 0.38],
+      [0.34, 0.66, -0.28, 0.38],
+      [0.0, 0.96, -0.04, 0.42],
+      [0.0, 0.64, -0.52, 0.36],
+      [0.0, 0.76, 0.42, 0.36]
+    ]) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), woolMat);
+      puff.position.set(px, py, pz);
+      puff.castShadow = true;
+      g.add(puff);
+    }
+
+    // Soft warm-beige tiny cute face tucked snugly into the wool cloud (NOT sticking out dark grey!)
+    const head = new THREE.Group();
+    head.position.set(0, 0.66, 0.58);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), faceMat);
+    skull.scale.set(0.96, 0.90, 0.95);
+    skull.castShadow = true;
+    const crownWool = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), woolMat);
+    crownWool.scale.set(1.25, 0.78, 1.0);
+    crownWool.position.set(0, 0.20, -0.05);
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), faceMat);
+      ear.scale.set(1.35, 0.55, 0.65);
+      ear.position.set(side * 0.27, 0.04, -0.04);
+      ear.rotation.z = side * -0.45;
+      head.add(ear);
+    }
+    this.addCuteEyesAndBlush(head, 0.10, 0.03, 0.21, -0.03, 0.028);
+    head.add(skull, crownWool);
+    g.add(head);
+
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), woolMat);
+    tail.position.set(0, 0.62, -0.78);
+    g.add(tail);
+
+    const legs: THREE.Object3D[] = [];
+    for (const [lx, lz] of [[-0.22, 0.26], [0.22, 0.26], [-0.22, -0.26], [0.22, -0.26]]) {
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.08, 6, 8), hoofMat);
+      leg.position.set(lx, 0.10, lz);
+      leg.castShadow = true;
+      g.add(leg);
+      legs.push(leg);
+    }
+
+    const bubble = this.createBubble(1.72);
+    g.add(bubble);
+    this.parent.add(g);
+    this.animals.push({
+      group: g, kind: 'sheep', minX, maxX, minZ, maxZ,
+      targetX: x, targetZ: z, speed: 0.68,
+      pauseTimer: Math.random() * 2.5, phase: Math.random() * Math.PI * 2,
+      head, tail, legs, bubble, bubbleBaseY: 1.72,
+      bubbleTimer: 1.4 + Math.random() * 4.0, bubbleVisible: Math.random() > 0.5
+    });
+  }
+
+  private spawnBrownCapy(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+    // Seamless warm cinnamon-terracotta chubby capybara/loaf friend (just like the brown friend in the video!)
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const furMat = new THREE.MeshStandardMaterial({ color: 0xb85e35, roughness: 0.9 });
+    const muzzleMat = new THREE.MeshStandardMaterial({ color: 0xd07c54, roughness: 0.88 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x4a291a, roughness: 0.9 });
+
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 0.50, 10, 18), furMat);
+    body.rotation.x = Math.PI * 0.5;
+    body.scale.set(0.96, 1.0, 0.90);
+    body.position.set(0, 0.42, -0.04);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.54, 0.42);
+    const skull = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.20, 8, 14), furMat);
+    skull.rotation.x = Math.PI * 0.5;
+    skull.scale.set(1.0, 1.0, 0.92);
+    skull.castShadow = true;
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), muzzleMat);
+    snout.scale.set(1.1, 0.85, 0.85);
+    snout.position.set(0, -0.05, 0.24);
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), furMat);
+      ear.scale.set(0.9, 1.0, 0.6);
+      ear.position.set(side * 0.20, 0.20, -0.06);
+      head.add(ear);
+    }
+    this.addCuteEyesAndBlush(head, 0.14, 0.06, 0.22, -0.02, 0.032);
+    head.add(skull, snout);
+    g.add(head);
+
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), darkMat);
+    tail.position.set(0, 0.44, -0.62);
+    g.add(tail);
+
+    const legs: THREE.Object3D[] = [];
+    for (const [lx, lz] of [[-0.20, 0.24], [0.20, 0.24], [-0.20, -0.26], [0.20, -0.26]]) {
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.08, 6, 8), darkMat);
+      leg.position.set(lx, 0.10, lz);
+      leg.castShadow = true;
+      g.add(leg);
+      legs.push(leg);
+    }
+
+    const bubble = this.createBubble(1.38);
+    g.add(bubble);
+    this.parent.add(g);
+    this.animals.push({
+      group: g, kind: 'capy', minX, maxX, minZ, maxZ,
+      targetX: x, targetZ: z, speed: 0.84,
+      pauseTimer: Math.random() * 2.2, phase: Math.random() * Math.PI * 2,
+      head, tail, legs, bubble, bubbleBaseY: 1.38,
       bubbleTimer: 1.0 + Math.random() * 3.5, bubbleVisible: true
     });
   }
