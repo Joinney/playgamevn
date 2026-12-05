@@ -3,6 +3,7 @@ import { TimeOfDay } from '../types';
 import { DetailedAnimal, FarmAnimalsFactory } from './FarmAnimalsBuilder';
 import { CoveFoliageVariant, createFoliageMassAsset } from './FoliageMassDecor';
 import { createPainterlyRockTexture, fbm3D } from './ProceduralArt';
+import { createDefaultFarmPlacements, FarmPlacementRecord } from '../farm/FarmData';
 
 export interface FarmPenBoxCollider {
   cx: number;
@@ -187,61 +188,62 @@ function createSunbeamTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-interface PenSpec {
-  id: 'cow' | 'pig' | 'sheep' | 'hen' | 'capy' | 'bunny' | 'alpaca';
-  label: string;
-  accentHex: string;
-  x1: number;
-  x2: number;
-  z1: number;
-  z2: number;
-  gateSide: 'east' | 'west' | 'south' | 'north';
-}
-
 interface PenGate {
-  x: number;
-  z: number;
+  penX: number;
+  penZ: number;
+  penRotY: number;
+  localGateX: number;
   northLeaf: THREE.Group;
   southLeaf: THREE.Group;
   isOpen: boolean;
-  swingSign: 1 | -1; // +1 swings East (+X), -1 swings West (-X)
+  swingSign: 1 | -1; // +1 swings local +X (outward), -1 swings local -X (inward)
   curAngle: number;
   angVel: number;
   closeTimer: number;
 }
 
+interface RotatedPenCollider {
+  cx: number;
+  cz: number;
+  rotY: number;
+  localBoxes: FarmPenBoxCollider[];
+}
+
 /**
- * Storybook Cozy Animal Sanctuary (`FarmLivestockManager`):
- * 7 dedicated, spacious cream-fenced pens — ONE species per pen — arranged cleanly
- * along sunlit grassy garden lanes right in front of the Windmill Cottage & Sunflower Carts!
- *  1. 🐄 CHUỒNG BÒ SỮA   (South-West:  x -14.5..-2.8, z  4.5..13.5)
- *  2. 🐷 CHUỒNG HEO      (South-East:  x   2.8..14.5, z  4.5..13.5)
- *  3. 🐑 CHUỒNG CỪU      (Mid-West:    x -14.5..-2.8, z -7.5..1.5)
- *  4. 🐔 CHUỒNG GÀ       (Mid-East:    x   2.8..14.5, z -7.5..1.5)
- *  5. 🦫 CHUỒNG CAPYBARA (Far-West S:  x -27.5..-17.5, z 4.5..13.5)
- *  6. 🐰 CHUỒNG THỎ      (Far-East S:  x  17.5..27.5, z  4.5..13.5)
- *  7. 🦙 CHUỒNG ALPACA   (Far-East N:  x  17.5..27.5, z -7.5..1.5)
+ * Dynamic Storybook Cozy Animal Sanctuary (`FarmLivestockManager`):
+ * Renders all placed animal pens (`FarmPlacementRecord[]`) at arbitrary `(x, z, rotation_y)`
+ * with auto-opening bidirectional double wooden ranch gates, rotated fence colliders, and
+ * configurable animal counts (`0..8` per pen), synchronized with Supabase & Admin Portal!
  */
 export class FarmLivestockManager {
+  public readonly pensRoot = new THREE.Group();
   private readonly factory = new FarmAnimalsFactory();
   private readonly animals: DetailedAnimal[] = [];
   private readonly gates: PenGate[] = [];
+  private readonly penColliders: RotatedPenCollider[] = [];
   private readonly glowMats: THREE.MeshStandardMaterial[] = [];
+  private readonly penGlowMats: THREE.MeshStandardMaterial[] = [];
   private cottageWindmillHub!: THREE.Group;
   private cottageLight!: THREE.PointLight;
   private waterTex!: THREE.CanvasTexture;
   private fireflies!: THREE.Points;
   private sunbeamsGroup!: THREE.Group;
+  private readonly tmpWorldPos = new THREE.Vector3();
 
-  private readonly pens: PenSpec[] = [
-    { id: 'cow',    label: '🐄 CHUỒNG BÒ SỮA',  accentHex: '#3b82f6', x1: -14.5, x2: -2.8,  z1:  4.5, z2: 13.5, gateSide: 'east' },
-    { id: 'pig',    label: '🐷 CHUỒNG HEO',     accentHex: '#ec4899', x1:   2.8, x2: 14.5,  z1:  4.5, z2: 13.5, gateSide: 'west' },
-    { id: 'sheep',  label: '🐑 CHUỒNG CỪU',     accentHex: '#10b981', x1: -14.5, x2: -2.8,  z1: -7.5, z2:  1.5, gateSide: 'east' },
-    { id: 'hen',    label: '🐔 CHUỒNG GÀ',      accentHex: '#f59e0b', x1:   2.8, x2: 14.5,  z1: -7.5, z2:  1.5, gateSide: 'west' },
-    { id: 'capy',   label: '🦫 CHUỒNG CAPYBARA',accentHex: '#b45309', x1: -27.5, x2: -17.5, z1:  4.5, z2: 13.5, gateSide: 'east' },
-    { id: 'bunny',  label: '🐰 CHUỒNG THỎ',     accentHex: '#f472b6', x1:  17.5, x2: 27.5,  z1:  4.5, z2: 13.5, gateSide: 'west' },
-    { id: 'alpaca', label: '🦙 CHUỒNG ALPACA',  accentHex: '#8b5cf6', x1:  17.5, x2: 27.5,  z1: -7.5, z2:  1.5, gateSide: 'west' }
-  ];
+  // Shared pen materials (created once so dynamic rebuildPens() is ultra-fast < 2ms!)
+  private woodTex!: THREE.CanvasTexture;
+  private postMat!: THREE.MeshStandardMaterial;
+  private railMat!: THREE.MeshStandardMaterial;
+  private warmWoodMat!: THREE.MeshStandardMaterial;
+  private darkWoodMat!: THREE.MeshStandardMaterial;
+  private roofTileMat!: THREE.MeshStandardMaterial;
+  private strawMat!: THREE.MeshStandardMaterial;
+  private stoneRimMat!: THREE.MeshStandardMaterial;
+  private skyWaterMat!: THREE.MeshStandardMaterial;
+  private gateWoodMat!: THREE.MeshStandardMaterial;
+  private gateBraceMat!: THREE.MeshStandardMaterial;
+  private ironHardwareMat!: THREE.MeshStandardMaterial;
+  private brassLatchMat!: THREE.MeshStandardMaterial;
 
   constructor(
     private readonly parent: THREE.Group,
@@ -249,19 +251,83 @@ export class FarmLivestockManager {
     private readonly circleColliders: FarmPenCircleCollider[]
   ) {
     this.waterTex = createSparklingWaterTexture();
+    this.initSharedPenMaterials();
+    this.pensRoot.name = 'FarmDynamicPensRoot';
+    this.parent.add(this.pensRoot);
+
     this.buildMeadowAndWildflowers();
-    this.buildAllDedicatedPens();
+    this.rebuildPens(createDefaultFarmPlacements().filter((r) => r.item_type === 'pen'));
     this.buildWindmillCottageAndPlaza();
     this.buildGnarledTreesAndBoulders();
     this.buildSunbeamsAndFireflies();
   }
 
+  private initSharedPenMaterials(): void {
+    this.woodTex = createCreamWoodTexture();
+    this.postMat = new THREE.MeshStandardMaterial({ map: this.woodTex, color: 0xf9f3e3, roughness: 0.80 });
+    this.railMat = new THREE.MeshStandardMaterial({ map: this.woodTex, color: 0xf1e6cc, roughness: 0.82 });
+    this.warmWoodMat = new THREE.MeshStandardMaterial({ color: 0xb67d4b, roughness: 0.82 });
+    this.darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a4c28, roughness: 0.85 });
+    this.roofTileMat = new THREE.MeshStandardMaterial({ map: createTerracottaRoofTexture(), roughness: 0.72 });
+    this.strawMat = new THREE.MeshStandardMaterial({ map: createWovenStrawTexture(), roughness: 0.94 });
+    this.stoneRimMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ec, roughness: 0.78 });
+    this.skyWaterMat = new THREE.MeshStandardMaterial({
+      map: this.waterTex,
+      emissive: 0x1e6b8a,
+      emissiveIntensity: 0.22,
+      roughness: 0.18
+    });
+    this.gateWoodMat = new THREE.MeshStandardMaterial({ map: this.woodTex, color: 0xdca76d, roughness: 0.78 });
+    this.gateBraceMat = new THREE.MeshStandardMaterial({ map: this.woodTex, color: 0x9b6434, roughness: 0.82 });
+    this.ironHardwareMat = new THREE.MeshStandardMaterial({ color: 0x28303a, roughness: 0.42, metalness: 0.68 });
+    this.brassLatchMat = new THREE.MeshStandardMaterial({ color: 0xd4a442, roughness: 0.35, metalness: 0.72 });
+  }
+
   public getAnimalColliders(): FarmPenCircleCollider[] {
-    return this.animals.map((a) => ({
-      x: a.group.position.x,
-      z: a.group.position.z,
-      r: a.radius * 0.82
-    }));
+    const out: FarmPenCircleCollider[] = [];
+    for (const a of this.animals) {
+      a.group.getWorldPosition(this.tmpWorldPos);
+      out.push({
+        x: this.tmpWorldPos.x,
+        z: this.tmpWorldPos.z,
+        r: a.radius * 0.82
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Resolves player movement against all currently placed rotated pen fences & interior coops/hutches!
+   */
+  public resolvePenCollisions(x: number, z: number, radius: number): { x: number; z: number } {
+    let rx = x;
+    let rz = z;
+    for (const pc of this.penColliders) {
+      const cosR = Math.cos(pc.rotY);
+      const sinR = Math.sin(pc.rotY);
+      const dxW = rx - pc.cx;
+      const dzW = rz - pc.cz;
+      let lx = dxW * cosR - dzW * sinR;
+      let lz = dxW * sinR + dzW * cosR;
+
+      let hit = false;
+      for (const b of pc.localBoxes) {
+        const dx = lx - b.cx;
+        const dz = lz - b.cz;
+        const ox = b.hx + radius - Math.abs(dx);
+        const oz = b.hz + radius - Math.abs(dz);
+        if (ox > 0 && oz > 0) {
+          hit = true;
+          if (ox < oz) lx += dx >= 0 ? ox : -ox;
+          else lz += dz >= 0 ? oz : -oz;
+        }
+      }
+      if (hit) {
+        rx = pc.cx + lx * cosR + lz * sinR;
+        rz = pc.cz - lx * sinR + lz * cosR;
+      }
+    }
+    return { x: rx, z: rz };
   }
 
   public update(
@@ -273,17 +339,23 @@ export class FarmLivestockManager {
   ): void {
     const safeDt = Math.min(dt, 0.05);
 
-    // Proximity-driven bidirectional swinging ranch gates (auto-open away from approaching player, auto-close smoothly behind!)
+    // Proximity-driven bidirectional swinging ranch gates working at ANY pen rotation!
     for (const gate of this.gates) {
-      let openerX: number | null = null;
+      let openerLocalX: number | null = null;
       let someoneInKeepOpenZone = false;
 
       if (actorPositions) {
+        const cosR = Math.cos(gate.penRotY);
+        const sinR = Math.sin(gate.penRotY);
         for (const p of actorPositions) {
-          const dx = Math.abs(p.x - gate.x);
-          const dz = Math.abs(p.z - gate.z);
+          const dxW = p.x - gate.penX;
+          const dzW = p.z - gate.penZ;
+          const lx = dxW * cosR - dzW * sinR;
+          const lz = dxW * sinR + dzW * cosR;
+          const dx = Math.abs(lx - gate.localGateX);
+          const dz = Math.abs(lz);
           if (dx < 2.05 && dz < 1.65) {
-            openerX = p.x;
+            openerLocalX = lx;
             someoneInKeepOpenZone = true;
             break;
           }
@@ -293,9 +365,8 @@ export class FarmLivestockManager {
         }
       }
 
-      if (!gate.isOpen && openerX !== null) {
-        // Swing AWAY from the approaching player (inward when entering, outward when exiting!)
-        gate.swingSign = openerX >= gate.x ? -1 : 1;
+      if (!gate.isOpen && openerLocalX !== null) {
+        gate.swingSign = openerLocalX >= gate.localGateX ? -1 : 1;
         gate.isOpen = true;
         gate.closeTimer = 0.42;
       } else if (gate.isOpen) {
@@ -336,6 +407,9 @@ export class FarmLivestockManager {
     const isWarm = tod === 'golden' || tod === 'dawn';
     const targetGlow = isNight ? 2.2 : isWarm ? 1.4 : 0.48;
     for (const mat of this.glowMats) {
+      mat.emissiveIntensity += (targetGlow - mat.emissiveIntensity) * Math.min(1, safeDt * 4);
+    }
+    for (const mat of this.penGlowMats) {
       mat.emissiveIntensity += (targetGlow - mat.emissiveIntensity) * Math.min(1, safeDt * 4);
     }
     if (this.cottageLight) {
@@ -417,369 +491,414 @@ export class FarmLivestockManager {
     this.parent.add(flowers);
   }
 
-  private buildAllDedicatedPens(): void {
-    const woodTex = createCreamWoodTexture();
-    const postMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xf9f3e3, roughness: 0.80 });
-    const railMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xf1e6cc, roughness: 0.82 });
-    const warmWoodMat = new THREE.MeshStandardMaterial({ color: 0xb67d4b, roughness: 0.82 });
-    const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a4c28, roughness: 0.85 });
-    const roofTileMat = new THREE.MeshStandardMaterial({ map: createTerracottaRoofTexture(), roughness: 0.72 });
-    const strawMat = new THREE.MeshStandardMaterial({ map: createWovenStrawTexture(), roughness: 0.94 });
-    const stoneRimMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ec, roughness: 0.78 });
-    const skyWaterMat = new THREE.MeshStandardMaterial({
-      map: this.waterTex,
-      emissive: 0x1e6b8a,
-      emissiveIntensity: 0.22,
-      roughness: 0.18
-    });
+  /**
+   * Dynamically rebuilds all placed animal pens (`!rec.stored`) from `FarmPlacementRecord[]`,
+   * supporting arbitrary `(x, z, rotation_y)`, custom dimensions, custom labels, & dynamic animal counts!
+   */
+  public rebuildPens(penRecords: FarmPlacementRecord[]): void {
+    while (this.pensRoot.children.length > 0) {
+      this.pensRoot.remove(this.pensRoot.children[0]);
+    }
+    this.animals.length = 0;
+    this.gates.length = 0;
+    this.penColliders.length = 0;
+    this.penGlowMats.length = 0;
 
-    const addLantern = (x: number, y: number, z: number) => {
-      const capMat = new THREE.MeshStandardMaterial({ color: 0x5c4636, roughness: 0.78 });
-      const glowMat = new THREE.MeshStandardMaterial({
-        color: 0xfff5cc,
-        emissive: 0xffb347,
-        emissiveIntensity: 0.75,
-        roughness: 0.22
-      });
-      this.glowMats.push(glowMat);
-      const lg = new THREE.Group();
-      lg.position.set(x, y, z);
-      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.22, 8), glowMat);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.12, 8), capMat);
-      roof.position.y = 0.16;
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 8), capMat);
-      base.position.y = -0.12;
-      lg.add(glass, roof, base);
-      this.parent.add(lg);
-    };
+    const placedPens = penRecords.filter((r) => r.item_type === 'pen' && !r.stored);
 
-    const addFenceSpan = (x1: number, z1: number, x2: number, z2: number) => {
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const len = Math.hypot(dx, dz);
-      if (len < 0.2) return;
-      const mx = (x1 + x2) * 0.5;
-      const mz = (z1 + z2) * 0.5;
-      const yaw = Math.atan2(dx, dz);
+    for (const rec of placedPens) {
+      const penGroup = new THREE.Group();
+      penGroup.position.set(rec.x, 0, rec.z);
+      penGroup.rotation.y = rec.rotation_y;
+      penGroup.userData.farmPlacementId = rec.id;
 
-      for (const ry of [0.34, 0.70]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.12, len), railMat);
-        rail.position.set(mx, ry, mz);
-        rail.rotation.y = yaw;
-        rail.castShadow = true;
-        rail.receiveShadow = true;
-        this.parent.add(rail);
-      }
+      const localBoxes: FarmPenBoxCollider[] = [];
+      const hw = Math.max(3.2, (rec.width || 10.5) * 0.5);
+      const hd = Math.max(3.0, (rec.depth || 9.0) * 0.5);
+      const gateHalf = Math.min(1.35, hd * 0.42);
 
-      const posts = Math.max(2, Math.round(len / 2.2) + 1);
-      for (let i = 0; i < posts; i++) {
-        const t = i / (posts - 1);
-        const px = x1 + dx * t;
-        const pz = z1 + dz * t;
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.96, 0.18), postMat);
-        post.position.set(px, 0.48, pz);
-        post.castShadow = true;
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.07, 0.22), postMat);
-        cap.position.set(px, 0.98, pz);
-        this.parent.add(post, cap);
-      }
+      // Subtle invisible clickable floor proxy so clicking anywhere inside the pen selects it in Build Mode!
+      const hitFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(hw * 2, hd * 2),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitFloor.rotation.x = -Math.PI * 0.5;
+      hitFloor.position.y = 0.05;
+      hitFloor.userData.farmPlacementId = rec.id;
+      penGroup.add(hitFloor);
 
-      if (Math.abs(dx) >= Math.abs(dz)) {
-        this.boxColliders.push({ cx: mx, cz: mz, hx: len * 0.5 + 0.12, hz: 0.28 });
-      } else {
-        this.boxColliders.push({ cx: mx, cz: mz, hx: 0.28, hz: len * 0.5 + 0.12 });
-      }
-    };
-
-    const gateWoodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xdca76d, roughness: 0.78 });
-    const gateBraceMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x9b6434, roughness: 0.82 });
-    const ironHardwareMat = new THREE.MeshStandardMaterial({ color: 0x28303a, roughness: 0.42, metalness: 0.68 });
-    const brassLatchMat = new THREE.MeshStandardMaterial({ color: 0xd4a442, roughness: 0.35, metalness: 0.72 });
-
-    const addPenGate = (gateX: number, gateZ: number, gateHalf: number) => {
-      const hingeOffset = gateHalf - 0.09; // mounts cleanly onto the inner face of each lantern gate post
-      const leafLen = hingeOffset - 0.03;
-
-      const buildLeaf = (dir: 1 | -1): THREE.Group => {
-        const pivot = new THREE.Group();
-        pivot.position.set(gateX, 0, gateZ - dir * hingeOffset);
-
-        // Vertical hinge & latch stiles
-        const hingeStile = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.86, 0.10), gateBraceMat);
-        hingeStile.position.set(0, 0.54, dir * 0.05);
-        hingeStile.castShadow = true;
-
-        const latchStile = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.86, 0.10), gateBraceMat);
-        latchStile.position.set(0, 0.54, dir * (leafLen - 0.05));
-        latchStile.castShadow = true;
-
-        // Three horizontal honey-oak gate rails
-        for (const [ry, rh] of [[0.84, 0.11], [0.54, 0.09], [0.24, 0.11]] as [number, number][]) {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.085, rh, leafLen), gateWoodMat);
-          rail.position.set(0, ry, dir * (leafLen * 0.5));
-          rail.castShadow = true;
-          rail.receiveShadow = true;
-          pivot.add(rail);
-        }
-
-        // Classic diagonal ranch Z-brace
-        const diagLen = Math.hypot(leafLen - 0.14, 0.54);
-        const diag = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.085, diagLen), gateBraceMat);
-        diag.position.set(0, 0.54, dir * (leafLen * 0.5));
-        diag.rotation.x = -dir * Math.atan2(0.54, leafLen - 0.14);
-        diag.castShadow = true;
-
-        // Wrought-iron strap hinges on the post side
-        for (const hy of [0.84, 0.24]) {
-          const strap = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.065, 0.28), ironHardwareMat);
-          strap.position.set(0, hy, dir * 0.13);
-          const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.13, 6), ironHardwareMat);
-          pin.position.set(0, hy, 0);
-          pivot.add(strap, pin);
-        }
-
-        // Brass center slide latch & rounded handle knob where the two leaves meet
-        const latchPlate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.12), ironHardwareMat);
-        latchPlate.position.set(0, 0.68, dir * (leafLen - 0.07));
-        const knobL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 7, 6), brassLatchMat);
-        knobL.position.set(0.08, 0.68, dir * (leafLen - 0.07));
-        const knobR = knobL.clone();
-        knobR.position.x = -0.08;
-
-        pivot.add(hingeStile, latchStile, diag, latchPlate, knobL, knobR);
-        this.parent.add(pivot);
-        return pivot;
+      const addLantern = (x: number, y: number, z: number) => {
+        const capMat = new THREE.MeshStandardMaterial({ color: 0x5c4636, roughness: 0.78 });
+        const glowMat = new THREE.MeshStandardMaterial({
+          color: 0xfff5cc,
+          emissive: 0xffb347,
+          emissiveIntensity: 0.75,
+          roughness: 0.22
+        });
+        this.penGlowMats.push(glowMat);
+        const lg = new THREE.Group();
+        lg.position.set(x, y, z);
+        const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.22, 8), glowMat);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.12, 8), capMat);
+        roof.position.y = 0.16;
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 8), capMat);
+        base.position.y = -0.12;
+        lg.add(glass, roof, base);
+        penGroup.add(lg);
       };
 
-      const northLeaf = buildLeaf(1);
-      const southLeaf = buildLeaf(-1);
-      this.gates.push({
-        x: gateX,
-        z: gateZ,
-        northLeaf,
-        southLeaf,
-        isOpen: false,
-        swingSign: 1,
-        curAngle: 0,
-        angVel: 0,
-        closeTimer: 0
-      });
-    };
+      const addFenceSpan = (x1: number, z1: number, x2: number, z2: number) => {
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.2) return;
+        const mx = (x1 + x2) * 0.5;
+        const mz = (z1 + z2) * 0.5;
+        const yaw = Math.atan2(dx, dz);
 
-    const addPenSignpost = (x: number, z: number, label: string, accentHex: string) => {
-      const sg = new THREE.Group();
-      sg.position.set(x, 0, z);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 1.55, 8), warmWoodMat);
-      pole.position.y = 0.78;
-      pole.castShadow = true;
-      const board = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.56, 0.08), postMat);
-      board.position.set(0, 1.56, 0);
-      board.rotation.x = -0.25; // Tilted slightly upward toward the overhead camera for effortless readability!
-      board.castShadow = true;
-      const tex = createPenSignTexture(label, accentHex);
-      const faceMat = new THREE.MeshBasicMaterial({ map: tex });
-      const front = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.52), faceMat);
-      front.position.set(0, 1.56, 0.048);
-      front.rotation.x = -0.25;
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.52), faceMat);
-      back.position.set(0, 1.56, -0.048);
-      back.rotation.y = Math.PI;
-      back.rotation.x = 0.25;
-      sg.add(pole, board, front, back);
-      this.parent.add(sg);
-    };
+        for (const ry of [0.34, 0.70]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.12, len), this.railMat);
+          rail.position.set(mx, ry, mz);
+          rail.rotation.y = yaw;
+          rail.castShadow = true;
+          rail.receiveShadow = true;
+          penGroup.add(rail);
+        }
 
-    const addHayFeeder = (x: number, z: number, rotY: number) => {
-      const f = new THREE.Group();
-      f.position.set(x, 0, z);
-      f.rotation.y = rotY;
-      const bottom = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.14, 0.88), railMat);
-      bottom.position.y = 0.40;
-      bottom.castShadow = true;
-      const sideL = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.36, 0.09), railMat);
-      sideL.position.set(0, 0.58, 0.42);
-      sideL.rotation.x = 0.16;
-      const sideR = sideL.clone();
-      sideR.position.z = -0.42;
-      sideR.rotation.x = -0.16;
-      const hay = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 0.70), strawMat);
-      hay.position.y = 0.60;
-      for (const lx of [-0.95, 0.95]) {
-        const lA = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.62, 0.10), warmWoodMat);
-        lA.position.set(lx, 0.26, 0);
-        lA.rotation.x = 0.46;
-        const lB = lA.clone();
-        lB.rotation.x = -0.46;
-        f.add(lA, lB);
-      }
-      f.add(bottom, sideL, sideR, hay);
-      this.parent.add(f);
-    };
+        const posts = Math.max(2, Math.round(len / 2.2) + 1);
+        for (let i = 0; i < posts; i++) {
+          const t = i / (posts - 1);
+          const px = x1 + dx * t;
+          const pz = z1 + dz * t;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.96, 0.18), this.postMat);
+          post.position.set(px, 0.48, pz);
+          post.castShadow = true;
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.07, 0.22), this.postMat);
+          cap.position.set(px, 0.98, pz);
+          penGroup.add(post, cap);
+        }
 
-    const addWaterTrough = (x: number, z: number, w: number, d: number) => {
-      const tg = new THREE.Group();
-      tg.position.set(x, 0, z);
-      const outer = new THREE.Mesh(new THREE.BoxGeometry(w, 0.38, d), stoneRimMat);
-      outer.position.y = 0.19;
-      outer.castShadow = true;
-      outer.receiveShadow = true;
-      const water = new THREE.Mesh(new THREE.BoxGeometry(w - 0.28, 0.09, d - 0.28), skyWaterMat);
-      water.position.y = 0.36;
-      tg.add(outer, water);
-      this.parent.add(tg);
-    };
+        if (Math.abs(dx) >= Math.abs(dz)) {
+          localBoxes.push({ cx: mx, cz: mz, hx: len * 0.5 + 0.12, hz: 0.28 });
+        } else {
+          localBoxes.push({ cx: mx, cz: mz, hx: 0.28, hz: len * 0.5 + 0.12 });
+        }
+      };
 
-    const addStrawMat = (x: number, z: number, ry = 0) => {
-      const mg = new THREE.Group();
-      mg.position.set(x, 0, z);
-      mg.rotation.y = ry;
-      const b = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.07, 0.92), strawMat);
-      b.position.y = 0.035;
-      b.receiveShadow = true;
-      const top = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.05, 0.78), strawMat);
-      top.position.set(0.03, 0.075, -0.02);
-      top.rotation.y = 0.07;
-      mg.add(b, top);
-      this.parent.add(mg);
-    };
+      const addPenGate = (gateX: number) => {
+        const hingeOffset = gateHalf - 0.09;
+        const leafLen = hingeOffset - 0.03;
 
-    // Build all 7 dedicated pens + per-species props + animals clamped cleanly inside each pen!
-    for (const pen of this.pens) {
-      const { x1, x2, z1, z2, gateSide, label, accentHex, id } = pen;
-      const cx = (x1 + x2) * 0.5;
-      const cz = (z1 + z2) * 0.5;
-      const gateHalf = 1.35;
+        const buildLeaf = (dir: 1 | -1): THREE.Group => {
+          const pivot = new THREE.Group();
+          pivot.position.set(gateX, 0, -dir * hingeOffset);
 
-      // North & South fences
-      addFenceSpan(x1, z1, x2, z1);
-      addFenceSpan(x1, z2, x2, z2);
+          const hingeStile = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.86, 0.10), this.gateBraceMat);
+          hingeStile.position.set(0, 0.54, dir * 0.05);
+          hingeStile.castShadow = true;
 
-      // West fence
-      if (gateSide === 'west') {
-        addFenceSpan(x1, z1, x1, cz - gateHalf);
-        addFenceSpan(x1, cz + gateHalf, x1, z2);
-        addLantern(x1, 1.16, cz - gateHalf);
-        addLantern(x1, 1.16, cz + gateHalf);
-        addPenGate(x1, cz, gateHalf);
-        addPenSignpost(x1 - 0.1, cz + gateHalf + 1.15, label, accentHex);
-      } else {
-        addFenceSpan(x1, z1, x1, z2);
-      }
+          const latchStile = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.86, 0.10), this.gateBraceMat);
+          latchStile.position.set(0, 0.54, dir * (leafLen - 0.05));
+          latchStile.castShadow = true;
 
-      // East fence
-      if (gateSide === 'east') {
-        addFenceSpan(x2, z1, x2, cz - gateHalf);
-        addFenceSpan(x2, cz + gateHalf, x2, z2);
-        addLantern(x2, 1.16, cz - gateHalf);
-        addLantern(x2, 1.16, cz + gateHalf);
-        addPenGate(x2, cz, gateHalf);
-        addPenSignpost(x2 + 0.1, cz + gateHalf + 1.15, label, accentHex);
-      } else {
-        addFenceSpan(x2, z1, x2, z2);
-      }
+          for (const [ry, rh] of [[0.84, 0.11], [0.54, 0.09], [0.24, 0.11]] as [number, number][]) {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.085, rh, leafLen), this.gateWoodMat);
+            rail.position.set(0, ry, dir * (leafLen * 0.5));
+            rail.castShadow = true;
+            rail.receiveShadow = true;
+            pivot.add(rail);
+          }
 
-      // Safe roaming bounds strictly inside this pen (leaving clearance around fence & props)
-      const isLeft = gateSide === 'east';
-      const minX = x1 + (isLeft ? 2.1 : 1.4);
-      const maxX = x2 - (isLeft ? 1.4 : 2.1);
-      const minZ = z1 + 1.9;
-      const maxZ = z2 - 1.5;
+          const diagLen = Math.hypot(leafLen - 0.14, 0.54);
+          const diag = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.085, diagLen), this.gateBraceMat);
+          diag.position.set(0, 0.54, dir * (leafLen * 0.5));
+          diag.rotation.x = -dir * Math.atan2(0.54, leafLen - 0.14);
+          diag.castShadow = true;
 
-      if (id === 'cow') {
-        // 🐄 Chuồng Bò Sữa: X-leg hay feeder (West), blue stone water trough (North-West), straw mats + 2 Cows
-        addHayFeeder(x1 + 1.15, cz, Math.PI * 0.5);
-        addWaterTrough(cx, z1 + 0.95, 2.3, 1.1);
-        addStrawMat(x1 + 2.8, z2 - 1.6, 0.15);
-        this.animals.push(this.factory.createCow(this.parent, cx - 1.2, cz - 0.8, minX, maxX, minZ, maxZ));
-        this.animals.push(this.factory.createCow(this.parent, cx + 1.6, cz + 1.4, minX, maxX, minZ, maxZ));
-      } else if (id === 'pig') {
-        // 🐷 Chuồng Heo: Hay feeder (East), water trough (North), straw mats + 3 Piggies
-        addHayFeeder(x2 - 1.15, cz, Math.PI * 0.5);
-        addWaterTrough(cx, z1 + 0.95, 2.1, 1.05);
-        addStrawMat(x2 - 2.8, z2 - 1.5, -0.18);
-        this.animals.push(this.factory.createPig(this.parent, cx - 1.8, cz - 1.0, minX, maxX, minZ, maxZ));
-        this.animals.push(this.factory.createPig(this.parent, cx + 1.2, cz - 0.4, minX, maxX, minZ, maxZ));
-        this.animals.push(this.factory.createPig(this.parent, cx - 0.4, cz + 1.8, minX, maxX, minZ, maxZ));
-      } else if (id === 'sheep') {
-        // 🐑 Chuồng Cừu: Hay feeder (West), water trough (North), straw mats + 3 Fluffy Sheep
-        addHayFeeder(x1 + 1.15, cz, Math.PI * 0.5);
-        addWaterTrough(cx, z1 + 0.95, 2.1, 1.05);
-        addStrawMat(x1 + 2.7, z2 - 1.5, 0.12);
-        this.animals.push(this.factory.createSheep(this.parent, cx - 1.4, cz - 1.0, minX, maxX, minZ, maxZ));
-        this.animals.push(this.factory.createSheep(this.parent, cx + 1.6, cz - 0.4, minX, maxX, minZ, maxZ));
-        this.animals.push(this.factory.createSheep(this.parent, cx + 0.2, cz + 1.7, minX, maxX, minZ, maxZ));
-      } else if (id === 'hen') {
-        // 🐔 Chuồng Gà: Cozy raised wooden chicken coop house (North-East), water dish + 4 White Hens!
+          for (const hy of [0.84, 0.24]) {
+            const strap = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.065, 0.28), this.ironHardwareMat);
+            strap.position.set(0, hy, dir * 0.13);
+            const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.13, 6), this.ironHardwareMat);
+            pin.position.set(0, hy, 0);
+            pivot.add(strap, pin);
+          }
+
+          const latchPlate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.12), this.ironHardwareMat);
+          latchPlate.position.set(0, 0.68, dir * (leafLen - 0.07));
+          const knobL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 7, 6), this.brassLatchMat);
+          knobL.position.set(0.08, 0.68, dir * (leafLen - 0.07));
+          const knobR = knobL.clone();
+          knobR.position.x = -0.08;
+
+          pivot.add(hingeStile, latchStile, diag, latchPlate, knobL, knobR);
+          penGroup.add(pivot);
+          return pivot;
+        };
+
+        const northLeaf = buildLeaf(1);
+        const southLeaf = buildLeaf(-1);
+        this.gates.push({
+          penX: rec.x,
+          penZ: rec.z,
+          penRotY: rec.rotation_y,
+          localGateX: gateX,
+          northLeaf,
+          southLeaf,
+          isOpen: false,
+          swingSign: 1,
+          curAngle: 0,
+          angVel: 0,
+          closeTimer: 0
+        });
+      };
+
+      const addPenSignpost = (x: number, z: number, label: string, accentHex: string) => {
+        const sg = new THREE.Group();
+        sg.position.set(x, 0, z);
+        // Counter-rotate sign board so text stays upright & easy to read at ANY pen rotation!
+        sg.rotation.y = -rec.rotation_y;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 1.55, 8), this.warmWoodMat);
+        pole.position.y = 0.78;
+        pole.castShadow = true;
+        const board = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.56, 0.08), this.postMat);
+        board.position.set(0, 1.56, 0);
+        board.rotation.x = -0.25;
+        board.castShadow = true;
+        const tex = createPenSignTexture(label, accentHex);
+        const faceMat = new THREE.MeshBasicMaterial({ map: tex });
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.52), faceMat);
+        front.position.set(0, 1.56, 0.048);
+        front.rotation.x = -0.25;
+        const back = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.52), faceMat);
+        back.position.set(0, 1.56, -0.048);
+        back.rotation.y = Math.PI;
+        back.rotation.x = 0.25;
+        sg.add(pole, board, front, back);
+        penGroup.add(sg);
+      };
+
+      const addHayFeeder = (x: number, z: number, rotY: number) => {
+        const f = new THREE.Group();
+        f.position.set(x, 0, z);
+        f.rotation.y = rotY;
+        const bottom = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.14, 0.88), this.railMat);
+        bottom.position.y = 0.40;
+        bottom.castShadow = true;
+        const sideL = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.36, 0.09), this.railMat);
+        sideL.position.set(0, 0.58, 0.42);
+        sideL.rotation.x = 0.16;
+        const sideR = sideL.clone();
+        sideR.position.z = -0.42;
+        sideR.rotation.x = -0.16;
+        const hay = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 0.70), this.strawMat);
+        hay.position.y = 0.60;
+        for (const lx of [-0.95, 0.95]) {
+          const lA = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.62, 0.10), this.warmWoodMat);
+          lA.position.set(lx, 0.26, 0);
+          lA.rotation.x = 0.46;
+          const lB = lA.clone();
+          lB.rotation.x = -0.46;
+          f.add(lA, lB);
+        }
+        f.add(bottom, sideL, sideR, hay);
+        penGroup.add(f);
+      };
+
+      const addWaterTrough = (x: number, z: number, w: number, d: number) => {
+        const tg = new THREE.Group();
+        tg.position.set(x, 0, z);
+        const outer = new THREE.Mesh(new THREE.BoxGeometry(w, 0.38, d), this.stoneRimMat);
+        outer.position.y = 0.19;
+        outer.castShadow = true;
+        outer.receiveShadow = true;
+        const water = new THREE.Mesh(new THREE.BoxGeometry(w - 0.28, 0.09, d - 0.28), this.skyWaterMat);
+        water.position.y = 0.36;
+        tg.add(outer, water);
+        penGroup.add(tg);
+      };
+
+      const addStrawMat = (x: number, z: number, ry = 0) => {
+        const mg = new THREE.Group();
+        mg.position.set(x, 0, z);
+        mg.rotation.y = ry;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.07, 0.92), this.strawMat);
+        b.position.y = 0.035;
+        b.receiveShadow = true;
+        const top = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.05, 0.78), this.strawMat);
+        top.position.set(0.03, 0.075, -0.02);
+        top.rotation.y = 0.07;
+        mg.add(b, top);
+        penGroup.add(mg);
+      };
+
+      // Build 4 local perimeter fences with double-leaf swinging gate ALWAYS on local `+X` face!
+      addFenceSpan(-hw, -hd, hw, -hd);
+      addFenceSpan(-hw, hd, hw, hd);
+      addFenceSpan(-hw, -hd, -hw, hd);
+      addFenceSpan(hw, -hd, hw, -gateHalf);
+      addFenceSpan(hw, gateHalf, hw, hd);
+      addLantern(hw, 1.16, -gateHalf);
+      addLantern(hw, 1.16, gateHalf);
+      addPenGate(hw);
+      addPenSignpost(hw + 0.12, gateHalf + 1.12, rec.label, rec.accent_color || '#3b82f6');
+
+      const minX = -hw + 2.1;
+      const maxX = hw - 1.45;
+      const minZ = -hd + 1.85;
+      const maxZ = hd - 1.5;
+
+      const sp = rec.species_id;
+      const count = Math.max(0, Math.min(8, Math.round(rec.animal_count)));
+      const spawnSlot = (idx: number, total: number): [number, number] => {
+        if (total <= 1) return [0, 0];
+        const ang = (idx / total) * Math.PI * 2 + 0.55;
+        const rx = Math.max(0.6, (maxX - minX) * 0.34);
+        const rz = Math.max(0.6, (maxZ - minZ) * 0.34);
+        const sx = THREE.MathUtils.clamp(Math.cos(ang) * rx, minX + 0.3, maxX - 0.3);
+        const sz = THREE.MathUtils.clamp(Math.sin(ang) * rz, minZ + 0.3, maxZ - 0.3);
+        return [sx, sz];
+      };
+
+      if (sp === 'cow') {
+        addHayFeeder(-hw + 1.15, 0, Math.PI * 0.5);
+        addWaterTrough(0, -hd + 0.95, 2.3, 1.1);
+        addStrawMat(-hw + 2.8, hd - 1.6, 0.15);
+        for (let i = 0; i < count; i++) {
+          const [ax, az] = spawnSlot(i, count);
+          this.animals.push(this.factory.createCow(penGroup, ax, az, minX, maxX, minZ, maxZ));
+        }
+      } else if (sp === 'pig') {
+        addHayFeeder(-hw + 1.15, 0, Math.PI * 0.5);
+        addWaterTrough(0, -hd + 0.95, 2.1, 1.05);
+        addStrawMat(-hw + 2.8, hd - 1.5, -0.18);
+        for (let i = 0; i < count; i++) {
+          const [ax, az] = spawnSlot(i, count);
+          this.animals.push(this.factory.createPig(penGroup, ax, az, minX, maxX, minZ, maxZ));
+        }
+      } else if (sp === 'sheep') {
+        addHayFeeder(-hw + 1.15, 0, Math.PI * 0.5);
+        addWaterTrough(0, -hd + 0.95, 2.1, 1.05);
+        addStrawMat(-hw + 2.7, hd - 1.5, 0.12);
+        for (let i = 0; i < count; i++) {
+          const [ax, az] = spawnSlot(i, count);
+          this.animals.push(this.factory.createSheep(penGroup, ax, az, minX, maxX, minZ, maxZ));
+        }
+      } else if (sp === 'hen') {
         const coop = new THREE.Group();
-        coop.position.set(x2 - 2.1, 0, z1 + 1.6);
-        const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.25, 1.6), postMat);
+        coop.position.set(-hw + 2.1, 0, -hd + 1.6);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.25, 1.6), this.postMat);
         body.position.y = 1.05;
         body.castShadow = true;
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.95, 1.05, 4), roofTileMat);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.95, 1.05, 4), this.roofTileMat);
         roof.rotation.y = Math.PI * 0.25;
         roof.position.y = 2.18;
         roof.castShadow = true;
-        const door = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 0.08), darkWoodMat);
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 0.08), this.darkWoodMat);
         door.position.set(0, 0.76, 0.82);
-        const ramp = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.08, 1.15), railMat);
+        const ramp = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.08, 1.15), this.railMat);
         ramp.position.set(0, 0.30, 1.25);
         ramp.rotation.x = 0.42;
         for (const lx of [-1.05, 1.05]) {
           for (const lz of [-0.62, 0.62]) {
-            const l = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.45, 6), warmWoodMat);
+            const l = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.45, 6), this.warmWoodMat);
             l.position.set(lx, 0.22, lz);
             coop.add(l);
           }
         }
         coop.add(body, roof, door, ramp);
-        this.parent.add(coop);
-        this.boxColliders.push({ cx: x2 - 2.1, cz: z1 + 1.6, hx: 1.4, hz: 1.0 });
+        penGroup.add(coop);
+        localBoxes.push({ cx: -hw + 2.1, cz: -hd + 1.6, hx: 1.4, hz: 1.0 });
 
-        addWaterTrough(x2 - 1.2, z2 - 1.5, 1.35, 1.35);
-        addStrawMat(cx - 1.2, z1 + 1.6, 0.14);
-        this.animals.push(this.factory.createHen(this.parent, cx - 2.2, cz - 0.6, minX, maxX - 1.2, minZ + 0.6, maxZ));
-        this.animals.push(this.factory.createHen(this.parent, cx + 0.4, cz + 0.8, minX, maxX - 1.2, minZ + 0.6, maxZ));
-        this.animals.push(this.factory.createHen(this.parent, cx - 0.8, cz + 1.9, minX, maxX - 1.2, minZ + 0.6, maxZ));
-        // 2 adorable fluffy yellow baby chicks hopping cheerfully with the hens!
-        this.animals.push(this.factory.createBabyChick(this.parent, cx - 1.2, cz + 0.4, minX, maxX - 1.2, minZ + 0.6, maxZ));
-        this.animals.push(this.factory.createBabyChick(this.parent, cx + 1.4, cz - 0.2, minX, maxX - 1.2, minZ + 0.6, maxZ));
-      } else if (id === 'capy') {
-        // 🦫 Chuồng Capybara: Big sparkling blue stone spa pool (capybaras love soaking!), hay mat + 3 Capybaras!
-        addWaterTrough(x1 + 1.75, cz, 2.2, 3.4);
-        addStrawMat(cx + 1.0, z1 + 1.5, -0.15);
-        this.animals.push(this.factory.createCapybara(this.parent, cx + 0.6, cz - 1.4, minX + 1.4, maxX, minZ, maxZ, true));
-        this.animals.push(this.factory.createCapybara(this.parent, cx + 1.4, cz + 0.8, minX + 1.4, maxX, minZ, maxZ, false));
-        this.animals.push(this.factory.createCapybara(this.parent, cx - 0.4, cz + 2.0, minX + 1.4, maxX, minZ, maxZ, true));
-      } else if (id === 'bunny') {
-        // 🐰 Chuồng Thỏ: Cozy wooden bunny hutch + mini carrot patch + water dish + 4 hopping White Bunnies!
+        addWaterTrough(-hw + 1.25, hd - 1.5, 1.35, 1.35);
+        addStrawMat(0.8, -hd + 1.6, 0.14);
+        const henMinX = minX + 1.0;
+        const henMinZ = minZ + 0.5;
+        const chickCount = count >= 4 ? 2 : count >= 2 ? 1 : 0;
+        const henCount = Math.max(0, count - chickCount);
+        for (let i = 0; i < henCount; i++) {
+          const [ax, az] = spawnSlot(i, count);
+          this.animals.push(
+            this.factory.createHen(penGroup, Math.max(henMinX, ax), Math.max(henMinZ, az), henMinX, maxX, henMinZ, maxZ)
+          );
+        }
+        for (let i = 0; i < chickCount; i++) {
+          const [ax, az] = spawnSlot(henCount + i, count);
+          this.animals.push(
+            this.factory.createBabyChick(
+              penGroup,
+              Math.max(henMinX, ax),
+              Math.max(henMinZ, az),
+              henMinX,
+              maxX,
+              henMinZ,
+              maxZ
+            )
+          );
+        }
+      } else if (sp === 'capy') {
+        addWaterTrough(-hw + 1.75, 0, 2.2, 3.4);
+        addStrawMat(0.8, -hd + 1.5, -0.15);
+        const capyMinX = minX + 1.4;
+        for (let i = 0; i < count; i++) {
+          const [ax, az] = spawnSlot(i, count);
+          this.animals.push(
+            this.factory.createCapybara(
+              penGroup,
+              Math.max(capyMinX, ax),
+              az,
+              capyMinX,
+              maxX,
+              minZ,
+              maxZ,
+              i % 2 === 0
+            )
+          );
+        }
+      } else if (sp === 'bunny') {
         const hutch = new THREE.Group();
-        hutch.position.set(x2 - 1.8, 0, z1 + 1.4);
-        const hBody = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.85, 1.2), postMat);
+        hutch.position.set(-hw + 1.8, 0, -hd + 1.4);
+        const hBody = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.85, 1.2), this.postMat);
         hBody.position.y = 0.42;
         hBody.castShadow = true;
-        const hRoof = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 1.45), roofTileMat);
+        const hRoof = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 1.45), this.roofTileMat);
         hRoof.position.y = 0.92;
         hRoof.rotation.x = 0.14;
         hRoof.castShadow = true;
         hutch.add(hBody, hRoof);
-        this.parent.add(hutch);
-        this.boxColliders.push({ cx: x2 - 1.8, cz: z1 + 1.4, hx: 1.1, hz: 0.75 });
+        penGroup.add(hutch);
+        localBoxes.push({ cx: -hw + 1.8, cz: -hd + 1.4, hx: 1.1, hz: 0.75 });
 
-        addWaterTrough(x2 - 1.25, z2 - 1.4, 1.25, 1.25);
-        addStrawMat(cx - 1.0, z2 - 1.4, 0.2);
-        this.animals.push(this.factory.createBunny(this.parent, cx - 1.4, cz - 1.0, minX, maxX - 0.8, minZ + 0.5, maxZ));
-        this.animals.push(this.factory.createBunny(this.parent, cx + 0.8, cz - 0.2, minX, maxX - 0.8, minZ + 0.5, maxZ));
-        this.animals.push(this.factory.createBunny(this.parent, cx - 0.8, cz + 1.4, minX, maxX - 0.8, minZ + 0.5, maxZ));
-        this.animals.push(this.factory.createBunny(this.parent, cx + 1.0, cz + 1.6, minX, maxX - 0.8, minZ + 0.5, maxZ));
-      } else if (id === 'alpaca') {
-        // 🦙 Chuồng Alpaca: Hay feeder (East), blue stone water trough (North), straw mat + 3 Cream Alpacas!
-        addHayFeeder(x2 - 1.15, cz, Math.PI * 0.5);
-        addWaterTrough(cx, z1 + 0.95, 2.0, 1.05);
-        addStrawMat(cx - 1.2, z2 - 1.5, -0.1);
-        this.animals.push(this.factory.createAlpaca(this.parent, cx - 1.2, cz - 0.8, minX, maxX, minZ, maxZ));
-        this.animals.push(this.factory.createAlpaca(this.parent, cx + 1.1, cz + 0.4, minX, maxX, minZ, maxZ));
-        this.animals.push(this.factory.createAlpaca(this.parent, cx - 0.4, cz + 1.8, minX, maxX, minZ, maxZ));
+        addWaterTrough(-hw + 1.25, hd - 1.4, 1.25, 1.25);
+        addStrawMat(0.8, hd - 1.4, 0.2);
+        const bunMinX = minX + 0.6;
+        const bunMinZ = minZ + 0.4;
+        for (let i = 0; i < count; i++) {
+          const [ax, az] = spawnSlot(i, count);
+          this.animals.push(
+            this.factory.createBunny(penGroup, Math.max(bunMinX, ax), Math.max(bunMinZ, az), bunMinX, maxX, bunMinZ, maxZ)
+          );
+        }
+      } else {
+        addHayFeeder(-hw + 1.15, 0, Math.PI * 0.5);
+        addWaterTrough(0, -hd + 0.95, 2.0, 1.05);
+        addStrawMat(0.8, hd - 1.5, -0.1);
+        for (let i = 0; i < count; i++) {
+          const [ax, az] = spawnSlot(i, count);
+          this.animals.push(this.factory.createAlpaca(penGroup, ax, az, minX, maxX, minZ, maxZ));
+        }
       }
+
+      penGroup.traverse((obj) => {
+        obj.userData.farmPlacementId = rec.id;
+      });
+
+      this.pensRoot.add(penGroup);
+      this.penColliders.push({
+        cx: rec.x,
+        cz: rec.z,
+        rotY: rec.rotation_y,
+        localBoxes
+      });
     }
   }
 

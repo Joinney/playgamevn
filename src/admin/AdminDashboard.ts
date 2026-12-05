@@ -7,9 +7,11 @@ import {
   AdminWardrobeTable,
   WARDROBE_TABLE_META
 } from './AdminService';
+import { FarmCatalogItem, FarmPlacementRecord } from '../farm/FarmData';
+import { AdminFarmPanel } from './AdminFarmPanel';
 import { OutfitDesignerStudio } from './OutfitDesignerStudio';
 
-type SectionId = 'overview' | 'designer' | 'wardrobe' | 'vehicles' | 'categories' | 'players';
+type SectionId = 'overview' | 'designer' | 'wardrobe' | 'vehicles' | 'farm' | 'categories' | 'players';
 
 function esc(val: string | number | null | undefined): string {
   return String(val ?? '')
@@ -35,6 +37,9 @@ export class AdminDashboard {
   private categories: AdminCategoryRow[] = [];
   private players: AdminPlayerRow[] = [];
   private vehicles: AdminVehicleRow[] = [];
+  private farmCatalog: FarmCatalogItem[] = [];
+  private farmPlacements: FarmPlacementRecord[] = [];
+  private farmTableMissing = false;
   private tableData: Record<AdminWardrobeTable, AdminWardrobeItemRow[]> = {
     wardrobe_tops: [],
     wardrobe_bags: [],
@@ -61,6 +66,8 @@ export class AdminDashboard {
   } | null = null;
 
   private designer: OutfitDesignerStudio;
+  private farmPanel: AdminFarmPanel;
+  private unsubFarmUpdates: (() => void) | null = null;
 
   constructor(
     private root: HTMLElement,
@@ -77,9 +84,19 @@ export class AdminDashboard {
         await this.reloadAll();
       }
     );
+    this.farmPanel = new AdminFarmPanel(
+      this.service,
+      (msg, isErr) => this.setToast(msg, Boolean(isErr)),
+      () => this.reloadAll(),
+      () => this.render()
+    );
   }
 
   public async mount(): Promise<void> {
+    this.unsubFarmUpdates?.();
+    this.unsubFarmUpdates = this.service.subscribeFarmExternalUpdates(() => {
+      void this.reloadAll();
+    });
     this.render();
     await this.reloadAll();
   }
@@ -92,15 +109,20 @@ export class AdminDashboard {
 
   private async reloadAll(): Promise<void> {
     try {
-      const [cats, players, vehicles, ...tables] = await Promise.all([
+      const [cats, players, vehicles, farmCatRes, farmPlcRes, ...tables] = await Promise.all([
         this.service.listCategories(),
         this.service.listPlayers(),
         this.service.listVehicles(),
+        this.service.listFarmCatalog(),
+        this.service.listFarmPlacements(),
         ...WARDROBE_TABLE_META.map((m) => this.service.listWardrobeTable(m.table))
       ]);
       this.categories = cats;
       this.players = players;
       this.vehicles = vehicles;
+      this.farmCatalog = farmCatRes.rows;
+      this.farmPlacements = farmPlcRes.rows;
+      this.farmTableMissing = farmCatRes.tableMissing || farmPlcRes.tableMissing;
       WARDROBE_TABLE_META.forEach((m, idx) => {
         this.tableData[m.table] = tables[idx] ?? [];
       });
@@ -690,6 +712,8 @@ export class AdminDashboard {
 
     if (this.detailVehicle) {
       bodyHtml = this.renderVehicleDetailView();
+    } else if (this.section === 'farm' && !this.detailItem) {
+      bodyHtml = this.farmPanel.render(this.farmCatalog, this.farmPlacements, this.farmTableMissing);
     } else if (this.section === 'vehicles' && !this.detailItem) {
       const vRows = this.vehicles
         .map(
@@ -767,6 +791,7 @@ export class AdminDashboard {
             <button type="button" class="admin-nav-btn ${this.section === 'designer' && !this.detailItem && !this.detailVehicle ? 'active' : ''}" data-sec="designer">🎨 Thiết Kế Đồ 3D (JSON)</button>
             <button type="button" class="admin-nav-btn ${this.section === 'wardrobe' || this.detailItem ? 'active' : ''}" data-sec="wardrobe">👕 Quản lý Tủ Đồ (9 bảng)</button>
             <button type="button" class="admin-nav-btn ${this.section === 'vehicles' || this.detailVehicle ? 'active' : ''}" data-sec="vehicles">⛵ Quản lý Phương Tiện</button>
+            <button type="button" class="admin-nav-btn ${this.section === 'farm' && !this.detailItem && !this.detailVehicle ? 'active' : ''}" data-sec="farm">🌾 Quản lý Nông Trại</button>
             <button type="button" class="admin-nav-btn ${this.section === 'categories' && !this.detailItem && !this.detailVehicle ? 'active' : ''}" data-sec="categories">📂 Danh Mục Tủ Đồ</button>
             <button type="button" class="admin-nav-btn ${this.section === 'players' && !this.detailItem && !this.detailVehicle ? 'active' : ''}" data-sec="players">👥 Người Chơi & Role</button>
           </nav>
@@ -840,11 +865,16 @@ export class AdminDashboard {
       btn.addEventListener('click', () => {
         this.detailItem = null;
         this.detailVehicle = null;
+        this.farmPanel.resetModals();
         this.section = btn.dataset.sec as SectionId;
         this.toastMsg = '';
         this.render();
       });
     });
+
+    if (this.section === 'farm' && !this.detailItem && !this.detailVehicle) {
+      this.farmPanel.bindEvents(this.root, this.farmCatalog, this.farmPlacements);
+    }
 
     this.root.querySelectorAll<HTMLElement>('[data-jump-table]').forEach((card) => {
       card.addEventListener('click', () => {

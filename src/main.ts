@@ -14,6 +14,7 @@ import { ProfileModal } from './ui/ProfileModal';
 import { UIManager } from './ui/UIManager';
 import { VehicleDrawer } from './ui/VehicleDrawer';
 import { WardrobeDrawer } from './ui/WardrobeDrawer';
+import { FarmManagerHUD } from './ui/FarmManagerHUD';
 import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
 import { SkiffAndAngler } from './world/SkiffAndAngler';
@@ -104,6 +105,13 @@ const profileModal = new ProfileModal(
 );
 const wardrobeDrawer = new WardrobeDrawer(controller, (msg) => ui.showEnvironmentToast(msg));
 const vehicleDrawer = new VehicleDrawer(controller, (msg) => ui.showEnvironmentToast(msg));
+const farmHud = new FarmManagerHUD(farmWorld, (msg) => ui.showEnvironmentToast(msg));
+farmWorld.onPlacementSaved = (rec) => {
+  void supabase.upsertFarmPlacement(rec);
+};
+farmWorld.onPlacementDeleted = (id) => {
+  void supabase.deleteFarmPlacement(id);
+};
 controller.onToastMessage = (msg) => ui.showEnvironmentToast(msg);
 wardrobeDrawer.onOpenChanged = (isOpen) => {
   if (isOpen) {
@@ -238,11 +246,41 @@ async function syncAdminCatalogLive(notifyToast: boolean): Promise<void> {
   }
 }
 
+let lastFarmDataHash = '';
+let farmSyncInFlight = false;
+async function syncFarmDataLive(notifyToast: boolean): Promise<void> {
+  if (!supabase.isConfigured() || farmSyncInFlight) return;
+  farmSyncInFlight = true;
+  try {
+    const [farmCat, farmPlc] = await Promise.all([
+      supabase.fetchFarmCatalog(),
+      supabase.fetchFarmPlacements()
+    ]);
+    // Keep default 3D farm intact if SQL tables haven't been created/seeded yet
+    if (!farmPlc.fromDb || farmPlc.rows.length === 0) return;
+    const nextHash = JSON.stringify({ farmCat, rows: farmPlc.rows });
+    if (nextHash === lastFarmDataHash) return;
+    const isUpdateAfterBoot = lastFarmDataHash !== '';
+    lastFarmDataHash = nextHash;
+    farmWorld.setFarmData(farmCat.length > 0 ? farmCat : farmWorld.catalog, farmPlc.rows);
+    farmHud.render(true);
+    if (isUpdateAfterBoot && notifyToast && controller.activeMap === 'farm-world') {
+      ui.showEnvironmentToast('🌾 Dữ liệu Nông Trại vừa đồng bộ realtime!');
+    }
+  } finally {
+    farmSyncInFlight = false;
+  }
+}
+
 void syncAdminCatalogLive(false);
+void syncFarmDataLive(false);
 
 supabase.subscribeAdminRealtime({
   onCatalogChanged: () => {
     void syncAdminCatalogLive(true);
+  },
+  onFarmChanged: () => {
+    void syncFarmDataLive(true);
   },
   onPlayerProfileChanged: (playerId) => {
     if (supabase.user && (!playerId || supabase.user.id === playerId)) {
@@ -260,10 +298,12 @@ supabase.subscribeAdminRealtime({
 // Bulletproof fallback: silently sync when returning to the game tab or every 15s while visible
 window.addEventListener('focus', () => {
   void syncAdminCatalogLive(true);
+  void syncFarmDataLive(false);
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     void syncAdminCatalogLive(true);
+    void syncFarmDataLive(false);
   }
 });
 window.setInterval(() => {
@@ -378,6 +418,8 @@ mapManager.registerMap({
     wildlife.group.visible = false;
     vfx.group.visible = false;
     farmWorld.setActive(true);
+    farmHud.setVisible(true);
+    void syncFarmDataLive(false);
     remotePlayers.group.visible = true;
     (scene.background as THREE.Color).copy(farmSkyColor);
     const fog = scene.fog as THREE.FogExp2 | null;
@@ -388,6 +430,7 @@ mapManager.registerMap({
   },
   onExit: () => {
     farmWorld.setActive(false);
+    farmHud.setVisible(false);
   },
   onUpdate: (dt, elapsed) => {
     const focus = skiff.getActiveFocusWorldPos();
@@ -398,6 +441,9 @@ mapManager.registerMap({
       }
     }
     farmWorld.update(dt, elapsed, controller.tod, controller.weather, focus, scene, farmActors);
+    if (frameCounter % 15 === 0) {
+      farmHud.tickProximityAndTimers(focus.x, focus.z);
+    }
     sound.updateAmbience(dt, controller.tod, controller.weather, 0);
   }
 });
@@ -578,6 +624,32 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (e.code === 'KeyB' && controller.activeMap === 'farm-world') {
+    if (!ui.isJournalOpen() && !wardrobeDrawer.isOpen() && !vehicleDrawer.isOpen() && !profileModal.isOpen() && !accountModal.isOpen()) {
+      const next = !farmWorld.buildMode;
+      farmWorld.setBuildMode(next);
+      farmHud.render(true);
+      ui.showEnvironmentToast(
+        next
+          ? '🛠️ Chế độ Sửa Nông Trại: Click Chuồng/Luống để chọn · R xoay 90° · Thu hồi về Kho!'
+          : '✅ Đã thoát Chế độ Sửa Nông Trại!'
+      );
+    }
+    return;
+  }
+  if (e.code === 'Escape' && controller.activeMap === 'farm-world' && farmWorld.buildMode) {
+    if (farmWorld.ghostSession) {
+      farmWorld.cancelGhostPlacement();
+      ui.showEnvironmentToast('Đã hủy thao tác đặt.');
+    } else if (farmWorld.selectedPlacementId) {
+      farmWorld.setSelectedPlacement(null);
+    } else {
+      farmWorld.setBuildMode(false);
+      ui.showEnvironmentToast('✅ Đã thoát Chế độ Sửa Nông Trại!');
+    }
+    farmHud.render(true);
+    return;
+  }
   if (e.code === 'Escape' && vehicleDrawer.isOpen()) {
     vehicleDrawer.toggle(false);
     return;
@@ -588,6 +660,12 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
     targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * 1.18, MIN_ZOOM, getMaxZoom());
+    return;
+  }
+  if (e.code === 'KeyR' && controller.activeMap === 'farm-world' && farmWorld.buildMode) {
+    const msg = farmWorld.rotateActiveSelectionOrGhost(Math.PI * 0.5);
+    if (msg) ui.showEnvironmentToast(msg);
+    farmHud.render(true);
     return;
   }
   if (e.code === 'Digit0' || e.code === 'KeyR') {
@@ -707,6 +785,9 @@ window.addEventListener(
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+const farmRaycaster = new THREE.Raycaster();
+const farmNdc = new THREE.Vector2();
+
 window.addEventListener('pointerdown', (e) => {
   if (e.button === 2 || e.button === 1) {
     if (!ui.isJournalOpen()) {
@@ -727,10 +808,43 @@ window.addEventListener('pointerdown', (e) => {
         profileModal.overlay.contains(target) ||
         wardrobeDrawer.root.contains(target) ||
         vehicleDrawer.root.contains(target) ||
+        farmHud.root.contains(target) ||
         accountModal.overlay.contains(target))
   );
   const blocked =
     isUIClick || ui.isJournalOpen() || accountModal.isOpen() || profileModal.isOpen() || wardrobeDrawer.isOpen() || vehicleDrawer.isOpen();
+  const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
+  const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
+
+  // Farm Build Mode & Click-to-Farm Raycasting on /nongtrai
+  if (!blocked && controller.activeMap === 'farm-world') {
+    farmNdc.set(ndcX, ndcY);
+    farmRaycaster.setFromCamera(farmNdc, camera);
+    if (farmWorld.buildMode) {
+      if (farmWorld.ghostSession) {
+        const pt = farmWorld.raycastFarmGround(farmRaycaster);
+        if (pt) farmWorld.updateGhostCursor(pt.x, pt.z);
+        const res = farmWorld.confirmGhostPlacement();
+        if (res.message) ui.showEnvironmentToast(res.message);
+        farmHud.render(true);
+        return;
+      }
+      const hit = farmWorld.raycastFarmPlacement(farmRaycaster);
+      farmWorld.setSelectedPlacement(hit?.id ?? null);
+      farmHud.render(true);
+      if (hit) {
+        ui.showEnvironmentToast(`📌 Đã chọn ${hit.label} · Bấm Di chuyển, Xoay (R) hoặc Thu hồi về kho!`);
+        return;
+      }
+    } else {
+      const hit = farmWorld.raycastFarmPlacement(farmRaycaster);
+      if (hit && hit.item_type === 'crop_plot') {
+        farmHud.focusCropPlot(hit.id);
+        return;
+      }
+    }
+  }
+
   if (!blocked && (cameraViewMode === 'first' || cameraViewMode === 'second')) {
     leftDragCandidate = true;
     leftDragActive = false;
@@ -739,8 +853,6 @@ window.addEventListener('pointerdown', (e) => {
     lastOrbitX = e.clientX;
     lastOrbitY = e.clientY;
   }
-  const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
-  const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
   controller.onPointerDown(ndcX, ndcY, blocked);
 });
 
@@ -772,6 +884,15 @@ window.addEventListener('pointermove', (e) => {
   }
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
+  if (controller.activeMap === 'farm-world' && farmWorld.buildMode && farmWorld.ghostSession) {
+    farmNdc.set(ndcX, ndcY);
+    farmRaycaster.setFromCamera(farmNdc, camera);
+    const pt = farmWorld.raycastFarmGround(farmRaycaster);
+    if (pt) {
+      farmWorld.updateGhostCursor(pt.x, pt.z);
+      farmHud.updateLiveDynamicElements();
+    }
+  }
   controller.onPointerMove(ndcX, ndcY);
 });
 

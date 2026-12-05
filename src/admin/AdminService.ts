@@ -1,5 +1,11 @@
 import { createClient, RealtimeChannel, SupabaseClient, User } from '@supabase/supabase-js';
 import { adminCookieStorage } from './adminCookieStorage';
+import {
+  createDefaultFarmPlacements,
+  DEFAULT_FARM_CATALOG,
+  FarmCatalogItem,
+  FarmPlacementRecord
+} from '../farm/FarmData';
 
 const ADMIN_LIVE_CHANNEL = 'sanctuary-cove-admin-live';
 
@@ -152,7 +158,7 @@ export class AdminService {
    * BroadcastChannel in <5ms + all devices globally via Supabase Realtime Broadcast in <100ms!).
    */
   private notifyGameClients(
-    event: 'catalog_changed' | 'player_changed' | 'vehicles_changed',
+    event: 'catalog_changed' | 'player_changed' | 'vehicles_changed' | 'farm_changed',
     payload: Record<string, unknown> = {}
   ): void {
     const msg = { event, ts: Date.now(), ...payload };
@@ -394,5 +400,95 @@ export class AdminService {
 
     const { data } = this.client.storage.from('wardrobe-images').getPublicUrl(path);
     return data.publicUrl;
+  }
+
+  // ---- Farm Management CRUD (`public.farm_catalog` & `public.farm_placements`) ----
+  public async listFarmCatalog(): Promise<{ rows: FarmCatalogItem[]; tableMissing: boolean }> {
+    if (!this.client) return { rows: DEFAULT_FARM_CATALOG, tableMissing: false };
+    const { data, error } = await this.client
+      .from('farm_catalog')
+      .select('*')
+      .order('thu_tu', { ascending: true });
+    if (error) {
+      console.warn('listFarmCatalog warning:', error.message);
+      return { rows: DEFAULT_FARM_CATALOG, tableMissing: true };
+    }
+    return { rows: (data ?? []) as FarmCatalogItem[], tableMissing: false };
+  }
+
+  public async upsertFarmCatalog(item: FarmCatalogItem): Promise<void> {
+    if (!this.client) throw new Error('Chưa kết nối Supabase');
+    const { error } = await this.client.from('farm_catalog').upsert(item, { onConflict: 'ma_muc' });
+    if (error) throw new Error(error.message);
+    this.notifyGameClients('farm_changed', { table: 'farm_catalog', id: item.ma_muc });
+  }
+
+  public async deleteFarmCatalog(maMuc: string): Promise<void> {
+    if (!this.client) throw new Error('Chưa kết nối Supabase');
+    const { error } = await this.client.from('farm_catalog').delete().eq('ma_muc', maMuc);
+    if (error) throw new Error(error.message);
+    this.notifyGameClients('farm_changed', { table: 'farm_catalog', id: maMuc, deleted: true });
+  }
+
+  public async listFarmPlacements(): Promise<{ rows: FarmPlacementRecord[]; tableMissing: boolean }> {
+    if (!this.client) return { rows: createDefaultFarmPlacements(), tableMissing: false };
+    const { data, error } = await this.client
+      .from('farm_placements')
+      .select('*')
+      .order('item_type', { ascending: false })
+      .order('id', { ascending: true });
+    if (error) {
+      console.warn('listFarmPlacements warning:', error.message);
+      return { rows: createDefaultFarmPlacements(), tableMissing: true };
+    }
+    return { rows: (data ?? []) as FarmPlacementRecord[], tableMissing: false };
+  }
+
+  public async upsertFarmPlacement(rec: FarmPlacementRecord): Promise<void> {
+    if (!this.client) throw new Error('Chưa kết nối Supabase');
+    const payload = {
+      ...rec,
+      x: Number(rec.x.toFixed(2)),
+      z: Number(rec.z.toFixed(2)),
+      rotation_y: Number(rec.rotation_y.toFixed(4)),
+      width: Number(rec.width.toFixed(2)),
+      depth: Number(rec.depth.toFixed(2)),
+      animal_count: Math.max(0, Math.min(8, Math.round(rec.animal_count))),
+      updated_at: new Date().toISOString()
+    };
+    const { error } = await this.client.from('farm_placements').upsert(payload, { onConflict: 'id' });
+    if (error) throw new Error(error.message);
+    this.notifyGameClients('farm_changed', { table: 'farm_placements', id: rec.id });
+  }
+
+  public async deleteFarmPlacement(id: string): Promise<void> {
+    if (!this.client) throw new Error('Chưa kết nối Supabase');
+    const { error } = await this.client.from('farm_placements').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+    this.notifyGameClients('farm_changed', { table: 'farm_placements', id, deleted: true });
+  }
+
+  public async seedDefaultFarmData(): Promise<void> {
+    if (!this.client) throw new Error('Chưa kết nối Supabase');
+    const { error: catErr } = await this.client
+      .from('farm_catalog')
+      .upsert(DEFAULT_FARM_CATALOG, { onConflict: 'ma_muc' });
+    if (catErr) throw new Error(catErr.message);
+    const { error: plcErr } = await this.client
+      .from('farm_placements')
+      .upsert(createDefaultFarmPlacements(), { onConflict: 'id' });
+    if (plcErr) throw new Error(plcErr.message);
+    this.notifyGameClients('farm_changed', { seeded: true });
+  }
+
+  public subscribeFarmExternalUpdates(onFarmChanged: () => void): () => void {
+    const handler = (ev: MessageEvent) => {
+      const data = ev.data as { event?: string } | null;
+      if (data?.event === 'farm_changed') onFarmChanged();
+    };
+    this.localBroadcast?.addEventListener('message', handler);
+    return () => {
+      this.localBroadcast?.removeEventListener('message', handler);
+    };
   }
 }

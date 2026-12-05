@@ -1,5 +1,10 @@
 import { createClient, RealtimeChannel, SupabaseClient, User } from '@supabase/supabase-js';
 import { DEFAULT_GUEST_WARDROBE, LureId, SaveState, SkiffColorwayId, WardrobeSelection } from '../types';
+import {
+  DEFAULT_FARM_CATALOG,
+  FarmCatalogItem,
+  FarmPlacementRecord
+} from '../farm/FarmData';
 
 const ADMIN_LIVE_CHANNEL = 'sanctuary-cove-admin-live';
 const REALTIME_WARDROBE_TABLES = [
@@ -574,6 +579,91 @@ export class SupabaseService {
     return data as VehicleCatalogRow[];
   }
 
+  public async fetchFarmCatalog(): Promise<FarmCatalogItem[]> {
+    if (!this.client) return DEFAULT_FARM_CATALOG;
+    const { data, error } = await this.client
+      .from('farm_catalog')
+      .select('*')
+      .eq('dang_mo', true)
+      .order('thu_tu', { ascending: true });
+    if (error || !data || data.length === 0) return DEFAULT_FARM_CATALOG;
+    return data as FarmCatalogItem[];
+  }
+
+  public async fetchFarmPlacements(): Promise<{ rows: FarmPlacementRecord[]; fromDb: boolean }> {
+    if (!this.client) return { rows: [], fromDb: false };
+    const { data, error } = await this.client
+      .from('farm_placements')
+      .select('*')
+      .order('id', { ascending: true });
+    if (error || !data) {
+      return { rows: [], fromDb: false };
+    }
+    return { rows: data as FarmPlacementRecord[], fromDb: true };
+  }
+
+  public async upsertFarmPlacement(rec: FarmPlacementRecord): Promise<{ ok: boolean; error?: string }> {
+    const payload = {
+      id: rec.id,
+      item_type: rec.item_type,
+      species_id: rec.species_id,
+      label: rec.label,
+      accent_color: rec.accent_color,
+      x: Number(rec.x.toFixed(2)),
+      z: Number(rec.z.toFixed(2)),
+      rotation_y: Number(rec.rotation_y.toFixed(4)),
+      width: Number(rec.width.toFixed(2)),
+      depth: Number(rec.depth.toFixed(2)),
+      animal_count: Math.max(0, Math.min(8, Math.round(rec.animal_count))),
+      crop_stage: rec.crop_stage,
+      planted_at: rec.planted_at,
+      watered: Boolean(rec.watered),
+      stored: Boolean(rec.stored),
+      updated_at: new Date().toISOString()
+    };
+    this.broadcastFarmChanged(rec.id);
+    if (!this.client) return { ok: true };
+    const { error } = await this.client.from('farm_placements').upsert(payload, { onConflict: 'id' });
+    if (error) {
+      console.warn('[Farm] upsertFarmPlacement fallback (run supabase/farm_management.sql):', error.message);
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  }
+
+  public async deleteFarmPlacement(id: string): Promise<{ ok: boolean; error?: string }> {
+    this.broadcastFarmChanged(id);
+    if (!this.client) return { ok: true };
+    const { error } = await this.client.from('farm_placements').delete().eq('id', id);
+    if (error) {
+      console.warn('[Farm] deleteFarmPlacement warning:', error.message);
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  }
+
+  private broadcastFarmChanged(id?: string): void {
+    const msg = { event: 'farm_changed', id, ts: Date.now() };
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel(ADMIN_LIVE_CHANNEL);
+        bc.postMessage(msg);
+        bc.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (this.activeRtChannel) {
+      void this.activeRtChannel.send({
+        type: 'broadcast',
+        event: 'farm_changed',
+        payload: msg
+      });
+    }
+  }
+
+  private activeRtChannel: RealtimeChannel | null = null;
+
   /**
    * Refreshes the currently signed-in player's profile from Supabase (e.g. when Admin edits their name/role live).
    */
@@ -598,6 +688,7 @@ export class SupabaseService {
   public subscribeAdminRealtime(handlers: {
     onCatalogChanged: () => void;
     onPlayerProfileChanged?: (playerId?: string) => void;
+    onFarmChanged?: () => void;
   }): () => void {
     let catalogTimer: number | null = null;
     const scheduleCatalog = () => {
@@ -606,6 +697,15 @@ export class SupabaseService {
         catalogTimer = null;
         handlers.onCatalogChanged();
       }, 150);
+    };
+
+    let farmTimer: number | null = null;
+    const scheduleFarm = () => {
+      if (farmTimer !== null) window.clearTimeout(farmTimer);
+      farmTimer = window.setTimeout(() => {
+        farmTimer = null;
+        handlers.onFarmChanged?.();
+      }, 160);
     };
 
     let playerTimer: number | null = null;
@@ -626,6 +726,7 @@ export class SupabaseService {
           const data = ev.data as { event?: string; playerId?: string } | null;
           if (!data?.event) return;
           if (data.event === 'catalog_changed' || data.event === 'vehicles_changed') scheduleCatalog();
+          else if (data.event === 'farm_changed') scheduleFarm();
           else if (data.event === 'player_changed') schedulePlayer(data.playerId);
         };
       } catch {
@@ -639,6 +740,7 @@ export class SupabaseService {
       rtChannel = this.client.channel(ADMIN_LIVE_CHANNEL, {
         config: { broadcast: { self: false } }
       });
+      this.activeRtChannel = rtChannel;
 
       rtChannel
         .on('broadcast', { event: 'catalog_changed' }, () => {
@@ -646,6 +748,9 @@ export class SupabaseService {
         })
         .on('broadcast', { event: 'vehicles_changed' }, () => {
           scheduleCatalog();
+        })
+        .on('broadcast', { event: 'farm_changed' }, () => {
+          scheduleFarm();
         })
         .on('broadcast', { event: 'player_changed' }, (msg) => {
           const payload = msg.payload as { playerId?: string } | undefined;
@@ -658,6 +763,16 @@ export class SupabaseService {
           { event: '*', schema: 'public', table },
           () => {
             scheduleCatalog();
+          }
+        );
+      }
+
+      for (const fTable of ['farm_catalog', 'farm_placements'] as const) {
+        rtChannel.on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: fTable },
+          () => {
+            scheduleFarm();
           }
         );
       }
@@ -678,6 +793,7 @@ export class SupabaseService {
 
     return () => {
       if (catalogTimer !== null) window.clearTimeout(catalogTimer);
+      if (farmTimer !== null) window.clearTimeout(farmTimer);
       if (playerTimer !== null) window.clearTimeout(playerTimer);
       try {
         localBc?.close();
@@ -685,6 +801,7 @@ export class SupabaseService {
         // ignore
       }
       if (rtChannel && this.client) {
+        if (this.activeRtChannel === rtChannel) this.activeRtChannel = null;
         void this.client.removeChannel(rtChannel);
       }
     };

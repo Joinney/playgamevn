@@ -14,6 +14,18 @@ import {
   createWovenStrawTexture,
   fbm3D
 } from './ProceduralArt';
+import {
+  computeCropGrowth,
+  createDefaultFarmPlacements,
+  DEFAULT_FARM_CATALOG,
+  FarmCatalogItem,
+  FarmCropStage,
+  FarmCropType,
+  FarmHarvestBag,
+  FarmPlacementRecord,
+  getCropMeta,
+  getPenMeta
+} from '../farm/FarmData';
 
 interface FarmBoxCollider {
   cx: number;
@@ -38,6 +50,23 @@ interface FarmButterfly {
   baseY: number;
   speed: number;
   phase: number;
+}
+
+interface FarmParticle {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface GhostPlacementSession {
+  mode: 'move' | 'deploy' | 'new';
+  record: FarmPlacementRecord;
+  cursorX: number;
+  cursorZ: number;
+  valid: boolean;
 }
 
 // ============================================================================
@@ -372,10 +401,65 @@ export class FarmWorldScene {
   private readonly exitGateZ = 24.5;
   private readonly halfExtent = 34.0;
 
+  // Dynamic Farm Data, 5-Stage Crop Growth, Harvesting & 3D Build Mode State
+  public catalog: FarmCatalogItem[] = [...DEFAULT_FARM_CATALOG];
+  public placements: FarmPlacementRecord[] = createDefaultFarmPlacements();
+  public harvestBag: FarmHarvestBag = {
+    coins: 0,
+    totalHarvested: 0,
+    byCrop: { pumpkin: 0, cabbage: 0, wheat: 0, berry: 0 }
+  };
+  public buildMode = false;
+  public selectedPlacementId: string | null = null;
+  public ghostSession: GhostPlacementSession | null = null;
+
+  public onPlacementSaved?: (rec: FarmPlacementRecord) => void;
+  public onPlacementDeleted?: (id: string) => void;
+  public onFarmUiStateChanged?: () => void;
+
+  private readonly cropsRoot = new THREE.Group();
+  private readonly ripeBeacons: { mesh: THREE.Mesh; baseY: number; phase: number }[] = [];
+  private readonly particles: FarmParticle[] = [];
+  private readonly particleRoot = new THREE.Group();
+  private selectionGroup!: THREE.Group;
+  private ghostGroup!: THREE.Group;
+  private ghostBoxMat!: THREE.MeshBasicMaterial;
+  private ghostEdgeMat!: THREE.LineBasicMaterial;
+  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private readonly tmpHit = new THREE.Vector3();
+  private cropGrowthCheckTimer = 0;
+
+  // Shared crop bed materials
+  private cropWoodMat!: THREE.MeshStandardMaterial;
+  private cropPostMat!: THREE.MeshStandardMaterial;
+  private cropSoilDryMat!: THREE.MeshStandardMaterial;
+  private cropSoilWetMat!: THREE.MeshStandardMaterial;
+  private cropSeedMat!: THREE.MeshStandardMaterial;
+  private cropSproutMat!: THREE.MeshStandardMaterial;
+  private cropPumpkinMat!: THREE.MeshStandardMaterial;
+  private cropPumpkinAltMat!: THREE.MeshStandardMaterial;
+  private cropPumpkinGreenMat!: THREE.MeshStandardMaterial;
+  private cropCabbageOuterMat!: THREE.MeshStandardMaterial;
+  private cropCabbageInnerMat!: THREE.MeshStandardMaterial;
+  private cropCarrotMat!: THREE.MeshStandardMaterial;
+  private cropWheatStalkMat!: THREE.MeshStandardMaterial;
+  private cropWheatGreenMat!: THREE.MeshStandardMaterial;
+  private cropWheatHeadMat!: THREE.MeshStandardMaterial;
+  private cropSunPetalMat!: THREE.MeshStandardMaterial;
+  private cropSunCenterMat!: THREE.MeshStandardMaterial;
+  private cropBerryMat!: THREE.MeshStandardMaterial;
+  private cropBlossomMat!: THREE.MeshStandardMaterial;
+  private cropLeafDarkMat!: THREE.MeshStandardMaterial;
+  private cropLeafBrightMat!: THREE.MeshStandardMaterial;
+  private ripeBeaconMat!: THREE.MeshBasicMaterial;
+
   constructor(scene: THREE.Scene) {
     this.group.name = 'FarmWorldScene';
     this.group.visible = false;
     scene.add(this.group);
+
+    this.cropsRoot.name = 'FarmDynamicCropsRoot';
+    this.particleRoot.name = 'FarmParticlesRoot';
 
     this.buildLighting();
     this.buildRainSystem();
@@ -383,11 +467,16 @@ export class FarmWorldScene {
     this.buildExitGate();
     this.buildBarnAndSilo();
     this.buildFarmPond();
-    this.buildCropFields();
+    this.initCropMaterials();
+    this.group.add(this.cropsRoot, this.particleRoot);
+    this.buildGardenProps();
+    this.rebuildCropPlots();
     this.livestock = new FarmLivestockManager(this.group, this.boxColliders, this.circleColliders);
+    this.livestock.rebuildPens(this.placements);
     this.buildOrchardAndSurroundingForest();
     this.buildMeadowGrassTufts();
     this.buildCloudsAndButterflies();
+    this.buildEditorOverlays();
   }
 
   public setActive(active: boolean): void {
@@ -486,6 +575,7 @@ export class FarmWorldScene {
 
     const gateActors = actorPositions && actorPositions.length > 0 ? actorPositions : [focusPos];
     this.livestock.update(dt, elapsed, tod, isRain, gateActors);
+    this.updateCropLifecycleAndVfx(dt, elapsed);
     this.updateAtmosphere(dt, tod, weather, focusPos, scene);
   }
 
@@ -625,6 +715,9 @@ export class FarmWorldScene {
         }
       }
       if (this.livestock) {
+        const resolved = this.livestock.resolvePenCollisions(rx, rz, radius);
+        rx = resolved.x;
+        rz = resolved.z;
         for (const a of this.livestock.getAnimalColliders()) {
           const dx = rx - a.x;
           const dz = rz - a.z;
@@ -1317,195 +1410,52 @@ export class FarmWorldScene {
     this.circleColliders.push({ x: px - 0.2, z: pz, r: 3.25 });
   }
 
-  private buildCropFields(): void {
+  private initCropMaterials(): void {
     const woodTex = createWoodPlankTexture();
     const soilTex = createFurrowedSoilTexture();
-
-    const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x855632, roughness: 0.85 });
-    const postMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x623c20, roughness: 0.88 });
-    const soilMat = new THREE.MeshStandardMaterial({ map: soilTex, roughness: 0.96 });
-    const pumpkinMat = new THREE.MeshStandardMaterial({ color: 0xea6212, roughness: 0.52 });
-    const pumpkinAltMat = new THREE.MeshStandardMaterial({ color: 0xd95314, roughness: 0.55 });
-    const cabbageOuterMat = new THREE.MeshStandardMaterial({ color: 0x2f8a48, roughness: 0.72 });
-    const cabbageInnerMat = new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.66 });
-    const carrotMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
-    const wheatStalkMat = new THREE.MeshStandardMaterial({ color: 0xd9a834, roughness: 0.80 });
-    const wheatHeadMat = new THREE.MeshStandardMaterial({ color: 0xf5cb4c, roughness: 0.72 });
-    const sunPetalMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
-    const sunCenterMat = new THREE.MeshStandardMaterial({ color: 0x5c3210, roughness: 0.88 });
-    const berryMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.40 });
-    const blossomMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
-    const leafDarkMat = new THREE.MeshStandardMaterial({ color: 0x2d6e30, roughness: 0.78 });
-    const leafBrightMat = new THREE.MeshStandardMaterial({ color: 0x4ca642, roughness: 0.76 });
-
-    const kinds: ('pumpkin' | 'cabbage' | 'wheat' | 'berry')[] = ['pumpkin', 'cabbage', 'wheat', 'berry'];
-    const coords: [number, number][] = [
-      // South-West organic crop garden (clear 2.5m walkway south of Cow & Capybara pens)
-      [-10.5, 17.6], [-15.5, 17.6], [-20.5, 17.6],
-      [-10.5, 21.6], [-15.5, 21.6], [-20.5, 21.6],
-      // South-East organic crop garden (clear 2.5m walkway south of Pig & Bunny pens)
-      [10.5, 17.6], [15.5, 17.6], [20.5, 17.6],
-      [10.5, 21.6], [15.5, 21.6], [20.5, 21.6]
-    ];
-
-    coords.forEach(([cx, cz], idx) => {
-      const kind = kinds[idx % kinds.length];
-      const bed = new THREE.Group();
-      bed.position.set(cx, 0, cz);
-
-      // Timber plank raised frame with 4 corner posts
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.36, 3.05), woodMat);
-      frame.position.y = 0.18;
-      frame.castShadow = true;
-      frame.receiveShadow = true;
-      const soil = new THREE.Mesh(new THREE.BoxGeometry(3.52, 0.38, 2.72), soilMat);
-      soil.position.y = 0.19;
-      soil.receiveShadow = true;
-      bed.add(frame, soil);
-
-      for (const [px, pz] of [[-1.88, -1.48], [1.88, -1.48], [-1.88, 1.48], [1.88, 1.48]]) {
-        const cornerPost = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.46, 0.18), postMat);
-        cornerPost.position.set(px, 0.23, pz);
-        cornerPost.castShadow = true;
-        bed.add(cornerPost);
-      }
-
-      for (let gx = -1; gx <= 1; gx++) {
-        for (let gz = -1; gz <= 1; gz += 2) {
-          const px = gx * 1.04;
-          const pz = gz * 0.66;
-          if (kind === 'pumpkin') {
-            // Multi-lobed ribbed pumpkin + broad spreading squash leaves + twisted stem!
-            const pk = new THREE.Group();
-            pk.position.set(px, 0.42, pz);
-            pk.rotation.y = (gx + gz + idx) * 0.9;
-            for (let lobe = 0; lobe < 4; lobe++) {
-              const l = new THREE.Mesh(
-                new THREE.SphereGeometry(0.26, 10, 8),
-                lobe % 2 === 0 ? pumpkinMat : pumpkinAltMat
-              );
-              l.scale.set(0.82, 0.78, 1.24);
-              l.rotation.y = (lobe / 4) * Math.PI;
-              l.position.y = 0.12;
-              l.castShadow = true;
-              pk.add(l);
-            }
-            const st = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.048, 0.18, 6), leafDarkMat);
-            st.position.set(0.02, 0.34, 0);
-            st.rotation.z = -0.22;
-            pk.add(st);
-            for (let lf = 0; lf < 3; lf++) {
-              const la = (lf / 3) * Math.PI * 2 + 0.4;
-              const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.20, 7, 5), leafDarkMat);
-              leaf.scale.set(1.25, 0.16, 0.95);
-              leaf.position.set(Math.cos(la) * 0.34, 0.02, Math.sin(la) * 0.34);
-              pk.add(leaf);
-            }
-            bed.add(pk);
-          } else if (kind === 'cabbage') {
-            // Layered rosette cabbage paired with orange carrot crowns & feathery greens!
-            if ((gx + gz + idx) % 2 === 0) {
-              const cb = new THREE.Group();
-              cb.position.set(px, 0.40, pz);
-              const heart = new THREE.Mesh(new THREE.SphereGeometry(0.20, 10, 8), cabbageInnerMat);
-              heart.position.y = 0.14;
-              heart.castShadow = true;
-              cb.add(heart);
-              for (let l = 0; l < 6; l++) {
-                const a = (l / 6) * Math.PI * 2;
-                const petal = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 5), cabbageOuterMat);
-                petal.scale.set(1.2, 0.32, 0.95);
-                petal.position.set(Math.cos(a) * 0.22, 0.09, Math.sin(a) * 0.22);
-                petal.rotation.z = -Math.cos(a) * 0.42;
-                petal.rotation.x = Math.sin(a) * 0.42;
-                cb.add(petal);
-              }
-              bed.add(cb);
-            } else {
-              for (let c = 0; c < 3; c++) {
-                const ox = Math.cos(c * 2.1) * 0.22;
-                const oz = Math.sin(c * 2.1) * 0.20;
-                const root = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.20, 7), carrotMat);
-                root.rotation.x = Math.PI;
-                root.position.set(px + ox, 0.40, pz + oz);
-                const tops = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.32, 6), leafBrightMat);
-                tops.position.set(px + ox, 0.62, pz + oz);
-                bed.add(root, tops);
-              }
-            }
-          } else if (kind === 'wheat') {
-            // Dense golden wheat stalks + tall sunflowers at back corners!
-            for (let s = 0; s < 6; s++) {
-              const a = (s / 6) * Math.PI * 2 + gx;
-              const ox = Math.cos(a) * 0.24;
-              const oz = Math.sin(a) * 0.20;
-              const h = 0.68 + (s % 3) * 0.14;
-              const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, h, 5), wheatStalkMat);
-              stalk.position.set(px + ox, 0.38 + h * 0.5, pz + oz);
-              stalk.rotation.z = (s - 2.5) * 0.06;
-              const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.18, 4, 6), wheatHeadMat);
-              head.position.set(px + ox, 0.38 + h + 0.06, pz + oz);
-              head.rotation.z = 0.18;
-              head.castShadow = true;
-              bed.add(stalk, head);
-            }
-            if (gx === 0 && gz === -1) {
-              const sfStem = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 1.38, 6), leafDarkMat);
-              sfStem.position.set(px, 1.06, pz);
-              const sfHead = new THREE.Group();
-              sfHead.position.set(px, 1.74, pz);
-              sfHead.rotation.x = 0.25;
-              for (let p = 0; p < 10; p++) {
-                const pa = (p / 10) * Math.PI * 2;
-                const pet = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), sunPetalMat);
-                pet.scale.set(0.65, 1.75, 0.32);
-                pet.position.set(Math.cos(pa) * 0.20, Math.sin(pa) * 0.20, 0);
-                pet.rotation.z = pa - Math.PI * 0.5;
-                sfHead.add(pet);
-              }
-              const disc = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), sunCenterMat);
-              disc.scale.set(1, 1, 0.4);
-              sfHead.add(disc);
-              bed.add(sfStem, sfHead);
-            }
-          } else {
-            // Lush berry bush studded with glossy red strawberries & tiny white blossoms!
-            const bush = new THREE.Group();
-            bush.position.set(px, 0.42, pz);
-            for (let b = 0; b < 4; b++) {
-              const ba = (b / 4) * Math.PI * 2 + idx;
-              const puff = new THREE.Mesh(
-                new THREE.DodecahedronGeometry(0.22, 1),
-                b % 2 === 0 ? leafDarkMat : leafBrightMat
-              );
-              puff.position.set(Math.cos(ba) * 0.14, 0.14 + (b % 2) * 0.08, Math.sin(ba) * 0.14);
-              puff.castShadow = true;
-              bush.add(puff);
-            }
-            for (let f = 0; f < 5; f++) {
-              const fa = (f / 5) * Math.PI * 2;
-              const berry = new THREE.Mesh(
-                new THREE.SphereGeometry(0.055, 6, 5),
-                f === 4 ? blossomMat : berryMat
-              );
-              berry.position.set(Math.cos(fa) * 0.24, 0.16 + (f % 2) * 0.12, Math.sin(fa) * 0.24);
-              bush.add(berry);
-            }
-            bed.add(bush);
-          }
-        }
-      }
-      this.group.add(bed);
+    this.cropWoodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x855632, roughness: 0.85 });
+    this.cropPostMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x623c20, roughness: 0.88 });
+    this.cropSoilDryMat = new THREE.MeshStandardMaterial({ map: soilTex, roughness: 0.96 });
+    this.cropSoilWetMat = new THREE.MeshStandardMaterial({
+      map: soilTex,
+      color: 0x6e5544,
+      roughness: 0.58,
+      metalness: 0.06
     });
+    this.cropSeedMat = new THREE.MeshStandardMaterial({ color: 0x3b2718, roughness: 0.96 });
+    this.cropSproutMat = new THREE.MeshStandardMaterial({ color: 0x65d44c, roughness: 0.65 });
+    this.cropPumpkinMat = new THREE.MeshStandardMaterial({ color: 0xea6212, roughness: 0.52 });
+    this.cropPumpkinAltMat = new THREE.MeshStandardMaterial({ color: 0xd95314, roughness: 0.55 });
+    this.cropPumpkinGreenMat = new THREE.MeshStandardMaterial({ color: 0x4d8c3a, roughness: 0.64 });
+    this.cropCabbageOuterMat = new THREE.MeshStandardMaterial({ color: 0x2f8a48, roughness: 0.72 });
+    this.cropCabbageInnerMat = new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.66 });
+    this.cropCarrotMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    this.cropWheatStalkMat = new THREE.MeshStandardMaterial({ color: 0xd9a834, roughness: 0.80 });
+    this.cropWheatGreenMat = new THREE.MeshStandardMaterial({ color: 0x6ca83b, roughness: 0.78 });
+    this.cropWheatHeadMat = new THREE.MeshStandardMaterial({ color: 0xf5cb4c, roughness: 0.72 });
+    this.cropSunPetalMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
+    this.cropSunCenterMat = new THREE.MeshStandardMaterial({ color: 0x5c3210, roughness: 0.88 });
+    this.cropBerryMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.40 });
+    this.cropBlossomMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+    this.cropLeafDarkMat = new THREE.MeshStandardMaterial({ color: 0x2d6e30, roughness: 0.78 });
+    this.cropLeafBrightMat = new THREE.MeshStandardMaterial({ color: 0x4ca642, roughness: 0.76 });
+    this.ripeBeaconMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.92
+    });
+  }
 
+  private buildGardenProps(): void {
+    const woodTex = createWoodPlankTexture();
     // Cute Countryside Wooden Scarecrow guarding the West Crop Garden (-24.4, 19.6)
     const sc = new THREE.Group();
     sc.position.set(-24.4, 0, 19.6);
     sc.rotation.y = 0.55;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 2.35, 8), postMat);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 2.35, 8), this.cropPostMat);
     pole.position.y = 1.18;
     pole.castShadow = true;
-    const crossArm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.85, 8), postMat);
+    const crossArm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.85, 8), this.cropPostMat);
     crossArm.rotation.z = Math.PI * 0.5;
     crossArm.position.y = 1.56;
     crossArm.castShadow = true;
@@ -1547,7 +1497,7 @@ export class FarmWorldScene {
       for (let a = 0; a < 6; a++) {
         const fruit = new THREE.Mesh(
           new THREE.SphereGeometry(0.12, 8, 6),
-          a % 2 === 0 ? appleMat : pumpkinMat
+          a % 2 === 0 ? appleMat : this.cropPumpkinMat
         );
         fruit.position.set(-0.26 + (a % 3) * 0.26, 0.56, a < 3 ? -0.14 : 0.14);
         crate.add(fruit);
@@ -1555,6 +1505,839 @@ export class FarmWorldScene {
       this.group.add(crate);
       this.boxColliders.push({ cx: hx, cz: hz, hx: 0.55, hz: 0.45 });
     }
+  }
+
+  /**
+   * Rebuilds all placed raised organic crop plots (`!rec.stored`) with authentic 5-stage 3D growth
+   * (`empty` -> `seed` -> `sprout` -> `growing` -> `mature`), wet soil sheen, & harvest beacons!
+   */
+  public rebuildCropPlots(): void {
+    while (this.cropsRoot.children.length > 0) {
+      this.cropsRoot.remove(this.cropsRoot.children[0]);
+    }
+    this.ripeBeacons.length = 0;
+
+    const nowMs = Date.now();
+    const plots = this.placements.filter((r) => r.item_type === 'crop_plot' && !r.stored);
+
+    plots.forEach((rec, idx) => {
+      const growth = computeCropGrowth(rec, this.catalog, nowMs);
+      const stage: FarmCropStage = growth.stage;
+      if (rec.crop_stage !== stage && stage === 'mature') {
+        rec.crop_stage = 'mature';
+      }
+
+      const w = Math.max(2.4, rec.width || 3.85);
+      const d = Math.max(2.0, rec.depth || 3.05);
+      const bed = new THREE.Group();
+      bed.position.set(rec.x, 0, rec.z);
+      bed.rotation.y = rec.rotation_y;
+      bed.userData.farmPlacementId = rec.id;
+
+      // Timber plank raised frame with 4 corner posts
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(w, 0.36, d), this.cropWoodMat);
+      frame.position.y = 0.18;
+      frame.castShadow = true;
+      frame.receiveShadow = true;
+      const soil = new THREE.Mesh(
+        new THREE.BoxGeometry(w - 0.33, 0.38, d - 0.33),
+        rec.watered ? this.cropSoilWetMat : this.cropSoilDryMat
+      );
+      soil.position.y = 0.19;
+      soil.receiveShadow = true;
+      bed.add(frame, soil);
+
+      const hw = w * 0.5 - 0.05;
+      const hd = d * 0.5 - 0.05;
+      for (const [px, pz] of [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]]) {
+        const cornerPost = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.46, 0.18), this.cropPostMat);
+        cornerPost.position.set(px, 0.23, pz);
+        cornerPost.castShadow = true;
+        bed.add(cornerPost);
+      }
+
+      const kind = (rec.species_id || 'pumpkin') as FarmCropType;
+      const stepX = (w - 0.9) / 2.8;
+      const stepZ = (d - 0.9) / 3.2;
+
+      if (stage !== 'empty') {
+        for (let gx = -1; gx <= 1; gx++) {
+          for (let gz = -1; gz <= 1; gz += 2) {
+            const px = gx * stepX;
+            const pz = gz * stepZ;
+
+            if (stage === 'seed') {
+              // Stage 1: Freshly planted little compost seed mounds!
+              const mound = new THREE.Mesh(new THREE.SphereGeometry(0.15, 7, 5), this.cropSeedMat);
+              mound.scale.set(1.2, 0.45, 1.2);
+              mound.position.set(px, 0.39, pz);
+              bed.add(mound);
+            } else if (stage === 'sprout') {
+              // Stage 2: Cute twin-leaf bright green baby sprouts popping out of the furrow!
+              const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.16, 5), this.cropSproutMat);
+              stem.position.set(px, 0.46, pz);
+              const leafL = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 5), this.cropSproutMat);
+              leafL.scale.set(1.3, 0.28, 0.75);
+              leafL.position.set(px - 0.07, 0.54, pz);
+              leafL.rotation.z = 0.45;
+              const leafR = leafL.clone();
+              leafR.position.x = px + 0.07;
+              leafR.rotation.z = -0.45;
+              bed.add(stem, leafL, leafR);
+            } else if (stage === 'growing') {
+              // Stage 3: Mid-growth leafy plants (young green gourds, half-height wheat, budding cabbages/berries)
+              if (kind === 'pumpkin') {
+                const bud = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), this.cropPumpkinGreenMat);
+                bud.scale.set(1.05, 0.82, 1.05);
+                bud.position.set(px, 0.48, pz);
+                bud.castShadow = true;
+                bed.add(bud);
+                for (let lf = 0; lf < 3; lf++) {
+                  const la = (lf / 3) * Math.PI * 2;
+                  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.15, 6, 5), this.cropLeafDarkMat);
+                  leaf.scale.set(1.2, 0.18, 0.9);
+                  leaf.position.set(px + Math.cos(la) * 0.24, 0.41, pz + Math.sin(la) * 0.24);
+                  bed.add(leaf);
+                }
+              } else if (kind === 'wheat') {
+                for (let s = 0; s < 5; s++) {
+                  const a = (s / 5) * Math.PI * 2 + gx;
+                  const h = 0.42 + (s % 2) * 0.12;
+                  const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, h, 5), this.cropWheatGreenMat);
+                  stalk.position.set(px + Math.cos(a) * 0.18, 0.38 + h * 0.5, pz + Math.sin(a) * 0.16);
+                  stalk.rotation.z = (s - 2) * 0.07;
+                  bed.add(stalk);
+                }
+              } else if (kind === 'cabbage') {
+                const young = new THREE.Mesh(new THREE.DodecahedronGeometry(0.19, 1), this.cropCabbageOuterMat);
+                young.scale.set(1.1, 0.65, 1.1);
+                young.position.set(px, 0.47, pz);
+                bed.add(young);
+              } else {
+                const youngBush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.20, 1), this.cropLeafBrightMat);
+                youngBush.position.set(px, 0.49, pz);
+                const fl = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), this.cropBlossomMat);
+                fl.position.set(px + 0.12, 0.60, pz + 0.08);
+                bed.add(youngBush, fl);
+              }
+            } else {
+              // Stage 4: FULL MATURE HARVESTABLE PRODUCE!
+              if (kind === 'pumpkin') {
+                const pk = new THREE.Group();
+                pk.position.set(px, 0.42, pz);
+                pk.rotation.y = (gx + gz + idx) * 0.9;
+                for (let lobe = 0; lobe < 4; lobe++) {
+                  const l = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.26, 10, 8),
+                    lobe % 2 === 0 ? this.cropPumpkinMat : this.cropPumpkinAltMat
+                  );
+                  l.scale.set(0.82, 0.78, 1.24);
+                  l.rotation.y = (lobe / 4) * Math.PI;
+                  l.position.y = 0.12;
+                  l.castShadow = true;
+                  pk.add(l);
+                }
+                const st = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.048, 0.18, 6), this.cropLeafDarkMat);
+                st.position.set(0.02, 0.34, 0);
+                st.rotation.z = -0.22;
+                pk.add(st);
+                for (let lf = 0; lf < 3; lf++) {
+                  const la = (lf / 3) * Math.PI * 2 + 0.4;
+                  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.20, 7, 5), this.cropLeafDarkMat);
+                  leaf.scale.set(1.25, 0.16, 0.95);
+                  leaf.position.set(Math.cos(la) * 0.34, 0.02, Math.sin(la) * 0.34);
+                  pk.add(leaf);
+                }
+                bed.add(pk);
+              } else if (kind === 'cabbage') {
+                if ((gx + gz + idx) % 2 === 0) {
+                  const cb = new THREE.Group();
+                  cb.position.set(px, 0.40, pz);
+                  const heart = new THREE.Mesh(new THREE.SphereGeometry(0.20, 10, 8), this.cropCabbageInnerMat);
+                  heart.position.y = 0.14;
+                  heart.castShadow = true;
+                  cb.add(heart);
+                  for (let l = 0; l < 6; l++) {
+                    const a = (l / 6) * Math.PI * 2;
+                    const petal = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 5), this.cropCabbageOuterMat);
+                    petal.scale.set(1.2, 0.32, 0.95);
+                    petal.position.set(Math.cos(a) * 0.22, 0.09, Math.sin(a) * 0.22);
+                    petal.rotation.z = -Math.cos(a) * 0.42;
+                    petal.rotation.x = Math.sin(a) * 0.42;
+                    cb.add(petal);
+                  }
+                  bed.add(cb);
+                } else {
+                  for (let c = 0; c < 3; c++) {
+                    const ox = Math.cos(c * 2.1) * 0.22;
+                    const oz = Math.sin(c * 2.1) * 0.20;
+                    const root = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.20, 7), this.cropCarrotMat);
+                    root.rotation.x = Math.PI;
+                    root.position.set(px + ox, 0.40, pz + oz);
+                    const tops = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.32, 6), this.cropLeafBrightMat);
+                    tops.position.set(px + ox, 0.62, pz + oz);
+                    bed.add(root, tops);
+                  }
+                }
+              } else if (kind === 'wheat') {
+                for (let s = 0; s < 6; s++) {
+                  const a = (s / 6) * Math.PI * 2 + gx;
+                  const ox = Math.cos(a) * 0.24;
+                  const oz = Math.sin(a) * 0.20;
+                  const h = 0.68 + (s % 3) * 0.14;
+                  const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, h, 5), this.cropWheatStalkMat);
+                  stalk.position.set(px + ox, 0.38 + h * 0.5, pz + oz);
+                  stalk.rotation.z = (s - 2.5) * 0.06;
+                  const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.18, 4, 6), this.cropWheatHeadMat);
+                  head.position.set(px + ox, 0.38 + h + 0.06, pz + oz);
+                  head.rotation.z = 0.18;
+                  head.castShadow = true;
+                  bed.add(stalk, head);
+                }
+                if (gx === 0 && gz === -1) {
+                  const sfStem = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 1.38, 6), this.cropLeafDarkMat);
+                  sfStem.position.set(px, 1.06, pz);
+                  const sfHead = new THREE.Group();
+                  sfHead.position.set(px, 1.74, pz);
+                  sfHead.rotation.x = 0.25;
+                  for (let p = 0; p < 10; p++) {
+                    const pa = (p / 10) * Math.PI * 2;
+                    const pet = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), this.cropSunPetalMat);
+                    pet.scale.set(0.65, 1.75, 0.32);
+                    pet.position.set(Math.cos(pa) * 0.20, Math.sin(pa) * 0.20, 0);
+                    pet.rotation.z = pa - Math.PI * 0.5;
+                    sfHead.add(pet);
+                  }
+                  const disc = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), this.cropSunCenterMat);
+                  disc.scale.set(1, 1, 0.4);
+                  sfHead.add(disc);
+                  bed.add(sfStem, sfHead);
+                }
+              } else {
+                const bush = new THREE.Group();
+                bush.position.set(px, 0.42, pz);
+                for (let b = 0; b < 4; b++) {
+                  const ba = (b / 4) * Math.PI * 2 + idx;
+                  const puff = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(0.22, 1),
+                    b % 2 === 0 ? this.cropLeafDarkMat : this.cropLeafBrightMat
+                  );
+                  puff.position.set(Math.cos(ba) * 0.14, 0.14 + (b % 2) * 0.08, Math.sin(ba) * 0.14);
+                  puff.castShadow = true;
+                  bush.add(puff);
+                }
+                for (let f = 0; f < 5; f++) {
+                  const fa = (f / 5) * Math.PI * 2;
+                  const berry = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.055, 6, 5),
+                    f === 4 ? this.cropBlossomMat : this.cropBerryMat
+                  );
+                  berry.position.set(Math.cos(fa) * 0.24, 0.16 + (f % 2) * 0.12, Math.sin(fa) * 0.24);
+                  bush.add(berry);
+                }
+                bed.add(bush);
+              }
+            }
+          }
+        }
+
+        // Gentle floating golden harvest diamond beacon above RIPE crop beds!
+        if (stage === 'mature') {
+          const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.20, 0), this.ripeBeaconMat);
+          beacon.position.set(0, 1.48, 0);
+          bed.add(beacon);
+          this.ripeBeacons.push({ mesh: beacon, baseY: 1.48, phase: idx * 1.1 });
+        }
+      }
+
+      bed.traverse((obj) => {
+        obj.userData.farmPlacementId = rec.id;
+      });
+      this.cropsRoot.add(bed);
+    });
+  }
+
+  private buildEditorOverlays(): void {
+    // 1. Selected item pulsing outline frame
+    this.selectionGroup = new THREE.Group();
+    this.selectionGroup.visible = false;
+    this.group.add(this.selectionGroup);
+
+    // 2. Holographic Build/Move Ghost Preview
+    this.ghostGroup = new THREE.Group();
+    this.ghostGroup.visible = false;
+    this.ghostBoxMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false
+    });
+    this.ghostEdgeMat = new THREE.LineBasicMaterial({ color: 0x4ade80 });
+    this.group.add(this.ghostGroup);
+  }
+
+  private rebuildSelectionOutline(): void {
+    while (this.selectionGroup.children.length > 0) {
+      this.selectionGroup.remove(this.selectionGroup.children[0]);
+    }
+    if (!this.buildMode || !this.selectedPlacementId) {
+      this.selectionGroup.visible = false;
+      return;
+    }
+    const rec = this.placements.find((r) => r.id === this.selectedPlacementId && !r.stored);
+    if (!rec) {
+      this.selectionGroup.visible = false;
+      return;
+    }
+    const w = rec.width + 0.55;
+    const d = rec.depth + 0.55;
+    const h = rec.item_type === 'pen' ? 1.35 : 0.65;
+    const boxGeo = new THREE.BoxGeometry(w, h, d);
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(boxGeo),
+      new THREE.LineBasicMaterial({ color: 0xfde047 })
+    );
+    edges.position.y = h * 0.5 + 0.04;
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, d),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    pad.rotation.x = -Math.PI * 0.5;
+    pad.position.y = 0.06;
+
+    // Front gate direction chevron (+X in local pen space)
+    const arrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.42, 0.95, 4),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    arrow.rotation.z = -Math.PI * 0.5;
+    arrow.position.set(w * 0.5 + 0.55, 0.35, 0);
+
+    this.selectionGroup.position.set(rec.x, 0, rec.z);
+    this.selectionGroup.rotation.y = rec.rotation_y;
+    this.selectionGroup.add(edges, pad, arrow);
+    this.selectionGroup.visible = true;
+  }
+
+  private rebuildGhostPreview(): void {
+    while (this.ghostGroup.children.length > 0) {
+      this.ghostGroup.remove(this.ghostGroup.children[0]);
+    }
+    if (!this.ghostSession) {
+      this.ghostGroup.visible = false;
+      return;
+    }
+    const rec = this.ghostSession.record;
+    const h = rec.item_type === 'pen' ? 1.15 : 0.45;
+    const boxGeo = new THREE.BoxGeometry(rec.width, h, rec.depth);
+    const fill = new THREE.Mesh(boxGeo, this.ghostBoxMat);
+    fill.position.y = h * 0.5 + 0.04;
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(boxGeo), this.ghostEdgeMat);
+    edges.position.y = h * 0.5 + 0.04;
+
+    // Bright front-gate direction arrow on local `+X` so player clearly sees gate orientation when rotating!
+    const arrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.48, 1.15, 4),
+      new THREE.MeshBasicMaterial({ color: this.ghostSession.valid ? 0x4ade80 : 0xf87171 })
+    );
+    arrow.rotation.z = -Math.PI * 0.5;
+    arrow.position.set(rec.width * 0.5 + 0.72, 0.42, 0);
+
+    this.ghostGroup.add(fill, edges, arrow);
+    this.syncGhostTransform();
+    this.ghostGroup.visible = true;
+  }
+
+  private syncGhostTransform(): void {
+    if (!this.ghostSession) return;
+    const s = this.ghostSession;
+    this.ghostGroup.position.set(s.cursorX, 0, s.cursorZ);
+    this.ghostGroup.rotation.y = s.record.rotation_y;
+    this.ghostBoxMat.color.setHex(s.valid ? 0x22c55e : 0xef4444);
+    this.ghostEdgeMat.color.setHex(s.valid ? 0x86efac : 0xfca5a5);
+    const arrow = this.ghostGroup.children[2] as THREE.Mesh | undefined;
+    if (arrow && arrow.material instanceof THREE.MeshBasicMaterial) {
+      arrow.material.color.setHex(s.valid ? 0x4ade80 : 0xf87171);
+    }
+  }
+
+  private spawnBurstParticles(x: number, y: number, z: number, colorHex: number, count: number, upward = 4.2): void {
+    const geo = new THREE.SphereGeometry(0.09, 6, 5);
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 1.0 + Math.random() * 2.1;
+      m.position.set(x + (Math.random() - 0.5) * 1.6, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 1.4);
+      this.particleRoot.add(m);
+      this.particles.push({
+        mesh: m,
+        vx: Math.cos(ang) * spd,
+        vy: upward * (0.65 + Math.random() * 0.55),
+        vz: Math.sin(ang) * spd,
+        life: 0,
+        maxLife: 0.75 + Math.random() * 0.45
+      });
+    }
+  }
+
+  private updateCropLifecycleAndVfx(dt: number, elapsed: number): void {
+    // Animate golden harvest beacons bobbing gently over ripe crop plots
+    for (const b of this.ripeBeacons) {
+      b.mesh.position.y = b.baseY + Math.sin(elapsed * 3.2 + b.phase) * 0.14;
+      b.mesh.rotation.y = elapsed * 2.2 + b.phase;
+    }
+
+    // Animate watering droplets & harvest burst particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.particleRoot.remove(p.mesh);
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.vy -= 9.5 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y = Math.max(0.08, p.mesh.position.y + p.vy * dt);
+      p.mesh.position.z += p.vz * dt;
+      const s = 1 - p.life / p.maxLife;
+      p.mesh.scale.setScalar(Math.max(0.05, s));
+    }
+
+    // Periodic live crop growth stage check (~every 0.6s)
+    this.cropGrowthCheckTimer += dt;
+    if (this.cropGrowthCheckTimer >= 0.6) {
+      this.cropGrowthCheckTimer = 0;
+      const nowMs = Date.now();
+      let anyChanged = false;
+      for (const rec of this.placements) {
+        if (rec.item_type !== 'crop_plot' || rec.stored || rec.crop_stage === 'empty' || rec.crop_stage === 'mature') {
+          continue;
+        }
+        const g = computeCropGrowth(rec, this.catalog, nowMs);
+        if (g.stage !== rec.crop_stage) {
+          rec.crop_stage = g.stage;
+          anyChanged = true;
+          if (g.stage === 'mature') {
+            this.spawnBurstParticles(rec.x, 0.7, rec.z, 0xfde047, 10, 3.4);
+            this.onPlacementSaved?.(rec);
+          }
+        }
+      }
+      if (anyChanged) {
+        this.rebuildCropPlots();
+        this.onFarmUiStateChanged?.();
+      }
+    }
+  }
+
+  // ============================================================================
+  // PUBLIC FARM MANAGEMENT, BUILD MODE & REAL FARMING API
+  // ============================================================================
+
+  public setFarmData(catalog: FarmCatalogItem[], placements?: FarmPlacementRecord[]): void {
+    if (catalog && catalog.length > 0) {
+      this.catalog = catalog;
+    }
+    if (placements && placements.length > 0) {
+      this.placements = placements.map((p) => ({ ...p }));
+    }
+    this.livestock.rebuildPens(this.placements);
+    this.rebuildCropPlots();
+    this.rebuildSelectionOutline();
+    this.onFarmUiStateChanged?.();
+  }
+
+  public setBuildMode(enabled: boolean): void {
+    this.buildMode = enabled;
+    if (!enabled) {
+      this.selectedPlacementId = null;
+      this.cancelGhostPlacement();
+    }
+    this.rebuildSelectionOutline();
+    this.onFarmUiStateChanged?.();
+  }
+
+  public setSelectedPlacement(id: string | null): void {
+    this.selectedPlacementId = id;
+    this.rebuildSelectionOutline();
+    this.onFarmUiStateChanged?.();
+  }
+
+  public getPlacementById(id: string): FarmPlacementRecord | undefined {
+    return this.placements.find((r) => r.id === id);
+  }
+
+  public getStoredPlacements(): FarmPlacementRecord[] {
+    return this.placements.filter((r) => r.stored);
+  }
+
+  public raycastFarmGround(raycaster: THREE.Raycaster): { x: number; z: number } | null {
+    const hit = raycaster.ray.intersectPlane(this.groundPlane, this.tmpHit);
+    if (!hit) return null;
+    return { x: hit.x, z: hit.z };
+  }
+
+  public raycastFarmPlacement(raycaster: THREE.Raycaster): FarmPlacementRecord | null {
+    const targets: THREE.Object3D[] = [this.cropsRoot, this.livestock.pensRoot];
+    const hits = raycaster.intersectObjects(targets, true);
+    for (const h of hits) {
+      let cur: THREE.Object3D | null = h.object;
+      while (cur) {
+        const pid = cur.userData?.farmPlacementId as string | undefined;
+        if (pid) {
+          const rec = this.placements.find((r) => r.id === pid && !r.stored);
+          if (rec) return rec;
+        }
+        cur = cur.parent;
+      }
+    }
+    return null;
+  }
+
+  public findNearestCropPlot(px: number, pz: number, maxDist = 3.2): FarmPlacementRecord | null {
+    let best: FarmPlacementRecord | null = null;
+    let bestD = maxDist;
+    for (const rec of this.placements) {
+      if (rec.item_type !== 'crop_plot' || rec.stored) continue;
+      const d = Math.hypot(rec.x - px, rec.z - pz);
+      if (d < bestD) {
+        bestD = d;
+        best = rec;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Computes axis-aligned world half-extents of a rotated rectangle so placement validation
+   * prevents overlapping the Barn, Silo, Pond, Windmill Cottage, Entry Road, or other pens/crops!
+   */
+  public canPlaceAt(
+    x: number,
+    z: number,
+    width: number,
+    depth: number,
+    rotY: number,
+    ignoreId?: string
+  ): boolean {
+    const c = Math.abs(Math.cos(rotY));
+    const s = Math.abs(Math.sin(rotY));
+    const hx = (width * c + depth * s) * 0.5;
+    const hz = (width * s + depth * c) * 0.5;
+
+    // 1. Inside playable ranch fence with breathing margin
+    if (x - hx < -33.2 || x + hx > 33.2 || z - hz < -29.2 || z + hz > 23.8) return false;
+
+    const overlapsBox = (bx: number, bz: number, bhx: number, bhz: number) =>
+      Math.abs(x - bx) < hx + bhx && Math.abs(z - bz) < hz + bhz;
+
+    // 2. Keep static farm landmarks & entrance avenue unobstructed
+    if (overlapsBox(0, 19.6, 2.35, 6.2)) return false;       // Entrance gravel road & Exit Archway
+    if (overlapsBox(-24.5, -18.0, 5.5, 4.7)) return false;   // Red Barn
+    if (overlapsBox(-30.4, -19.6, 2.8, 2.8)) return false;   // Grain Silo
+    if (overlapsBox(5.4, -14.2, 4.8, 3.8)) return false;     // Windmill Cottage
+    if (overlapsBox(-2.4, -13.2, 2.2, 1.3)) return false;    // Market Stall
+    if (overlapsBox(-22.2, -1.8, 4.1, 3.2)) return false;    // Tranquil Willow Pond
+
+    // 3. Avoid overlapping any other placed Pen or Crop Plot
+    for (const other of this.placements) {
+      if (other.stored || other.id === ignoreId) continue;
+      const oc = Math.abs(Math.cos(other.rotation_y));
+      const os = Math.abs(Math.sin(other.rotation_y));
+      const ohx = (other.width * oc + other.depth * os) * 0.5 + 0.35;
+      const ohz = (other.width * os + other.depth * oc) * 0.5 + 0.35;
+      if (overlapsBox(other.x, other.z, ohx, ohz)) return false;
+    }
+
+    return true;
+  }
+
+  public beginMovePlacement(id: string): boolean {
+    const rec = this.placements.find((r) => r.id === id);
+    if (!rec) return false;
+    this.selectedPlacementId = id;
+    this.ghostSession = {
+      mode: rec.stored ? 'deploy' : 'move',
+      record: { ...rec, stored: false },
+      cursorX: rec.stored ? 0 : rec.x,
+      cursorZ: rec.stored ? 11.0 : rec.z,
+      valid: true
+    };
+    this.ghostSession.valid = this.canPlaceAt(
+      this.ghostSession.cursorX,
+      this.ghostSession.cursorZ,
+      rec.width,
+      rec.depth,
+      rec.rotation_y,
+      rec.id
+    );
+    this.rebuildGhostPreview();
+    this.onFarmUiStateChanged?.();
+    return true;
+  }
+
+  public beginNewPlacement(itemType: 'pen' | 'crop_plot', speciesId: string): void {
+    const id = `${itemType === 'pen' ? 'pen' : 'crop'}_${speciesId || 'plot'}_${Date.now().toString(36).slice(-5)}`;
+    let record: FarmPlacementRecord;
+    if (itemType === 'pen') {
+      const meta = getPenMeta(speciesId, this.catalog);
+      record = {
+        id,
+        item_type: 'pen',
+        species_id: meta.species_id,
+        label: `${meta.icon} ${meta.ten.toUpperCase()}`,
+        accent_color: meta.mau_nhan,
+        x: 0,
+        z: 10,
+        rotation_y: 0,
+        width: meta.chieu_rong || 10.5,
+        depth: meta.chieu_sau || 9.0,
+        animal_count: Math.max(1, meta.so_vat_nuoi_mac_dinh || 2),
+        crop_stage: 'empty',
+        planted_at: null,
+        watered: false,
+        stored: false
+      };
+    } else {
+      const plotNum = this.placements.filter((r) => r.item_type === 'crop_plot').length + 1;
+      const meta = speciesId ? getCropMeta(speciesId, this.catalog) : null;
+      record = {
+        id,
+        item_type: 'crop_plot',
+        species_id: speciesId || '',
+        label: `Luống #${plotNum}`,
+        accent_color: meta?.mau_nhan ?? '#16a34a',
+        x: 0,
+        z: 16,
+        rotation_y: 0,
+        width: meta?.chieu_rong || 3.85,
+        depth: meta?.chieu_sau || 3.05,
+        animal_count: 0,
+        crop_stage: speciesId ? 'seed' : 'empty',
+        planted_at: speciesId ? Date.now() : null,
+        watered: false,
+        stored: false
+      };
+    }
+    this.selectedPlacementId = null;
+    this.ghostSession = {
+      mode: 'new',
+      record,
+      cursorX: record.x,
+      cursorZ: record.z,
+      valid: this.canPlaceAt(record.x, record.z, record.width, record.depth, record.rotation_y)
+    };
+    this.rebuildSelectionOutline();
+    this.rebuildGhostPreview();
+    this.onFarmUiStateChanged?.();
+  }
+
+  public updateGhostCursor(worldX: number, worldZ: number): void {
+    if (!this.ghostSession) return;
+    // Snap cleanly to 0.5m farm grid
+    const sx = Math.round(worldX * 2) * 0.5;
+    const sz = Math.round(worldZ * 2) * 0.5;
+    this.ghostSession.cursorX = THREE.MathUtils.clamp(sx, -32.0, 32.0);
+    this.ghostSession.cursorZ = THREE.MathUtils.clamp(sz, -28.0, 23.0);
+    const rec = this.ghostSession.record;
+    this.ghostSession.valid = this.canPlaceAt(
+      this.ghostSession.cursorX,
+      this.ghostSession.cursorZ,
+      rec.width,
+      rec.depth,
+      rec.rotation_y,
+      this.ghostSession.mode === 'new' ? undefined : rec.id
+    );
+    this.syncGhostTransform();
+  }
+
+  public rotateActiveSelectionOrGhost(deltaRad = Math.PI * 0.5): string | null {
+    if (this.ghostSession) {
+      const rec = this.ghostSession.record;
+      rec.rotation_y = (rec.rotation_y + deltaRad) % (Math.PI * 2);
+      this.ghostSession.valid = this.canPlaceAt(
+        this.ghostSession.cursorX,
+        this.ghostSession.cursorZ,
+        rec.width,
+        rec.depth,
+        rec.rotation_y,
+        this.ghostSession.mode === 'new' ? undefined : rec.id
+      );
+      this.syncGhostTransform();
+      this.onFarmUiStateChanged?.();
+      return `🔄 Đã xoay hướng ${rec.label}`;
+    }
+    if (this.selectedPlacementId) {
+      const rec = this.placements.find((r) => r.id === this.selectedPlacementId && !r.stored);
+      if (!rec) return null;
+      const nextRot = (rec.rotation_y + deltaRad) % (Math.PI * 2);
+      if (!this.canPlaceAt(rec.x, rec.z, rec.width, rec.depth, nextRot, rec.id)) {
+        return '⚠️ Chỗ này hơi chật để xoay — hãy bấm "Di chuyển" sang khoảng trống rộng hơn!';
+      }
+      rec.rotation_y = nextRot;
+      if (rec.item_type === 'pen') this.livestock.rebuildPens(this.placements);
+      else this.rebuildCropPlots();
+      this.rebuildSelectionOutline();
+      this.spawnBurstParticles(rec.x, 0.5, rec.z, 0xfde047, 8, 2.8);
+      this.onPlacementSaved?.(rec);
+      this.onFarmUiStateChanged?.();
+      return `🔄 Đã xoay ${rec.label} 90°!`;
+    }
+    return null;
+  }
+
+  public confirmGhostPlacement(): { ok: boolean; message: string } {
+    if (!this.ghostSession) return { ok: false, message: '' };
+    const s = this.ghostSession;
+    if (!s.valid) {
+      return { ok: false, message: '⚠️ Vị trí đang bị vướng công trình hoặc chuồng khác! Hãy di chuyển sang vùng xanh.' };
+    }
+    const updated: FarmPlacementRecord = {
+      ...s.record,
+      x: s.cursorX,
+      z: s.cursorZ,
+      stored: false
+    };
+    const existingIdx = this.placements.findIndex((r) => r.id === updated.id);
+    if (existingIdx >= 0) {
+      this.placements[existingIdx] = updated;
+    } else {
+      this.placements.push(updated);
+    }
+
+    this.ghostSession = null;
+    this.ghostGroup.visible = false;
+    this.selectedPlacementId = updated.id;
+
+    if (updated.item_type === 'pen') this.livestock.rebuildPens(this.placements);
+    else this.rebuildCropPlots();
+
+    this.rebuildSelectionOutline();
+    this.spawnBurstParticles(updated.x, 0.45, updated.z, 0x86efac, 14, 3.6);
+    this.onPlacementSaved?.(updated);
+    this.onFarmUiStateChanged?.();
+    return { ok: true, message: `✅ Đã đặt ${updated.label} tại (${updated.x.toFixed(1)}, ${updated.z.toFixed(1)})!` };
+  }
+
+  public cancelGhostPlacement(): void {
+    this.ghostSession = null;
+    this.ghostGroup.visible = false;
+    this.onFarmUiStateChanged?.();
+  }
+
+  public recallPlacement(id: string): string | null {
+    const rec = this.placements.find((r) => r.id === id);
+    if (!rec || rec.stored) return null;
+    rec.stored = true;
+    if (this.selectedPlacementId === id) this.selectedPlacementId = null;
+    if (this.ghostSession?.record.id === id) this.cancelGhostPlacement();
+
+    this.spawnBurstParticles(rec.x, 0.55, rec.z, 0x93c5fd, 12, 3.5);
+    if (rec.item_type === 'pen') this.livestock.rebuildPens(this.placements);
+    else this.rebuildCropPlots();
+    this.rebuildSelectionOutline();
+    this.onPlacementSaved?.(rec);
+    this.onFarmUiStateChanged?.();
+    return `📦 Đã thu hồi ${rec.label} vào Kho Nông Trại!`;
+  }
+
+  public adjustPenAnimals(id: string, delta: 1 | -1): string | null {
+    const rec = this.placements.find((r) => r.id === id && r.item_type === 'pen');
+    if (!rec) return null;
+    const next = THREE.MathUtils.clamp(rec.animal_count + delta, 0, 8);
+    if (next === rec.animal_count) {
+      return delta > 0 ? '🐾 Chuồng đã đạt tối đa 8 con vật!' : '🐾 Chuồng hiện đang trống (0 con).';
+    }
+    rec.animal_count = next;
+    if (!rec.stored) {
+      this.livestock.rebuildPens(this.placements);
+      this.spawnBurstParticles(rec.x, 0.7, rec.z, 0xfef08a, 10, 3.2);
+    }
+    this.onPlacementSaved?.(rec);
+    this.onFarmUiStateChanged?.();
+    return `🐾 ${rec.label}: hiện có ${rec.animal_count} con vật!`;
+  }
+
+  // ---- REAL FARMING ACTIONS (Plant -> Water -> Grow -> Harvest) ----
+
+  public plantCrop(plotId: string, cropType: FarmCropType): string | null {
+    const rec = this.placements.find((r) => r.id === plotId && r.item_type === 'crop_plot' && !r.stored);
+    if (!rec) return null;
+    const meta = getCropMeta(cropType, this.catalog);
+    rec.species_id = cropType;
+    rec.accent_color = meta.mau_nhan;
+    rec.crop_stage = 'seed';
+    rec.planted_at = Date.now();
+    rec.watered = false;
+    this.rebuildCropPlots();
+    this.spawnBurstParticles(rec.x, 0.45, rec.z, 0x86efac, 10, 2.8);
+    this.onPlacementSaved?.(rec);
+    this.onFarmUiStateChanged?.();
+    return `🌱 Đã gieo hạt ${meta.icon} ${meta.ten} vào ${rec.label}! Hãy tưới nước để lớn nhanh ×2!`;
+  }
+
+  public waterCrop(plotId: string): string | null {
+    const rec = this.placements.find((r) => r.id === plotId && r.item_type === 'crop_plot' && !r.stored);
+    if (!rec || rec.crop_stage === 'empty' || rec.crop_stage === 'mature') return null;
+    if (rec.watered) return '💧 Luống cây này đã được tưới đẫm nước rồi!';
+    // Keep existing elapsed progress smooth while doubling remaining speed!
+    const gBefore = computeCropGrowth(rec, this.catalog, Date.now());
+    const meta = getCropMeta(rec.species_id, this.catalog);
+    const halfDurMs = Math.max(8, meta.thoi_gian_lon_giay || 35) * 500;
+    rec.watered = true;
+    rec.planted_at = Date.now() - Math.round(gBefore.progress * halfDurMs);
+    this.rebuildCropPlots();
+    this.spawnBurstParticles(rec.x, 0.65, rec.z, 0x38bdf8, 16, 3.8);
+    this.onPlacementSaved?.(rec);
+    this.onFarmUiStateChanged?.();
+    return `💧 Đã tưới nước cho ${rec.label}! Tốc độ phát triển tăng ×2!`;
+  }
+
+  public harvestCrop(plotId: string): {
+    ok: boolean;
+    message: string;
+    coins?: number;
+    qty?: number;
+  } {
+    const rec = this.placements.find((r) => r.id === plotId && r.item_type === 'crop_plot' && !r.stored);
+    if (!rec) return { ok: false, message: '' };
+    const g = computeCropGrowth(rec, this.catalog, Date.now());
+    if (g.stage !== 'mature') {
+      return { ok: false, message: `⏳ Cây chưa chín (còn khoảng ${g.remainingSec} giây)!` };
+    }
+    const cropKey = (rec.species_id || 'pumpkin') as FarmCropType;
+    const meta = getCropMeta(cropKey, this.catalog);
+    const coins = meta.thu_hoach_xu || 35;
+    const qty = meta.thu_hoach_san_luong || 6;
+
+    this.harvestBag.coins += coins;
+    this.harvestBag.totalHarvested += qty;
+    this.harvestBag.byCrop[cropKey] = (this.harvestBag.byCrop[cropKey] ?? 0) + qty;
+
+    // Reset plot cleanly to empty tilled soil ready for next planting!
+    rec.species_id = '';
+    rec.crop_stage = 'empty';
+    rec.planted_at = null;
+    rec.watered = false;
+
+    this.rebuildCropPlots();
+    this.spawnBurstParticles(rec.x, 0.72, rec.z, 0xfde047, 18, 4.8);
+    this.onPlacementSaved?.(rec);
+    this.onFarmUiStateChanged?.();
+    return {
+      ok: true,
+      coins,
+      qty,
+      message: `🧺 Thu hoạch +${qty} ${meta.icon} ${meta.ten}! (+${coins} Xu Nông Trại)`
+    };
   }
 
   /**
