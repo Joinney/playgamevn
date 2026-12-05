@@ -1348,7 +1348,7 @@ body,
 
 .gmodal-title-steel {
   min-width: 310px;
-  background: linear-gradient(180deg, #548cc2 0%, #2f6294 54%, #1f4870 100%);
+  background: linear-gradient(180deg, #3fb4ff 0%, #0d72eb 54%, #074ec0 100%);
 }
 
 .gmodal-close-btn {
@@ -1927,9 +1927,9 @@ body,
 .pm-col {
   border-radius: 20px;
   padding: 15px 14px;
-  background: linear-gradient(180deg, #c6e2fa 0%, #d4ebfd 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: linear-gradient(180deg, #c6e3fc 0%, #b4d8fb 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.80);
+  box-shadow: inset 0 2px 8px rgba(14, 58, 112, 0.08);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1971,16 +1971,18 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 14px;
+  padding: 5px 15px;
   border-radius: 999px;
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-  background: linear-gradient(180deg, #3c6f9c 0%, #244f78 100%);
+  border: 1.5px solid #e0f2fe;
+  background: linear-gradient(180deg, #3cb1ff 0%, #0d72eb 58%, #074ec0 100%);
   color: #ffffff;
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 4px 10px rgba(16, 44, 74, 0.25);
+  box-shadow:
+    0 4px 12px rgba(11, 106, 230, 0.36),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.45);
   transition: filter 0.14s ease, transform 0.1s ease;
 }
 
@@ -2056,10 +2058,10 @@ body,
   width: 100%;
   height: 20px;
   border-radius: 999px;
-  background: #334358;
-  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  background: #173a6b;
+  border: 1.5px solid rgba(255, 255, 255, 0.80);
   overflow: hidden;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 2px 4px rgba(6, 22, 52, 0.45);
 }
 
 .pm-exp-orb {
@@ -2181,13 +2183,13 @@ body,
 }
 
 .pm-val-blue {
-  color: #135bb5;
+  color: #0b6ae6;
 }
 
 .pm-stat-pct {
   font-size: 13px;
   font-weight: 800;
-  color: #3b82f6;
+  color: #0ea5e9;
 }
 
 .pm-stat-sub {
@@ -2231,11 +2233,11 @@ body,
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-width: 148px;
+  min-width: 152px;
   padding: 10px 22px;
   border-radius: 999px;
-  border: 2px solid #e2effb;
-  background: linear-gradient(180deg, #4b80b2 0%, #2d5d8d 56%, #1f476f 100%);
+  border: 2px solid #e0f2fe;
+  background: linear-gradient(180deg, #3cb1ff 0%, #0d74ed 56%, #0652c5 100%);
   color: #ffffff;
   font-family: var(--font-sans);
   font-size: 13.5px;
@@ -2243,8 +2245,8 @@ body,
   letter-spacing: 0.03em;
   cursor: pointer;
   box-shadow:
-    0 6px 14px rgba(15, 42, 74, 0.34),
-    inset 0 2px 2px rgba(255, 255, 255, 0.42);
+    0 7px 16px rgba(7, 78, 192, 0.38),
+    inset 0 2px 2px rgba(255, 255, 255, 0.52);
   transition: transform 0.13s ease, filter 0.14s ease;
   overflow: hidden;
 }

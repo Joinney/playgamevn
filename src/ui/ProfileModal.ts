@@ -28,6 +28,7 @@ const DEFAULT_PROFILE_AVATAR_SVG = `
   <path d="M36 50 Q40 53 44 50" fill="none" stroke="#6b422d" stroke-width="2" stroke-linecap="round"/>
 </svg>`;
 
+const USER_TITLE_ICO = `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>`;
 const PHOTO_ICO = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>`;
 const PENCIL_ICO = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ea580c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
 const COPY_ICO = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
@@ -152,6 +153,7 @@ export class ProfileModal {
 
     this.panel.innerHTML = `
       <div class="gmodal-title-pill gmodal-title-steel">
+        ${USER_TITLE_ICO}
         <span>HỒ SƠ NGƯỜI DÙNG</span>
       </div>
       <button type="button" class="gmodal-close-btn" id="pm-close" title="Đóng (Esc)">✕</button>
