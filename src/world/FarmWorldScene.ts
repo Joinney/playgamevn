@@ -679,6 +679,21 @@ export class FarmWorldScene {
     return Math.abs(x) < 2.25 && Math.abs(z - this.exitGateZ) < 1.35;
   }
 
+  /**
+   * Windmill Cottage stone porch step center in world space (`cottage = (5.4, -14.2), rotY = -0.18, localStep = (0, 3.25)`).
+   */
+  public isAtFarmhouseDoor(x: number, z: number): boolean {
+    return Math.hypot(x - 4.82, z - -11.0) < 1.32;
+  }
+
+  public isNearFarmhouseDoor(x: number, z: number): boolean {
+    return Math.hypot(x - 4.82, z - -11.0) < 3.4;
+  }
+
+  public getFarmhouseExitSpawn(): { x: number; y: number; z: number; yaw: number } {
+    return { x: 4.55, y: 0, z: -9.45, yaw: 0 }; // Standing cleanly outside the stone porch step facing South!
+  }
+
   public getEntrySpawn(): { x: number; y: number; z: number; yaw: number } {
     return { x: 0, y: 0, z: 16.5, yaw: Math.PI }; // Facing North (-Z) right down the central animal sanctuary lane!
   }
@@ -733,8 +748,14 @@ export class FarmWorldScene {
       }
     }
 
+    const onPorchStep = Math.hypot(rx - 4.82, rz - -11.0) < 1.45;
     const onRoad = Math.abs(rx) <= 2.3 && rz >= 11.5;
-    return { x: rx, z: rz, height: 0, surface: onRoad ? 'sand' : 'grass' };
+    return {
+      x: rx,
+      z: rz,
+      height: onPorchStep ? 0.22 : 0,
+      surface: onPorchStep ? 'wood' : onRoad ? 'sand' : 'grass'
+    };
   }
 
   private buildLighting(): void {

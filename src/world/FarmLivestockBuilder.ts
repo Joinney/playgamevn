@@ -225,6 +225,8 @@ export class FarmLivestockManager {
   private readonly penGlowMats: THREE.MeshStandardMaterial[] = [];
   private cottageWindmillHub!: THREE.Group;
   private cottageLight!: THREE.PointLight;
+  private cottageDoorRing!: THREE.Mesh;
+  private cottageDoorRingMat!: THREE.MeshBasicMaterial;
   private waterTex!: THREE.CanvasTexture;
   private fireflies!: THREE.Points;
   private sunbeamsGroup!: THREE.Group;
@@ -397,6 +399,12 @@ export class FarmLivestockManager {
 
     if (this.cottageWindmillHub) {
       this.cottageWindmillHub.rotation.z -= safeDt * (isRain ? 1.05 : 0.48);
+    }
+    if (this.cottageDoorRing && this.cottageDoorRingMat) {
+      const pulse = 0.56 + 0.34 * Math.sin(elapsed * 3.2);
+      this.cottageDoorRingMat.opacity = pulse;
+      const sc = 1.0 + Math.sin(elapsed * 3.2) * 0.05;
+      this.cottageDoorRing.scale.set(sc, sc, 1);
     }
     if (this.waterTex) {
       this.waterTex.offset.x = (elapsed * 0.04) % 1;
@@ -974,7 +982,26 @@ export class FarmLivestockManager {
     porchRoof.castShadow = true;
     const step = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.22, 1.2), stoneMat);
     step.position.set(0, 0.11, 3.25);
-    cottage.add(doorArch, doorWood, doorWin, porchRoof, step);
+
+    // Glowing golden entrance portal ring on top of the stone porch step + warm wooden sign ("🏠 VÀO NHÀ (E)")
+    this.cottageDoorRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    this.cottageDoorRing = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.62, 24), this.cottageDoorRingMat);
+    this.cottageDoorRing.rotation.x = -Math.PI / 2;
+    this.cottageDoorRing.position.set(0, 0.235, 3.30);
+
+    const doorSignMat = new THREE.MeshBasicMaterial({
+      map: createPenSignTexture('🏠 NHÀ NÔNG TRẠI', '#d97706')
+    });
+    const doorSign = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 0.46), doorSignMat);
+    doorSign.position.set(0, 3.50, 3.12);
+
+    cottage.add(doorArch, doorWood, doorWin, porchRoof, step, this.cottageDoorRing, doorSign);
 
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x4ca64c, roughness: 0.8 });
     const yellowBloom = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
@@ -1047,7 +1074,8 @@ export class FarmLivestockManager {
     this.cottageLight.position.set(0, 3.2, 4.5);
     cottage.add(this.cottageLight);
     this.parent.add(cottage);
-    this.boxColliders.push({ cx: 5.4, cz: -14.2, hx: 4.2, hz: 3.4 });
+    // Keep front stone porch step (`world ≈ 4.82, -11.00`) 100% walkable so players can step right up to the front door!
+    this.boxColliders.push({ cx: 5.4, cz: -14.70, hx: 4.05, hz: 2.75 });
 
     // Striped-Awning Farm Stall left of Cottage
     const stand = new THREE.Group();

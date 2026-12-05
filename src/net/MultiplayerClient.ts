@@ -432,13 +432,15 @@ export class MultiplayerClient {
     const boatHostSlot = Math.max(0, Math.min(255, Math.round(state.boatHostSlot ?? 0)));
     const swapNonce = (state.seatSwapNonce ?? 0) & 7;
     const ownPlot = Math.max(0, Math.min(15, Math.round(state.ownHousePlot ?? 0)));
-    // Sentinels inside `insideHousePlot`: `14` = city-world (/thanhpho), `15` = farm-world (/nongtrai)!
+    // Sentinels inside `insideHousePlot`: `13` = farm-interior, `14` = city-world (/thanhpho), `15` = farm-world (/nongtrai)!
     const insidePlot =
       state.mapId === 'farm-world'
         ? 15
         : state.mapId === 'city-world'
           ? 14
-          : Math.max(0, Math.min(13, Math.round(state.insideHousePlot ?? 0)));
+          : state.mapId === 'farm-interior'
+            ? 13
+            : Math.max(0, Math.min(12, Math.round(state.insideHousePlot ?? 0)));
     const eventSig = `${state.mapId}_${state.locomotionMode}_${state.fishingState}_${state.isSitting ? 1 : 0}_${state.isJumping ? 1 : 0}_${boatVisBit}_${boatSeatBit}_${boatHostSlot}_${swapNonce}_${ownPlot}_${insidePlot}`;
     const isDiscreteEvent = eventSig !== this.lastEventSig;
 
@@ -668,6 +670,9 @@ export class MultiplayerClient {
       target.insideHousePlot = 0;
     } else if (rawInside === 14) {
       target.mapId = 'city-world';
+      target.insideHousePlot = 0;
+    } else if (rawInside === 13) {
+      target.mapId = 'farm-interior';
       target.insideHousePlot = 0;
     } else {
       target.insideHousePlot = rawInside;

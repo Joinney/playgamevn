@@ -29,6 +29,7 @@ import { GameMapId } from '../core/MapSceneManager';
 import { CoveEnvironment } from '../world/CoveEnvironment';
 import { SkiffAndAngler } from '../world/SkiffAndAngler';
 import { VillaInteriorScene } from '../world/VillaInteriorScene';
+import { FarmhouseInteriorScene } from '../world/FarmhouseInteriorScene';
 import { FarmWorldScene } from '../world/FarmWorldScene';
 import { CityWorldScene } from '../world/CityWorldScene';
 import { WaterVFX } from '../world/WaterVFX';
@@ -159,7 +160,7 @@ export class FishingController {
   public currentInsideHousePlot = 0; // 0 = outdoor, 1..9 = currently inside that house's interior
   public boatSummoned = false;
   public get isIndoors(): boolean {
-    return this.activeMap === 'villa-interior';
+    return this.activeMap === 'villa-interior' || this.activeMap === 'farm-interior';
   }
   public isPlayerInWater(): boolean {
     return (
@@ -184,6 +185,7 @@ export class FishingController {
     private waveSim: WaveSimulation,
     private sound: Soundscape,
     private villaInterior: VillaInteriorScene,
+    private farmhouseInterior: FarmhouseInteriorScene,
     private farmWorld: FarmWorldScene,
     private cityWorld: CityWorldScene
   ) {
@@ -394,11 +396,19 @@ export class FishingController {
     if (this.activeMap === 'villa-interior') {
       return this.exitVillaInterior();
     }
+    if (this.activeMap === 'farm-interior') {
+      return this.exitFarmhouseInterior();
+    }
     if (this.activeMap === 'farm-world') {
-      if (this.farmWorld.isAtExitGate(this.skiff.playerWorldPos.x, this.skiff.playerWorldPos.z)) {
+      const px = this.skiff.playerWorldPos.x;
+      const pz = this.skiff.playerWorldPos.z;
+      if (this.farmWorld.isNearFarmhouseDoor(px, pz)) {
+        return this.enterFarmhouseInterior();
+      }
+      if (this.farmWorld.isAtExitGate(px, pz)) {
         return this.exitFarmWorld();
       }
-      return '🌾 Đang ở Nông Trại Xanh · Đi ra cổng phía Nam để quay lại Hồ Câu';
+      return '🌾 Đang ở Nông Trại Xanh · Lại gần Nhà Cối Xay Gió để vào nhà hoặc ra cổng Nam về Hồ Câu';
     }
     if (this.activeMap === 'city-world') {
       if (this.cityWorld.isAtExitGate(this.skiff.playerWorldPos.x, this.skiff.playerWorldPos.z)) {
@@ -988,6 +998,61 @@ export class FishingController {
     return msg;
   }
 
+  public enterFarmhouseInterior(): string {
+    this.cancelActiveCast();
+    this.activeMap = 'farm-interior';
+    this.currentInsideHousePlot = 0;
+    this.doorCooldown = 1.1;
+    this.isSitting = false;
+    this.skiff.sitBlend = 0;
+    this.isCharJumping = false;
+    this.charJumpVy = 0;
+    this.jumpOffset = 0;
+    this.fallTime = 0;
+    this.skiff.isJumping = false;
+    this.skiff.fallTime = 0;
+    this.skiff.isClimbing = false;
+    this.isMantling = false;
+    this.skiff.mantleProgress = 0;
+    this.charVelX = 0;
+    this.charVelZ = 0;
+
+    this.skiff.waterDepth = 0;
+    this.skiff.setLocomotionMode('onFoot', 0, 0, 2.95, Math.PI);
+    this.env.setReticle(0, 0, false);
+    this.sound.playFootstep('wood', false);
+    const msg = '🏡 Chào mừng vào Nhà Nông Trại Cối Xay Gió · Đi lên thảm cửa hoặc bấm E để ra sân!';
+    this.onMapTransition?.('farm-interior', msg);
+    this.onStateChanged?.();
+    return msg;
+  }
+
+  public exitFarmhouseInterior(): string {
+    this.cancelActiveCast();
+    this.activeMap = 'farm-world';
+    this.currentInsideHousePlot = 0;
+    this.doorCooldown = 1.1;
+    this.isSitting = false;
+    this.skiff.sitBlend = 0;
+    this.isCharJumping = false;
+    this.charJumpVy = 0;
+    this.jumpOffset = 0;
+    this.fallTime = 0;
+    this.skiff.isJumping = false;
+    this.skiff.fallTime = 0;
+    this.charVelX = 0;
+    this.charVelZ = 0;
+
+    const exit = this.farmWorld.getFarmhouseExitSpawn();
+    this.skiff.waterDepth = 0;
+    this.skiff.setLocomotionMode('onFoot', exit.x, exit.y, exit.z, exit.yaw);
+    this.sound.playFootstep('wood', false);
+    const msg = '🌾 Đã bước ra sân Nông Trại Xanh!';
+    this.onMapTransition?.('farm-world', msg);
+    this.onStateChanged?.();
+    return msg;
+  }
+
   public enterFarmWorld(customToast?: string): void {
     this.cancelActiveCast();
     this.activeMap = 'farm-world';
@@ -1505,7 +1570,9 @@ export class FishingController {
       this.env.setReticle(0, 0, false);
 
       if (this.doorCooldown <= 0) {
-        if (this.activeMap === 'farm-world' && this.farmWorld.isAtExitGate(pos.x, pos.z)) {
+        if (this.activeMap === 'farm-world' && !this.farmWorld.buildMode && this.farmWorld.isAtFarmhouseDoor(pos.x, pos.z)) {
+          this.enterFarmhouseInterior();
+        } else if (this.activeMap === 'farm-world' && this.farmWorld.isAtExitGate(pos.x, pos.z)) {
           this.exitFarmWorld();
         } else if (this.activeMap === 'city-world' && this.cityWorld.isAtExitGate(pos.x, pos.z)) {
           this.exitCityWorld();
@@ -1514,11 +1581,14 @@ export class FishingController {
       return;
     }
 
-    // Dedicated Villa Interior Map movement & exit door trigger!
+    // Dedicated Villa Interior & Farmhouse Interior Map movement & exit door trigger!
     if (this.isIndoors) {
       const nextX = pos.x + this.charVelX * dt;
       const nextZ = pos.z + this.charVelZ * dt;
-      const resolvedIn = this.villaInterior.resolveMovement(nextX, nextZ);
+      const resolvedIn =
+        this.activeMap === 'farm-interior'
+          ? this.farmhouseInterior.resolveMovement(nextX, nextZ)
+          : this.villaInterior.resolveMovement(nextX, nextZ);
 
       if (this.jumpCooldown > 0) this.jumpCooldown -= dt;
       let nextY = pos.y;
@@ -1569,9 +1639,13 @@ export class FishingController {
         this.prevStepCos = curCos;
       }
 
-      // Stepping onto the glowing exit mat returns smoothly to the outdoor lake map!
-      if (this.doorCooldown <= 0 && this.villaInterior.isAtExitDoor(pos.x, pos.z)) {
-        this.exitVillaInterior();
+      // Stepping onto the glowing exit mat returns smoothly outside!
+      if (this.doorCooldown <= 0) {
+        if (this.activeMap === 'farm-interior' && this.farmhouseInterior.isAtExitDoor(pos.x, pos.z)) {
+          this.exitFarmhouseInterior();
+        } else if (this.activeMap === 'villa-interior' && this.villaInterior.isAtExitDoor(pos.x, pos.z)) {
+          this.exitVillaInterior();
+        }
       }
       return;
     }

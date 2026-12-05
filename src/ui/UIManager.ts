@@ -359,13 +359,19 @@ export class UIManager {
 
     const locoMode = this.controller.getLocomotionMode();
     const isIndoors = this.controller.isIndoors;
+    const isFarmInterior = this.controller.activeMap === 'farm-interior';
+    const isFarmWorld = this.controller.activeMap === 'farm-world';
     const isOffBoat = locoMode !== 'boating';
     this.btnEmbarkEl.classList.toggle('active-gold', isOffBoat);
-    this.btnEmbarkEl.innerHTML = isIndoors
-      ? `${ICONS.walk}<span>Ra ngoài (E)</span>`
-      : isOffBoat
-        ? `${ICONS.boat}<span>Lên thuyền (E)</span>`
-        : `${ICONS.walk}<span>Xuống thuyền (E)</span>`;
+    this.btnEmbarkEl.innerHTML = isFarmInterior
+      ? `${ICONS.walk}<span>Ra sân (E)</span>`
+      : isIndoors
+        ? `${ICONS.walk}<span>Ra ngoài (E)</span>`
+        : isFarmWorld
+          ? `${ICONS.walk}<span>Vào nhà (E)</span>`
+          : isOffBoat
+            ? `${ICONS.boat}<span>Lên thuyền (E)</span>`
+            : `${ICONS.walk}<span>Xuống thuyền (E)</span>`;
 
     const showReplay = this.controller.hasReplayAvailable();
     this.btnReplayEl.style.display = showReplay ? 'inline-flex' : 'none';
@@ -378,10 +384,16 @@ export class UIManager {
     // Replay top banner
     this.replayBannerEl.classList.toggle('visible', mode === 'replay');
 
-    // Bottom-left control hint (updates dynamically for Private Home vs Boating vs Walking vs Swimming!)
-    if (isIndoors) {
+    // Bottom-left control hint (updates dynamically for Farmhouse, Private Home, Farm, Boating, Walking, Swimming!)
+    if (isFarmInterior) {
+      this.hintPillEl.textContent =
+        '🏡 Nhà Nông Trại · WASD đi bộ · F ngồi nghỉ · C Tủ đồ · Đi lên thảm cửa hoặc bấm E để ra sân nông trại';
+    } else if (isIndoors) {
       this.hintPillEl.textContent =
         '🏠 Nhà riêng · WASD đi bộ · F ngồi sofa · C Tủ đồ · Đi ra cửa hoặc bấm E để ra hồ câu cá';
+    } else if (isFarmWorld) {
+      this.hintPillEl.textContent =
+        '🌾 Nông Trại · Click luống đất trồng/thu hoạch · B Sửa Nông Trại · Bước lên thềm Nhà Cối Xay Gió để vào nhà';
     } else if (locoMode === 'swimming') {
       this.hintPillEl.textContent =
         'WASD bơi · Shift bơi nhanh · Bơi vào cầu tàu / bờ để đi bộ · E lên thuyền';

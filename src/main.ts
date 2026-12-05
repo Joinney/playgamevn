@@ -19,6 +19,7 @@ import { CoveEnvironment } from './world/CoveEnvironment';
 import { CovePostProcessor } from './world/PostProcessing';
 import { SkiffAndAngler } from './world/SkiffAndAngler';
 import { VillaInteriorScene } from './world/VillaInteriorScene';
+import { FarmhouseInteriorScene } from './world/FarmhouseInteriorScene';
 import { FarmWorldScene } from './world/FarmWorldScene';
 import { CityWorldScene } from './world/CityWorldScene';
 import { WaterVFX } from './world/WaterVFX';
@@ -57,6 +58,7 @@ const waveSim = new WaveSimulation();
 const vfx = new WaterVFX(scene);
 const env = new CoveEnvironment(scene, vfx, waveSim);
 const villaInterior = new VillaInteriorScene(scene);
+const farmhouseInterior = new FarmhouseInteriorScene(scene);
 const farmWorld = new FarmWorldScene(scene);
 const cityWorld = new CityWorldScene(scene);
 const skiff = new SkiffAndAngler(scene);
@@ -72,6 +74,7 @@ const controller = new FishingController(
   waveSim,
   sound,
   villaInterior,
+  farmhouseInterior,
   farmWorld,
   cityWorld
 );
@@ -334,6 +337,10 @@ mapManager.registerMap({
   onEnter: () => {
     env.group.visible = true;
     env.setOutdoorLightsVisible(true);
+    villaInterior.setActive(false);
+    farmhouseInterior.setActive(false);
+    farmWorld.setActive(false);
+    cityWorld.setActive(false);
     skiff.boatGroup.visible = controller.boatSummoned;
     wildlife.group.visible = true;
     vfx.group.visible = true;
@@ -418,6 +425,7 @@ mapManager.registerMap({
     wildlife.group.visible = false;
     vfx.group.visible = false;
     farmWorld.setActive(true);
+    farmhouseInterior.setActive(false);
     farmHud.setVisible(true);
     void syncFarmDataLive(false);
     remotePlayers.group.visible = true;
@@ -445,6 +453,38 @@ mapManager.registerMap({
       farmHud.tickProximityAndTimers(focus.x, focus.z);
     }
     sound.updateAmbience(dt, controller.tod, controller.weather, 0);
+  }
+});
+
+const farmhouseBgColor = new THREE.Color(0x2b221b);
+
+mapManager.registerMap({
+  id: 'farm-interior',
+  onEnter: () => {
+    env.group.visible = false;
+    env.setOutdoorLightsVisible(false);
+    villaInterior.setActive(false);
+    farmWorld.setActive(false);
+    cityWorld.setActive(false);
+    farmHud.setVisible(false);
+    skiff.boatGroup.visible = false;
+    wildlife.group.visible = false;
+    vfx.group.visible = false;
+    farmhouseInterior.setActive(true);
+    remotePlayers.group.visible = true;
+    (scene.background as THREE.Color).copy(farmhouseBgColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) fog.density = 0;
+  },
+  onExit: () => {
+    farmhouseInterior.setActive(false);
+  },
+  onUpdate: (dt, elapsed) => {
+    farmhouseInterior.update(elapsed);
+    (scene.background as THREE.Color).copy(farmhouseBgColor);
+    const fog = scene.fog as THREE.FogExp2 | null;
+    if (fog) fog.density = 0;
+    sound.updateAmbience(dt, controller.tod, 'clear', 0);
   }
 });
 
@@ -482,7 +522,12 @@ mapManager.registerMap({
 function syncBrowserUrlForMap(mapId: GameMapId): void {
   try {
     const search = window.location.search || '';
-    const wantPath = mapId === 'farm-world' ? '/nongtrai' : mapId === 'city-world' ? '/thanhpho' : '/';
+    const wantPath =
+      mapId === 'farm-world' || mapId === 'farm-interior'
+        ? '/nongtrai'
+        : mapId === 'city-world'
+          ? '/thanhpho'
+          : '/';
     if (window.location.pathname !== wantPath) {
       window.history.pushState({ mapId }, '', `${wantPath}${search}`);
     }
@@ -493,12 +538,12 @@ function syncBrowserUrlForMap(mapId: GameMapId): void {
 
 window.addEventListener('popstate', () => {
   const path = window.location.pathname.toLowerCase();
-  if (path.startsWith('/nongtrai') && controller.activeMap !== 'farm-world') {
+  if (path.startsWith('/nongtrai') && controller.activeMap !== 'farm-world' && controller.activeMap !== 'farm-interior') {
     controller.enterFarmWorld();
   } else if (path.startsWith('/thanhpho') && controller.activeMap !== 'city-world') {
     controller.enterCityWorld();
   } else if (!path.startsWith('/nongtrai') && !path.startsWith('/thanhpho')) {
-    if (controller.activeMap === 'farm-world') controller.exitFarmWorld();
+    if (controller.activeMap === 'farm-world' || controller.activeMap === 'farm-interior') controller.exitFarmWorld();
     else if (controller.activeMap === 'city-world') controller.exitCityWorld();
   }
 });
@@ -510,7 +555,8 @@ controller.onMapTransition = (mapId: GameMapId, message: string) => {
   // Snap BOTH camera lookAt and camera position cleanly so there is zero swoop/flash across maps!
   const focus = skiff.getActiveFocusWorldPos();
   camLookTarget.set(focus.x, focus.y, focus.z);
-  const snapDist = BASE_CAM_DIST * targetUserZoom * (mapId === 'villa-interior' ? 0.72 : 1.0);
+  const snapDist =
+    BASE_CAM_DIST * targetUserZoom * (mapId === 'villa-interior' || mapId === 'farm-interior' ? 0.72 : 1.0);
   camera.position.set(
     focus.x + Math.sin(currentOrbitYaw) * Math.cos(currentOrbitPitch) * snapDist,
     focus.y + Math.sin(currentOrbitPitch) * snapDist,
@@ -755,7 +801,7 @@ let targetUserZoom = 1.0;
 let currentUserZoom = 1.0;
 const MIN_ZOOM = 0.085; // Extreme face portrait & macro wildlife inspection view
 function getMaxZoom(): number {
-  if (controller.activeMap === 'villa-interior') return 2.2;
+  if (controller.activeMap === 'villa-interior' || controller.activeMap === 'farm-interior') return 2.2;
   return 4.8; // Grand panoramic view across the entire lake, waterfall & village
 }
 
