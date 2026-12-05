@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TimeOfDay } from '../types';
+import { DetailedAnimal, FarmAnimalsFactory } from './FarmAnimalsBuilder';
 
 export interface FarmPenBoxCollider {
   cx: number;
@@ -14,334 +15,287 @@ export interface FarmPenCircleCollider {
   r: number;
 }
 
-type EmoteKind = 'note' | 'moon' | 'carrot' | 'heart';
+// ============================================================================
+// PAINTERLY STORYBOOK CANVAS TEXTURES (ROOF TILES, WATER, WOOD, STRAW, MEADOW)
+// ============================================================================
 
-interface CuteAnimal {
-  group: THREE.Group;
-  kind: 'cow' | 'pig' | 'duck' | 'sheep' | 'capy';
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-  targetX: number;
-  targetZ: number;
-  speed: number;
-  pauseTimer: number;
-  phase: number;
-  head?: THREE.Object3D;
-  tail?: THREE.Object3D;
-  legs: THREE.Object3D[];
-  bubble: THREE.Sprite;
-  bubbleBaseY: number;
-  bubbleTimer: number;
-  bubbleVisible: boolean;
-}
-
-function createEmoteBubbleTexture(kind: EmoteKind): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 128, 128);
-
-  // Soft white speech bubble circle + tiny pointer tail
-  ctx.save();
-  ctx.shadowColor = 'rgba(30, 41, 59, 0.25)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
-  ctx.fillStyle = '#fffef9';
-  ctx.beginPath();
-  ctx.arc(64, 56, 40, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(46, 88);
-  ctx.lineTo(36, 110);
-  ctx.lineTo(64, 94);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  if (kind === 'note') {
-    ctx.fillStyle = '#65d16e';
-    ctx.strokeStyle = '#43b84d';
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.ellipse(54, 70, 10, 8, -0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(62, 68);
-    ctx.lineTo(62, 36);
-    ctx.lineTo(80, 42);
-    ctx.lineTo(80, 52);
-    ctx.lineTo(62, 46);
-    ctx.stroke();
-    ctx.fill();
-  } else if (kind === 'moon') {
-    ctx.fillStyle = '#8b83d6';
-    ctx.beginPath();
-    ctx.arc(66, 56, 19, 0.35 * Math.PI, 1.75 * Math.PI, false);
-    ctx.arc(74, 51, 15, 1.68 * Math.PI, 0.42 * Math.PI, true);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#fde047';
-    ctx.beginPath();
-    ctx.arc(79, 44, 4, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (kind === 'carrot') {
-    ctx.save();
-    ctx.translate(64, 58);
-    ctx.rotate(0.45);
-    ctx.fillStyle = '#f97316';
-    ctx.beginPath();
-    ctx.moveTo(-11, -12);
-    ctx.quadraticCurveTo(0, -18, 11, -12);
-    ctx.lineTo(2, 22);
-    ctx.quadraticCurveTo(0, 26, -2, 22);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#4ade80';
-    ctx.beginPath();
-    ctx.ellipse(-6, -18, 4, 9, -0.4, 0, Math.PI * 2);
-    ctx.ellipse(0, -20, 4, 10, 0, 0, Math.PI * 2);
-    ctx.ellipse(6, -18, 4, 9, 0.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  } else {
-    ctx.fillStyle = '#fb7185';
-    ctx.beginPath();
-    ctx.moveTo(64, 76);
-    ctx.bezierCurveTo(38, 60, 38, 36, 53, 36);
-    ctx.bezierCurveTo(60, 36, 64, 43, 64, 46);
-    ctx.bezierCurveTo(64, 43, 68, 36, 75, 36);
-    ctx.bezierCurveTo(90, 36, 90, 60, 64, 76);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function createCowSpotTexture(): THREE.CanvasTexture {
+function createSunlitMeadowGlowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 256;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
-  // Warm creamy-white plush base
-  ctx.fillStyle = '#fffdf7';
-  ctx.fillRect(0, 0, 512, 256);
-
-  // Smooth organic chocolate-charcoal cow patches (painted flat, zero bumpy spheres!)
-  ctx.fillStyle = '#332824';
-  const blobs: [number, number, number, number, number][] = [
-    [95, 95, 68, 46, 0.25],
-    [145, 130, 48, 36, -0.2],
-    [290, 82, 74, 48, -0.3],
-    [340, 128, 52, 38, 0.2],
-    [445, 110, 58, 44, 0.15],
-    [40, 160, 42, 30, -0.15],
-    [220, 175, 45, 32, 0.1]
-  ];
-  for (const [x, y, rx, ry, rot] of blobs) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rot);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
+  ctx.clearRect(0, 0, 512, 512);
+  const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 250);
+  grad.addColorStop(0, 'rgba(176, 224, 96, 0.52)');
+  grad.addColorStop(0.55, 'rgba(146, 208, 84, 0.34)');
+  grad.addColorStop(0.85, 'rgba(122, 188, 72, 0.12)');
+  grad.addColorStop(1, 'rgba(122, 188, 72, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
   return tex;
 }
 
-function createCowHeadTexture(): THREE.CanvasTexture {
+function createCreamWoodTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fffdf7';
+  ctx.fillStyle = '#f3e9d2';
   ctx.fillRect(0, 0, 256, 256);
-  // Cute forehead patch on one side (just like the cow in the video!)
-  ctx.fillStyle = '#332824';
-  ctx.beginPath();
-  ctx.ellipse(90, 92, 56, 46, -0.25, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(195, 85, 36, 28, 0.3, 0, Math.PI * 2);
-  ctx.fill();
+  for (let i = 0; i < 42; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(196, 172, 134, 0.22)' : 'rgba(255, 252, 244, 0.28)';
+    ctx.fillRect(0, (i * 19) % 256, 256, 4 + (i % 5));
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createTerracottaRoofTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#d4623b';
+  ctx.fillRect(0, 0, 256, 256);
+  const rows = 8;
+  const cols = 8;
+  const rh = 256 / rows;
+  const cw = 256 / cols;
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const ox = (r % 2) * (cw * 0.5);
+      const x = (col * cw + ox) % 256;
+      const y = r * rh;
+      ctx.fillStyle = (r + col) % 3 === 0 ? '#de7149' : (r + col) % 3 === 1 ? '#c85832' : '#d6643c';
+      ctx.beginPath();
+      ctx.roundRect(x - 1, y + 1, cw - 2, rh - 3, [0, 0, 10, 10]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(98, 34, 16, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSparklingWaterTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 256, 256);
+  g.addColorStop(0, '#72dcf6');
+  g.addColorStop(0.5, '#59cae8');
+  g.addColorStop(1, '#7ce3fa');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 12; i++) {
+    const x = (i * 53) % 220 + 18;
+    const y = (i * 71) % 220 + 18;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 22 + (i % 14), 8 + (i % 6), 0.3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createWovenStrawTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#e5be65';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 95; i++) {
+    ctx.strokeStyle = i % 3 === 0 ? '#f4d986' : i % 3 === 1 ? '#cca046' : '#dbb256';
+    ctx.lineWidth = 3;
+    const y = (i * 11) % 256;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y + ((i % 5) - 2) * 3);
+    ctx.stroke();
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSunbeamTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, 'rgba(255, 246, 200, 0.24)');
+  g.addColorStop(0.55, 'rgba(255, 242, 185, 0.11)');
+  g.addColorStop(1, 'rgba(255, 242, 185, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 512);
+  // Soft horizontal fade at left/right edges
+  const mask = ctx.createLinearGradient(0, 0, 256, 0);
+  mask.addColorStop(0, 'rgba(0,0,0,1)');
+  mask.addColorStop(0.25, 'rgba(0,0,0,0)');
+  mask.addColorStop(0.75, 'rgba(0,0,0,0)');
+  mask.addColorStop(1, 'rgba(0,0,0,1)');
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = mask;
+  ctx.fillRect(0, 0, 256, 512);
+  const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
   return tex;
 }
 
 /**
  * Storybook Cozy Animal Pasture (`FarmLivestockManager`):
- * One spacious, lush sunlit green meadow right in the heart of `/nongtrai`:
- * - Low cream-ivory wooden ranch fence with warm corner lanterns
- * - Storybook Windmill Cottage (terracotta roof, glowing arched windows, spinning wooden sails)
- *   + striped-awning stand + wooden flower cart brimming with sunflowers & daisies
- * - Wooden hay-rack feeder (left), pale-stone sky-blue water troughs (right), straw mats & wildflowers
- * - All ultra-chibi plush animals living together: chubby dairy cows, pastel-pink piggies,
- *   fluffy cloud sheep, snow-white ducks & cinnamon-brown capybara/calves with floating emote bubbles!
+ * Recreates the warm sunlit pastoral meadow from the reference videos:
+ * - Seamless radial sunlit meadow + 400+ 3D grass blades & wildflowers
+ * - Chunky cream-ivory wooden ranch fence + stone lantern bollard + barrel
+ * - Fairytale Windmill Cottage (terracotta tiled roof, arched brick door, glowing mullioned
+ *   windows, flower boxes, attached round windmill tower with wooden-lattice cloth sails)
+ * - Striped-awning stand with veggie crates + TWO sunflower/daisy wooden carts
+ * - X-legged slatted wooden hay feeder (left), sparkling stone blue water troughs (right),
+ *   woven golden straw mats, giant gnarled flared-root trees, diagonal sunbeams & fireflies
+ * - 7 ultra-detailed sculpted chibi animals (Cow w/ cowbell, Caramel-faced Sheep, Piggy,
+ *   White Hen w/ red comb, Zen Capybara, White Bunny & Cream Alpaca) + floating emote bubbles!
  */
 export class FarmLivestockManager {
-  private readonly animals: CuteAnimal[] = [];
+  private readonly factory = new FarmAnimalsFactory();
+  private readonly animals: DetailedAnimal[] = [];
   private readonly glowMats: THREE.MeshStandardMaterial[] = [];
-  private readonly emoteMaterials: THREE.SpriteMaterial[] = [];
   private cottageWindmillHub!: THREE.Group;
   private cottageLight!: THREE.PointLight;
+  private waterTex!: THREE.CanvasTexture;
   private fireflies!: THREE.Points;
+  private sunbeamsGroup!: THREE.Group;
 
   constructor(
     private readonly parent: THREE.Group,
     private readonly boxColliders: FarmPenBoxCollider[],
     private readonly circleColliders: FarmPenCircleCollider[]
   ) {
-    const kinds: EmoteKind[] = ['note', 'moon', 'carrot', 'heart'];
-    for (const k of kinds) {
-      this.emoteMaterials.push(
-        new THREE.SpriteMaterial({
-          map: createEmoteBubbleTexture(k),
-          transparent: true,
-          depthWrite: false
-        })
-      );
-    }
+    this.buildSeamlessMeadowAndFence();
+    this.buildWindmillCottageAndStall();
+    this.buildFlowerCartsAndProps();
+    this.buildGnarledTreesAndBoulders();
+    this.buildSunbeamsAndFireflies();
+    this.spawnAllAnimals();
+  }
 
-    this.buildStorybookPasture();
-    this.buildWindmillCottage();
-    this.buildPasturePropsAndTrees();
-    this.buildFireflies();
-    this.spawnAllCuteAnimals();
+  public getAnimalColliders(): FarmPenCircleCollider[] {
+    return this.animals.map((a) => ({
+      x: a.group.position.x,
+      z: a.group.position.z,
+      r: a.radius * 0.82
+    }));
   }
 
   public update(dt: number, elapsed: number, tod: TimeOfDay, isRain: boolean): void {
     const safeDt = Math.min(dt, 0.05);
 
     if (this.cottageWindmillHub) {
-      this.cottageWindmillHub.rotation.z -= safeDt * (isRain ? 1.05 : 0.55);
+      this.cottageWindmillHub.rotation.z -= safeDt * (isRain ? 1.05 : 0.48);
+    }
+
+    if (this.waterTex) {
+      this.waterTex.offset.x = (elapsed * 0.04) % 1;
+      this.waterTex.offset.y = Math.sin(elapsed * 0.6) * 0.03;
     }
 
     const isNight = tod === 'starlight';
     const isWarm = tod === 'golden' || tod === 'dawn';
-    const targetGlow = isNight ? 2.1 : isWarm ? 1.35 : 0.45;
+    const targetGlow = isNight ? 2.2 : isWarm ? 1.4 : 0.48;
     for (const mat of this.glowMats) {
       mat.emissiveIntensity += (targetGlow - mat.emissiveIntensity) * Math.min(1, safeDt * 4);
     }
     if (this.cottageLight) {
-      const targetLight = isNight ? 3.2 : isWarm ? 1.6 : 0.3;
+      const targetLight = isNight ? 3.8 : isWarm ? 1.9 : 0.35;
       this.cottageLight.intensity += (targetLight - this.cottageLight.intensity) * Math.min(1, safeDt * 4);
     }
     if (this.fireflies) {
       this.fireflies.visible = isNight || isWarm;
       if (this.fireflies.visible) {
-        this.fireflies.position.y = Math.sin(elapsed * 1.4) * 0.18;
-        this.fireflies.rotation.y = elapsed * 0.04;
+        this.fireflies.position.y = Math.sin(elapsed * 1.4) * 0.22;
+        this.fireflies.rotation.y = elapsed * 0.045;
       }
     }
-
-    for (const a of this.animals) {
-      // Floating emote bubble cycle
-      a.bubbleTimer -= safeDt;
-      if (a.bubbleTimer <= 0) {
-        a.bubbleVisible = !a.bubbleVisible;
-        if (a.bubbleVisible) {
-          a.bubble.material = this.emoteMaterials[Math.floor(Math.random() * this.emoteMaterials.length)];
-          a.bubbleTimer = 3.4 + Math.random() * 2.8;
-        } else {
-          a.bubbleTimer = 2.8 + Math.random() * 4.5;
-        }
-      }
-      const targetScale = a.bubbleVisible ? 0.92 : 0.001;
-      const nextScale = a.bubble.scale.x + (targetScale - a.bubble.scale.x) * Math.min(1, safeDt * 8.5);
-      a.bubble.scale.set(nextScale, nextScale, 1);
-      a.bubble.visible = nextScale > 0.03;
-      a.bubble.position.y = a.bubbleBaseY + Math.sin(elapsed * 3.0 + a.phase) * 0.09;
-
-      if (a.pauseTimer > 0) {
-        a.pauseTimer -= safeDt;
-        const breath = 1 + Math.sin(elapsed * 2.5 + a.phase) * 0.03;
-        a.group.scale.set(1 / Math.sqrt(breath), breath, 1 / Math.sqrt(breath));
-        if (a.head) {
-          if (a.kind === 'duck') {
-            a.head.rotation.x = 0.15 + Math.max(0, Math.sin(elapsed * 6.0 + a.phase)) * 0.32;
-          } else {
-            a.head.rotation.x = 0.22 + Math.sin(elapsed * 1.8 + a.phase) * 0.11;
-          }
-        }
-        if (a.tail) a.tail.rotation.z = Math.sin(elapsed * 4.2 + a.phase) * 0.26;
-        for (const leg of a.legs) leg.rotation.x *= 0.84;
-        a.group.position.y = 0;
-        a.group.rotation.z *= 0.85;
-        if (a.pauseTimer <= 0) {
-          a.targetX = a.minX + Math.random() * (a.maxX - a.minX);
-          a.targetZ = a.minZ + Math.random() * (a.maxZ - a.minZ);
-        }
-        continue;
-      }
-
-      a.group.scale.set(1, 1, 1);
-      const dx = a.targetX - a.group.position.x;
-      const dz = a.targetZ - a.group.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 0.28) {
-        a.pauseTimer = 2.2 + Math.random() * 3.5;
-        continue;
-      }
-
-      const desiredYaw = Math.atan2(dx, dz);
-      let diff = desiredYaw - a.group.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      a.group.rotation.y += diff * Math.min(1, safeDt * 4.5);
-
-      const step = Math.min(dist, a.speed * safeDt);
-      a.group.position.x += (dx / dist) * step;
-      a.group.position.z += (dz / dist) * step;
-
-      const strideFreq = a.kind === 'duck' ? 11.0 : a.kind === 'pig' ? 8.6 : 6.2;
-      const swing = Math.sin(elapsed * strideFreq + a.phase);
-      if (a.legs.length >= 4) {
-        a.legs[0].rotation.x = swing * 0.35;
-        a.legs[1].rotation.x = -swing * 0.35;
-        a.legs[2].rotation.x = -swing * 0.35;
-        a.legs[3].rotation.x = swing * 0.35;
-      } else if (a.legs.length === 2) {
-        a.legs[0].rotation.x = swing * 0.45;
-        a.legs[1].rotation.x = -swing * 0.45;
-      }
-      if (a.head) a.head.rotation.x = Math.sin(elapsed * strideFreq * 0.5 + a.phase) * 0.07;
-      if (a.tail) a.tail.rotation.z = Math.sin(elapsed * 5.2 + a.phase) * 0.32;
-      // Super cute plushie waddle & bounce
-      a.group.position.y = Math.abs(swing) * (a.kind === 'duck' || a.kind === 'sheep' ? 0.08 : 0.045);
-      a.group.rotation.z = swing * (a.kind === 'duck' ? 0.11 : 0.05);
+    if (this.sunbeamsGroup) {
+      this.sunbeamsGroup.visible = !isNight && !isRain;
     }
+
+    this.factory.updateAnimals(this.animals, safeDt, elapsed);
   }
 
-  private buildStorybookPasture(): void {
-    // Low cream-white painted wooden fence framing the big central meadow:
-    // x in [-13.5, 13.5], z in [-7.5, 11.5], wide open South entrance at x in [-2.6, 2.6], z = 11.5
-    const postMat = new THREE.MeshStandardMaterial({ color: 0xf6efdc, roughness: 0.78 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0xeee4ca, roughness: 0.8 });
-
-    // Soft bright sunlit meadow grass inside the pasture
-    const meadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(26.8, 18.8),
-      new THREE.MeshStandardMaterial({ color: 0x86cc52, roughness: 0.96 })
+  private buildSeamlessMeadowAndFence(): void {
+    // 1. Soft radial sunlit meadow highlight blended seamlessly into the surrounding grass (ZERO rectangular seam!)
+    const sunGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(34, 26),
+      new THREE.MeshBasicMaterial({
+        map: createSunlitMeadowGlowTexture(),
+        transparent: true,
+        depthWrite: false
+      })
     );
-    meadow.rotation.x = -Math.PI / 2;
-    meadow.position.set(0, 0.015, 2.0);
-    meadow.receiveShadow = true;
-    this.parent.add(meadow);
+    sunGlow.rotation.x = -Math.PI / 2;
+    sunGlow.position.set(0, 0.018, 2.0);
+    this.parent.add(sunGlow);
+
+    // 2. Delicate white daisies & sunny yellow buttercups clustered softly across the sunlit meadow
+    //    (NO spiky dark grass cones! And keep clear of straw mats & troughs!)
+    const dummy = new THREE.Object3D();
+    const flowerCount = 135;
+    const petalGeo = new THREE.SphereGeometry(0.082, 7, 5);
+    petalGeo.scale(1.3, 0.35, 1.3);
+    const flowerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const flowers = new THREE.InstancedMesh(petalGeo, flowerMat, flowerCount);
+    const fCol = new THREE.Color();
+    const palette = [0xffffff, 0xfff8dc, 0xfef08a, 0xfde047, 0xffd6e7];
+    let placed = 0;
+    for (let i = 0; i < 240 && placed < flowerCount; i++) {
+      const rx = ((Math.sin(i * 39.17 + 4.1) * 29173.3) % 1 + 1) % 1;
+      const rz = ((Math.sin(i * 91.53 + 2.3) * 19283.7) % 1 + 1) % 1;
+      const fx = (rx - 0.5) * 24.5;
+      const fz = 2.0 + (rz - 0.5) * 17.5;
+      // Avoid straw mats, hay feeder & water troughs so flowers never poke through props
+      if (fx < -7.5 && Math.abs(fz - 0.2) < 2.6) continue;
+      if (fx > 8.2 && Math.abs(fz - 3.8) < 2.4) continue;
+      if (Math.hypot(fx - 5.8, fz - 7.8) < 1.3) continue;
+      if (Math.hypot(fx + 8.8, fz - 6.2) < 1.3 || Math.hypot(fx + 4.6, fz - 8.2) < 1.3 || Math.hypot(fx - 3.8, fz + 2.6) < 1.3) continue;
+      dummy.position.set(fx, 0.055, fz);
+      dummy.rotation.set(0, rx * Math.PI, 0);
+      const sc = 0.72 + (placed % 4) * 0.16;
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      flowers.setMatrixAt(placed, dummy.matrix);
+      fCol.setHex(palette[placed % palette.length]);
+      flowers.setColorAt(placed, fCol);
+      placed++;
+    }
+    flowers.count = placed;
+    flowers.instanceMatrix.needsUpdate = true;
+    if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
+    this.parent.add(flowers);
+
+    // 3. Hand-crafted cream-ivory wooden ranch fence framing the big open pasture
+    const woodTex = createCreamWoodTexture();
+    const postMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xf9f3e3, roughness: 0.80 });
+    const railMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xf1e6cc, roughness: 0.82 });
 
     const addFenceSpan = (x1: number, z1: number, x2: number, z2: number) => {
       const dx = x2 - x1;
@@ -352,11 +306,12 @@ export class FarmLivestockManager {
       const mz = (z1 + z2) * 0.5;
       const yaw = Math.atan2(dx, dz);
 
-      for (const ry of [0.34, 0.70]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.11, len), railMat);
+      for (const ry of [0.36, 0.74]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, len), railMat);
         rail.position.set(mx, ry, mz);
         rail.rotation.y = yaw;
         rail.castShadow = true;
+        rail.receiveShadow = true;
         this.parent.add(rail);
       }
 
@@ -365,23 +320,25 @@ export class FarmLivestockManager {
         const t = i / (posts - 1);
         const px = x1 + dx * t;
         const pz = z1 + dz * t;
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.96, 0.18), postMat);
-        post.position.set(px, 0.48, pz);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.20, 1.02, 0.20), postMat);
+        post.position.set(px, 0.51, pz);
         post.castShadow = true;
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.22), postMat);
-        cap.position.set(px, 0.98, pz);
+        post.receiveShadow = true;
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.24), postMat);
+        cap.position.set(px, 1.04, pz);
         this.parent.add(post, cap);
       }
 
       if (Math.abs(dx) >= Math.abs(dz)) {
-        this.boxColliders.push({ cx: mx, cz: mz, hx: len * 0.5 + 0.08, hz: 0.18 });
+        this.boxColliders.push({ cx: mx, cz: mz, hx: len * 0.5 + 0.14, hz: 0.30 });
       } else {
-        this.boxColliders.push({ cx: mx, cz: mz, hx: 0.18, hz: len * 0.5 + 0.08 });
+        this.boxColliders.push({ cx: mx, cz: mz, hx: 0.30, hz: len * 0.5 + 0.14 });
       }
     };
 
-    // North back fence
-    addFenceSpan(-13.5, -7.5, 13.5, -7.5);
+    // North fence (with small cozy cottage gate gap at x: 1.5..4.2 facing the windmill cottage!)
+    addFenceSpan(-13.5, -7.5, 1.5, -7.5);
+    addFenceSpan(4.2, -7.5, 13.5, -7.5);
     // West & East fences
     addFenceSpan(-13.5, -7.5, -13.5, 11.5);
     addFenceSpan(13.5, -7.5, 13.5, 11.5);
@@ -389,324 +346,439 @@ export class FarmLivestockManager {
     addFenceSpan(-13.5, 11.5, -2.6, 11.5);
     addFenceSpan(2.6, 11.5, 13.5, 11.5);
 
-    // Warm glowing lanterns on the entrance gate posts & back fence corners
-    const addPostLantern = (x: number, y: number, z: number) => {
-      const capMat = new THREE.MeshStandardMaterial({ color: 0x5c4636, roughness: 0.75 });
+    // Warm glowing lanterns on fence posts + cute stone pedestal lantern beside back gate!
+    const addLantern = (x: number, y: number, z: number) => {
+      const capMat = new THREE.MeshStandardMaterial({ color: 0x5c4636, roughness: 0.78 });
       const glowMat = new THREE.MeshStandardMaterial({
         color: 0xfff5cc,
         emissive: 0xffb347,
-        emissiveIntensity: 0.7,
-        roughness: 0.25
+        emissiveIntensity: 0.75,
+        roughness: 0.22
       });
       this.glowMats.push(glowMat);
       const lg = new THREE.Group();
       lg.position.set(x, y, z);
-      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.10, 0.24, 8), glowMat);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.13, 8), capMat);
-      roof.position.y = 0.17;
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 8), capMat);
-      base.position.y = -0.13;
+      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.10, 0.26, 8), glowMat);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.14, 8), capMat);
+      roof.position.y = 0.18;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 8), capMat);
+      base.position.y = -0.14;
       lg.add(glass, roof, base);
       this.parent.add(lg);
     };
 
-    addPostLantern(-2.6, 1.18, 11.5);
-    addPostLantern(2.6, 1.18, 11.5);
-    addPostLantern(-13.5, 1.18, -7.5);
-    addPostLantern(13.5, 1.18, -7.5);
-    addPostLantern(0.0, 1.18, -7.5);
+    addLantern(-2.6, 1.24, 11.5);
+    addLantern(2.6, 1.24, 11.5);
+    addLantern(1.5, 1.24, -7.5);
+    addLantern(4.2, 1.24, -7.5);
+    addLantern(-13.5, 1.24, -7.5);
+    addLantern(13.5, 1.24, -7.5);
   }
 
-  private buildWindmillCottage(): void {
-    // Storybook Cream Cottage + Terracotta Roof + Warm Glowing Windows + Spinning Windmill right behind pasture!
-    const stuccoMat = new THREE.MeshStandardMaterial({ color: 0xfbf5e6, roughness: 0.82 });
-    const trimWoodMat = new THREE.MeshStandardMaterial({ color: 0xa66f42, roughness: 0.8 });
-    const roofTileMat = new THREE.MeshStandardMaterial({ color: 0xdd6b42, roughness: 0.68 });
-    const roofTrimMat = new THREE.MeshStandardMaterial({ color: 0xf6eedb, roughness: 0.75 });
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6d3cb, roughness: 0.88 });
+  private buildWindmillCottageAndStall(): void {
+    // Faithful Storybook Windmill Cottage from Video 2 (00:00..00:08) right behind the pasture!
+    const stuccoMat = new THREE.MeshStandardMaterial({ color: 0xfbf4e4, roughness: 0.84 });
+    const trimWoodMat = new THREE.MeshStandardMaterial({ color: 0x9c653b, roughness: 0.80 });
+    const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.84 });
+    const roofTileMat = new THREE.MeshStandardMaterial({ map: createTerracottaRoofTexture(), roughness: 0.72 });
+    const creamTrimMat = new THREE.MeshStandardMaterial({ color: 0xf7efe0, roughness: 0.76 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xcbd2d9, roughness: 0.88 });
+    const brickMat = new THREE.MeshStandardMaterial({ color: 0xc25b3f, roughness: 0.82 });
+    const sailCanvasMat = new THREE.MeshStandardMaterial({ color: 0xf9ebd0, roughness: 0.82, side: THREE.DoubleSide });
     const winGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xffefad,
-      emissive: 0xffa73b,
-      emissiveIntensity: 0.85,
-      roughness: 0.25
+      color: 0xffefb0,
+      emissive: 0xffa638,
+      emissiveIntensity: 0.9,
+      roughness: 0.22
     });
     this.glowMats.push(winGlowMat);
 
     const cottage = new THREE.Group();
-    cottage.position.set(5.2, 0, -13.2);
-    cottage.rotation.y = -0.22;
+    cottage.position.set(5.2, 0, -11.4);
+    cottage.rotation.y = -0.20;
 
-    // Main cozy house body
-    const baseStone = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.7, 5.6), stoneMat);
-    baseStone.position.y = 0.35;
+    // Stone foundation + cozy cream stucco cottage walls
+    const baseStone = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.8, 5.6), stoneMat);
+    baseStone.position.y = 0.4;
     baseStone.castShadow = true;
     const walls = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.6, 5.2), stuccoMat);
-    walls.position.y = 2.4;
+    walls.position.y = 2.5;
     walls.castShadow = true;
     walls.receiveShadow = true;
     cottage.add(baseStone, walls);
 
-    // Pitched terracotta-orange gable roof (2 slanted slabs + gable triangle)
-    const roofL = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.28, 6.1), roofTileMat);
-    roofL.position.set(-1.8, 5.25, 0);
-    roofL.rotation.z = 0.58;
+    // Timber corner posts & horizontal timber beam
+    for (const cx of [-3.18, 3.18]) {
+      for (const cz of [-2.58, 2.58]) {
+        const timber = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.7, 0.24), trimWoodMat);
+        timber.position.set(cx, 2.5, cz);
+        cottage.add(timber);
+      }
+    }
+
+    // Steep pitched terracotta tiled roof + thick cream bargeboard trim + gable wall
+    const roofL = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.30, 6.2), roofTileMat);
+    roofL.position.set(-1.82, 5.38, 0);
+    roofL.rotation.z = 0.60;
     roofL.castShadow = true;
-    const roofR = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.28, 6.1), roofTileMat);
-    roofR.position.set(1.8, 5.25, 0);
-    roofR.rotation.z = -0.58;
+    const roofR = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.30, 6.2), roofTileMat);
+    roofR.position.set(1.82, 5.38, 0);
+    roofR.rotation.z = -0.60;
     roofR.castShadow = true;
-    const gable = new THREE.Mesh(new THREE.ConeGeometry(4.55, 2.35, 4), stuccoMat);
+    const gable = new THREE.Mesh(new THREE.ConeGeometry(4.55, 2.45, 4), stuccoMat);
     gable.rotation.y = Math.PI * 0.25;
     gable.scale.set(1.0, 1.0, 0.82);
-    gable.position.y = 5.3;
-    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 6.2), roofTrimMat);
-    ridge.position.set(0, 6.38, 0);
-    cottage.add(roofL, roofR, gable, ridge);
+    gable.position.y = 5.45;
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 6.35), creamTrimMat);
+    ridge.position.set(0, 6.55, 0);
+    // Cute brick/stone chimney on right roof slope
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.2, 0.9), brickMat);
+    chimney.position.set(2.1, 6.1, -1.1);
+    chimney.castShadow = true;
+    const chimneyRim = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 1.1), creamTrimMat);
+    chimneyRim.position.set(2.1, 7.25, -1.1);
+    cottage.add(roofL, roofR, gable, ridge, chimney, chimneyRim);
 
-    // Warm glowing arched doorway + porch overhang
-    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.65, 2.35, 0.22), trimWoodMat);
-    doorFrame.position.set(0, 1.55, 2.64);
-    const doorGlow = new THREE.Mesh(new THREE.BoxGeometry(1.28, 2.02, 0.26), winGlowMat);
-    doorGlow.position.set(0, 1.55, 2.66);
-    const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.18, 1.15), roofTileMat);
-    porchRoof.position.set(0, 2.86, 3.02);
+    // Brick-framed arched wooden cottage door + warm porch canopy + stone steps!
+    const doorArch = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.45, 0.24), brickMat);
+    doorArch.position.set(0, 1.62, 2.64);
+    const doorWood = new THREE.Mesh(new THREE.BoxGeometry(1.42, 2.15, 0.28), darkWoodMat);
+    doorWood.position.set(0, 1.56, 2.67);
+    const doorWin = new THREE.Mesh(new THREE.CircleGeometry(0.32, 12), winGlowMat);
+    doorWin.position.set(0, 2.08, 2.83);
+    const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.22, 1.35), roofTileMat);
+    porchRoof.position.set(0, 3.05, 3.08);
     porchRoof.rotation.x = 0.28;
-    cottage.add(doorFrame, doorGlow, porchRoof);
+    porchRoof.castShadow = true;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.22, 1.2), stoneMat);
+    step.position.set(0, 0.11, 3.25);
+    cottage.add(doorArch, doorWood, doorWin, porchRoof, step);
 
-    // Glowing side windows + round attic window
+    // Glowing mullioned cottage windows + cute flower boxes filled with colorful blooms!
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x4ca64c, roughness: 0.8 });
+    const yellowBloom = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
+    const redBloom = new THREE.MeshStandardMaterial({ color: 0xf87171, roughness: 0.6 });
     for (const wx of [-2.05, 2.05]) {
-      const wf = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 0.18), trimWoodMat);
-      wf.position.set(wx, 2.25, 2.62);
-      const wg = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.92, 0.22), winGlowMat);
-      wg.position.set(wx, 2.25, 2.64);
-      cottage.add(wf, wg);
+      const wf = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.25, 0.18), trimWoodMat);
+      wf.position.set(wx, 2.32, 2.62);
+      const wg = new THREE.Mesh(new THREE.BoxGeometry(0.98, 1.0, 0.22), winGlowMat);
+      wg.position.set(wx, 2.32, 2.64);
+      // Cross mullions
+      const mV = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.02, 0.26), creamTrimMat);
+      mV.position.set(wx, 2.32, 2.65);
+      const mH = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.08, 0.26), creamTrimMat);
+      mH.position.set(wx, 2.32, 2.65);
+      // Flower box under window
+      const fbox = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.30, 0.38), trimWoodMat);
+      fbox.position.set(wx, 1.56, 2.80);
+      cottage.add(wf, wg, mV, mH, fbox);
+      for (let b = -2; b <= 2; b++) {
+        const bush = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), leafMat);
+        bush.position.set(wx + b * 0.24, 1.76, 2.82);
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), b % 2 === 0 ? yellowBloom : redBloom);
+        fl.position.set(wx + b * 0.24, 1.88, 2.85);
+        cottage.add(bush, fl);
+      }
     }
-    const atticFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.18, 14), trimWoodMat);
+
+    // Round glowing attic gable window
+    const atticFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.20, 14), trimWoodMat);
     atticFrame.rotation.x = Math.PI * 0.5;
-    atticFrame.position.set(0, 4.75, 2.58);
-    const atticGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.22, 14), winGlowMat);
+    atticFrame.position.set(0, 4.92, 2.58);
+    const atticGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.50, 0.24, 14), winGlowMat);
     atticGlow.rotation.x = Math.PI * 0.5;
-    atticGlow.position.set(0, 4.75, 2.60);
+    atticGlow.position.set(0, 4.92, 2.60);
     cottage.add(atticFrame, atticGlow);
 
-    // Windmill tower rising behind the cottage with spinning wooden sails!
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.95, 8.2, 10), stuccoMat);
-    tower.position.set(-1.35, 4.1, -2.6);
+    // Attached round Windmill Tower on the LEFT-FRONT side of cottage so sails are clearly visible from the pasture!
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 2.05, 6.4, 12), stuccoMat);
+    tower.position.set(-2.65, 3.2, 0.2);
     tower.castShadow = true;
-    const towerCap = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.7, 10), roofTileMat);
-    towerCap.position.set(-1.35, 9.0, -2.6);
+    const towerBand = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.62, 0.34, 12), trimWoodMat);
+    towerBand.position.set(-2.65, 5.5, 0.2);
+    const towerCap = new THREE.Mesh(new THREE.ConeGeometry(2.0, 1.9, 12), roofTileMat);
+    towerCap.position.set(-2.65, 7.35, 0.2);
     towerCap.castShadow = true;
-    cottage.add(tower, towerCap);
+    cottage.add(tower, towerBand, towerCap);
 
+    // Detailed 4-wing wooden-lattice cloth windmill sails mounted clearly on the front of the tower!
     this.cottageWindmillHub = new THREE.Group();
-    this.cottageWindmillHub.position.set(-1.35, 7.6, -1.15);
-    const hubCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.45, 10), trimWoodMat);
+    this.cottageWindmillHub.position.set(-2.65, 5.2, 1.85);
+    const hubCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.55, 12), darkWoodMat);
     hubCyl.rotation.x = Math.PI * 0.5;
     this.cottageWindmillHub.add(hubCyl);
-    const sailMat = new THREE.MeshStandardMaterial({ color: 0xf4dca0, roughness: 0.82 });
+
     for (let i = 0; i < 4; i++) {
       const arm = new THREE.Group();
-      arm.rotation.z = (i / 4) * Math.PI * 2;
-      const spar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.2, 0.12), trimWoodMat);
-      spar.position.y = 2.1;
-      const sail = new THREE.Mesh(new THREE.BoxGeometry(1.15, 3.2, 0.06), sailMat);
-      sail.position.set(0.45, 2.35, 0.05);
-      arm.add(spar, sail);
+      arm.rotation.z = (i / 4) * Math.PI * 2 + 0.35;
+      const spar = new THREE.Mesh(new THREE.BoxGeometry(0.15, 3.8, 0.11), darkWoodMat);
+      spar.position.y = 1.9;
+      const outerRail = new THREE.Mesh(new THREE.BoxGeometry(0.085, 2.9, 0.085), trimWoodMat);
+      outerRail.position.set(1.02, 2.25, 0);
+      const sail = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 2.8), sailCanvasMat);
+      sail.position.set(0.52, 2.25, 0.04);
+      arm.add(spar, outerRail, sail);
+      for (let r = 0; r < 5; r++) {
+        const rung = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.075, 0.095), trimWoodMat);
+        rung.position.set(0.51, 0.98 + r * 0.65, 0.05);
+        arm.add(rung);
+      }
       this.cottageWindmillHub.add(arm);
     }
     cottage.add(this.cottageWindmillHub);
 
-    // Warm golden ambient glow light from the cottage porch
-    this.cottageLight = new THREE.PointLight(0xffb85c, 0.6, 22, 1.6);
-    this.cottageLight.position.set(0, 3.0, 4.0);
+    // Warm golden ambient glow light from cottage
+    this.cottageLight = new THREE.PointLight(0xffb454, 0.7, 26, 1.5);
+    this.cottageLight.position.set(0, 3.2, 4.5);
     cottage.add(this.cottageLight);
 
     this.parent.add(cottage);
-    this.boxColliders.push({ cx: 5.2, cz: -13.2, hx: 3.8, hz: 3.4 });
+    this.boxColliders.push({ cx: 5.2, cz: -11.4, hx: 4.2, hz: 3.4 });
 
-    // Cute Striped-Awning Stand right next to the cottage (left of cottage, just like the video!)
+    // Striped-Awning Farm Stall right next to cottage (left of windmill!)
     const stand = new THREE.Group();
-    stand.position.set(-1.2, 0, -11.2);
-    stand.rotation.y = 0.12;
-    const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.95, 1.3), trimWoodMat);
+    stand.position.set(-1.3, 0, -10.8);
+    stand.rotation.y = 0.14;
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.96, 1.35), trimWoodMat);
     counter.position.y = 0.48;
     counter.castShadow = true;
     stand.add(counter);
-    for (const px of [-1.45, 1.45]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.55, 8), trimWoodMat);
-      p.position.set(px, 1.28, -0.45);
+    for (const px of [-1.5, 1.5]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 2.6, 8), darkWoodMat);
+      p.position.set(px, 1.3, -0.48);
       stand.add(p);
     }
-    // Striped cream & terracotta awning
+    const beigeMat = new THREE.MeshStandardMaterial({ color: 0xe6c89c, roughness: 0.8 });
     for (let s = 0; s < 6; s++) {
       const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(0.58, 0.12, 1.9),
-        s % 2 === 0 ? roofTrimMat : roofTileMat
+        new THREE.BoxGeometry(0.58, 0.12, 1.95),
+        s % 2 === 0 ? creamTrimMat : beigeMat
       );
-      stripe.position.set(-1.45 + s * 0.58, 2.58, 0.1);
-      stripe.rotation.x = 0.22;
+      stripe.position.set(-1.45 + s * 0.58, 2.62, 0.1);
+      stripe.rotation.x = 0.24;
       stripe.castShadow = true;
       stand.add(stripe);
     }
+    // Veggie crates on counter (carrots & cabbages)
+    const carrotMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
+    const cabMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.72 });
+    for (let k = 0; k < 4; k++) {
+      const veg = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), k < 2 ? carrotMat : cabMat);
+      veg.position.set(-0.9 + k * 0.58, 1.08, 0.1);
+      stand.add(veg);
+    }
     this.parent.add(stand);
-    this.boxColliders.push({ cx: -1.2, cz: -11.2, hx: 1.75, hz: 0.9 });
+    this.boxColliders.push({ cx: -1.3, cz: -10.8, hx: 1.8, hz: 0.9 });
   }
 
-  private buildPasturePropsAndTrees(): void {
+  private buildFlowerCartsAndProps(): void {
     const warmWoodMat = new THREE.MeshStandardMaterial({ color: 0xb67d4b, roughness: 0.82 });
-    const creamWoodMat = new THREE.MeshStandardMaterial({ color: 0xeee4ca, roughness: 0.8 });
-    const strawMat = new THREE.MeshStandardMaterial({ color: 0xf0cc74, roughness: 0.92 });
+    const creamWoodMat = new THREE.MeshStandardMaterial({ map: createCreamWoodTexture(), roughness: 0.80 });
+    const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a4c28, roughness: 0.85 });
+    const strawMat = new THREE.MeshStandardMaterial({ map: createWovenStrawTexture(), roughness: 0.94 });
     const stoneRimMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ec, roughness: 0.78 });
+    this.waterTex = createSparklingWaterTexture();
     const skyWaterMat = new THREE.MeshStandardMaterial({
-      color: 0x67d8f5,
+      map: this.waterTex,
       emissive: 0x1e6b8a,
       emissiveIntensity: 0.22,
-      roughness: 0.2
+      roughness: 0.18
     });
 
-    // 1. Long raised wooden hay feeder trough on the LEFT side of the pasture (just like video!)
+    // 1. Slatted X-Legged Wooden Hay Feeder on the LEFT side (just like Video 1 & 2!)
     const feeder = new THREE.Group();
-    feeder.position.set(-9.2, 0, 0.2);
+    feeder.position.set(-9.4, 0, 0.2);
     feeder.rotation.y = Math.PI * 0.5;
-    const tray = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.42, 1.05), creamWoodMat);
-    tray.position.y = 0.52;
-    tray.castShadow = true;
-    const hayFill = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.24, 0.82), strawMat);
-    hayFill.position.y = 0.70;
-    for (const lx of [-1.45, 1.45]) {
-      for (const lz of [-0.38, 0.38]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.14), warmWoodMat);
-        leg.position.set(lx, 0.26, lz);
-        feeder.add(leg);
-      }
+    const trayBottom = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.16, 1.08), creamWoodMat);
+    trayBottom.position.y = 0.44;
+    trayBottom.castShadow = true;
+    const sideL = new THREE.Mesh(new THREE.BoxGeometry(3.65, 0.44, 0.10), creamWoodMat);
+    sideL.position.set(0, 0.66, 0.52);
+    sideL.rotation.x = 0.16;
+    const sideR = sideL.clone();
+    sideR.position.z = -0.52;
+    sideR.rotation.x = -0.16;
+    const endF = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.44, 1.08), warmWoodMat);
+    endF.position.set(1.78, 0.64, 0);
+    const endB = endF.clone();
+    endB.position.x = -1.78;
+    const hayMound = new THREE.Mesh(new THREE.BoxGeometry(3.35, 0.28, 0.86), strawMat);
+    hayMound.position.y = 0.68;
+    // X-crossed trestle legs
+    for (const lx of [-1.35, 1.35]) {
+      const legA = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 0.12), warmWoodMat);
+      legA.position.set(lx, 0.30, 0);
+      legA.rotation.x = 0.48;
+      const legB = legA.clone();
+      legB.rotation.x = -0.48;
+      feeder.add(legA, legB);
     }
-    feeder.add(tray, hayFill);
+    feeder.add(trayBottom, sideL, sideR, endF, endB, hayMound);
     this.parent.add(feeder);
-    this.boxColliders.push({ cx: -9.2, cz: 0.2, hx: 0.65, hz: 1.85 });
+    this.boxColliders.push({ cx: -9.4, cz: 0.2, hx: 0.68, hz: 1.95 });
 
-    // 2. Rectangular pale-stone sparkling blue water trough on the RIGHT side of the pasture (just like video!)
+    // 2. Sparkling Pale-Stone Sky-Blue Water Troughs on the RIGHT side (exact match!)
     const addWaterTrough = (x: number, z: number, w: number, d: number) => {
       const tg = new THREE.Group();
       tg.position.set(x, 0, z);
-      const basin = new THREE.Mesh(new THREE.BoxGeometry(w, 0.44, d), stoneRimMat);
-      basin.position.y = 0.22;
-      basin.castShadow = true;
-      basin.receiveShadow = true;
-      const water = new THREE.Mesh(new THREE.BoxGeometry(w - 0.34, 0.12, d - 0.34), skyWaterMat);
-      water.position.y = 0.41;
-      tg.add(basin, water);
+      const outer = new THREE.Mesh(new THREE.BoxGeometry(w, 0.44, d), stoneRimMat);
+      outer.position.y = 0.22;
+      outer.castShadow = true;
+      outer.receiveShadow = true;
+      const water = new THREE.Mesh(new THREE.BoxGeometry(w - 0.32, 0.10, d - 0.32), skyWaterMat);
+      water.position.y = 0.42;
+      tg.add(outer, water);
       this.parent.add(tg);
       this.boxColliders.push({ cx: x, cz: z, hx: w * 0.5 + 0.1, hz: d * 0.5 + 0.1 });
     };
-    addWaterTrough(9.8, 3.8, 1.65, 3.1);
-    addWaterTrough(5.8, 7.6, 1.25, 1.25);
+    addWaterTrough(9.8, 3.8, 1.72, 3.25);
+    addWaterTrough(5.8, 7.8, 1.30, 1.30);
 
-    // 3. Cute Wooden Flower Cart brimming with yellow sunflowers & white daisies along back fence!
-    const cart = new THREE.Group();
-    cart.position.set(-5.6, 0, -6.2);
-    cart.rotation.y = 0.16;
-    const cartBed = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.58, 1.25), warmWoodMat);
-    cartBed.position.y = 0.68;
-    cartBed.castShadow = true;
-    cart.add(cartBed);
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x7c4d28, roughness: 0.85 });
-    for (const [wx, wz] of [[-0.72, 0.66], [0.72, 0.66], [-0.72, -0.66], [0.72, -0.66]]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.10, 12), wheelMat);
-      w.rotation.x = Math.PI * 0.5;
-      w.position.set(wx, 0.32, wz);
-      w.castShadow = true;
-      cart.add(w);
-    }
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x4ca64c, roughness: 0.8 });
-    const sunMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
-    const centerMat = new THREE.MeshStandardMaterial({ color: 0x713f12, roughness: 0.8 });
+    // 3. TWO Rustic Wooden Flower Carts overflowing with Sunflowers & White Daisies (exact match to Video 2!)
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x4ca64c, roughness: 0.82 });
+    const sunPetalMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
+    const sunCenterMat = new THREE.MeshStandardMaterial({ color: 0x6b3b14, roughness: 0.85 });
     const daisyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
-    for (let i = 0; i < 10; i++) {
-      const fx = -0.85 + (i % 5) * 0.42;
-      const fz = i < 5 ? -0.26 : 0.26;
-      const bush = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), leafMat);
-      bush.position.set(fx, 1.06, fz);
-      const blossom = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), i % 2 === 0 ? sunMat : daisyMat);
-      blossom.position.set(fx, 1.26, fz);
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), centerMat);
-      dot.position.set(fx, 1.38, fz);
-      cart.add(bush, blossom, dot);
-    }
-    this.parent.add(cart);
-    this.boxColliders.push({ cx: -5.6, cz: -6.2, hx: 1.25, hz: 0.75 });
 
-    // 4. Flat golden straw mats & tiny white/yellow wildflowers scattered in the lush pasture
+    const addSunflowerCart = (x: number, z: number, rotY: number) => {
+      const cart = new THREE.Group();
+      cart.position.set(x, 0, z);
+      cart.rotation.y = rotY;
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.56, 1.18), warmWoodMat);
+      bed.position.y = 0.68;
+      bed.castShadow = true;
+      const soilBed = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.12, 1.0), new THREE.MeshStandardMaterial({ color: 0x6b4528, roughness: 0.95 }));
+      soilBed.position.y = 0.94;
+      cart.add(bed, soilBed);
+      for (const [wx, wz] of [[-0.65, 0.62], [0.65, 0.62], [-0.65, -0.62], [0.65, -0.62]]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.09, 14), darkWoodMat);
+        w.rotation.x = Math.PI * 0.5;
+        w.position.set(wx, 0.32, wz);
+        w.castShadow = true;
+        cart.add(w);
+      }
+      // Sculpted multi-petal Sunflowers & White Daisies on leafy stems (no bowling balls!)
+      const stemMat = new THREE.MeshStandardMaterial({ color: 0x3f8f3b, roughness: 0.85 });
+      for (let i = 0; i < 8; i++) {
+        const fx = -0.74 + (i % 4) * 0.49;
+        const fz = i < 4 ? -0.26 : 0.26;
+        const h = 0.44 + (i % 3) * 0.12;
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, h, 6), stemMat);
+        stem.position.set(fx, 0.98 + h * 0.5, fz);
+        const leaf1 = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 5), leafMat);
+        leaf1.scale.set(1.4, 0.35, 0.85);
+        leaf1.position.set(fx + 0.12, 1.06, fz + 0.06);
+        const leaf2 = leaf1.clone();
+        leaf2.position.set(fx - 0.12, 1.12, fz - 0.06);
+
+        const head = new THREE.Group();
+        head.position.set(fx, 0.98 + h, fz);
+        head.rotation.x = 0.48;
+        const isSun = i % 3 !== 2;
+        const pMat = isSun ? sunPetalMat : daisyMat;
+        const cMat = isSun ? sunCenterMat : sunPetalMat;
+        // 8 distinct sculpted flower petals around center disc
+        for (let p = 0; p < 8; p++) {
+          const ang = (p / 8) * Math.PI * 2;
+          const petal = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 5), pMat);
+          petal.scale.set(0.75, 1.65, 0.35);
+          petal.position.set(Math.cos(ang) * 0.16, Math.sin(ang) * 0.16, 0);
+          petal.rotation.z = ang - Math.PI * 0.5;
+          head.add(petal);
+        }
+        const center = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 6), cMat);
+        center.scale.set(1.0, 1.0, 0.45);
+        center.position.z = 0.025;
+        head.add(center);
+        cart.add(stem, leaf1, leaf2, head);
+      }
+      this.parent.add(cart);
+      this.boxColliders.push({ cx: x, cz: z, hx: 1.15, hz: 0.72 });
+    };
+    addSunflowerCart(-6.2, -6.2, 0.24);
+    addSunflowerCart(-3.4, -6.5, -0.14);
+
+    // 4. Soft Layered Golden Straw Mats scattered on the left grass
     for (const [hx, hz, ry] of [
-      [-8.5, 6.2, 0.18],
-      [-4.2, 8.2, -0.22],
-      [3.8, -2.6, 0.12],
-      [-1.5, -3.5, -0.15]
+      [-8.8, 6.2, 0.18],
+      [-4.6, 8.2, -0.22],
+      [3.8, -2.6, 0.12]
     ]) {
-      const mat = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.08, 0.95), strawMat);
-      mat.position.set(hx, 0.04, hz);
-      mat.rotation.y = ry;
-      mat.receiveShadow = true;
-      this.parent.add(mat);
+      const mg = new THREE.Group();
+      mg.position.set(hx, 0, hz);
+      mg.rotation.y = ry;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.08, 0.96), strawMat);
+      base.position.y = 0.04;
+      base.receiveShadow = true;
+      const topLayer = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.06, 0.82), strawMat);
+      topLayer.position.set(0.04, 0.085, -0.02);
+      topLayer.rotation.y = 0.08;
+      mg.add(base, topLayer);
+      this.parent.add(mg);
     }
+  }
 
-    const flowerColors = [0xffffff, 0xfef08a, 0xfbcfe8];
-    const stemMat = new THREE.MeshStandardMaterial({ color: 0x4ca64c, roughness: 0.85 });
-    for (let i = 0; i < 36; i++) {
-      const fx = ((Math.sin(i * 19.3) * 0.5) * 23.0);
-      const fz = 2.0 + ((Math.cos(i * 27.1) * 0.5) * 16.0);
-      const petalMat = new THREE.MeshBasicMaterial({ color: flowerColors[i % flowerColors.length] });
-      const f = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 6), petalMat);
-      f.scale.set(1.25, 0.45, 1.25);
-      f.position.set(fx, 0.10, fz);
-      const s = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.09, 4), stemMat);
-      s.position.set(fx, 0.045, fz);
-      this.parent.add(f, s);
-    }
+  private buildGnarledTreesAndBoulders(): void {
+    // Giant ancient storybook trees with flared root trunks & layered sunlit emerald canopies (Video 1 & 2!)
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x764f32, roughness: 0.92 });
+    const canopyLightMat = new THREE.MeshStandardMaterial({ color: 0x70c048, roughness: 0.84 });
+    const canopyMidMat = new THREE.MeshStandardMaterial({ color: 0x519e3c, roughness: 0.86 });
+    const canopyDeepMat = new THREE.MeshStandardMaterial({ color: 0x3b7a35, roughness: 0.88 });
 
-    // 5. Big Lush Storybook Trees & Smooth Pale Boulders framing the pasture (just like video!)
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c5334, roughness: 0.9 });
-    const canopyLightMat = new THREE.MeshStandardMaterial({ color: 0x67b84c, roughness: 0.84 });
-    const canopyDeepMat = new THREE.MeshStandardMaterial({ color: 0x4b933b, roughness: 0.86 });
+    // Sculpted flared-root trunk profile via LatheGeometry!
+    const trunkPts = [
+      new THREE.Vector2(1.32, 0.0),
+      new THREE.Vector2(0.95, 0.65),
+      new THREE.Vector2(0.72, 1.8),
+      new THREE.Vector2(0.62, 3.2),
+      new THREE.Vector2(0.84, 4.2)
+    ];
+    const trunkGeo = new THREE.LatheGeometry(trunkPts, 12);
+
     const treePositions: [number, number, number][] = [
-      [-17.2, -10.5, 1.25],
-      [-11.5, -13.5, 1.35],
-      [15.8, -10.2, 1.30],
-      [17.8, 2.5, 1.15],
-      [-17.6, 4.0, 1.20]
+      [-17.4, -10.5, 1.32],
+      [-10.8, -14.2, 1.42],
+      [15.8, -10.0, 1.38],
+      [18.2, 2.5, 1.24],
+      [-18.0, 4.0, 1.26]
     ];
     for (const [tx, tz, sc] of treePositions) {
       const tr = new THREE.Group();
       tr.position.set(tx, 0, tz);
       tr.scale.setScalar(sc);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.95, 3.8, 10), trunkMat);
-      trunk.position.y = 1.9;
+
+      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
       trunk.castShadow = true;
+      trunk.receiveShadow = true;
       tr.add(trunk);
-      for (const [cx, cy, cz, r, deep] of [
-        [0, 4.8, 0, 2.3, false],
-        [-1.4, 4.2, 0.7, 1.65, true],
-        [1.4, 4.3, -0.6, 1.7, false],
-        [0.2, 5.8, -0.4, 1.65, false],
-        [-0.7, 4.4, -1.2, 1.5, true]
-      ] as [number, number, number, number, boolean][]) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), deep ? canopyDeepMat : canopyLightMat);
+
+      const crownPuffs: [number, number, number, number, THREE.Material][] = [
+        [0, 5.2, 0, 2.5, canopyMidMat],
+        [-1.6, 4.5, 0.8, 1.85, canopyDeepMat],
+        [1.6, 4.7, -0.6, 1.9, canopyLightMat],
+        [0.2, 6.4, -0.3, 1.85, canopyLightMat],
+        [-0.9, 4.7, -1.3, 1.7, canopyDeepMat],
+        [1.1, 4.4, 1.2, 1.65, canopyMidMat]
+      ];
+      for (const [cx, cy, cz, r, mat] of crownPuffs) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), mat);
         puff.position.set(cx, cy, cz);
         puff.castShadow = true;
         tr.add(puff);
       }
       this.parent.add(tr);
-      this.circleColliders.push({ x: tx, z: tz, r: 1.05 * sc });
+      this.circleColliders.push({ x: tx, z: tz, r: 1.25 * sc });
     }
 
-    // Smooth pale storybook boulders near the back fence
-    const boulderMat = new THREE.MeshStandardMaterial({ color: 0xdedbd2, roughness: 0.88 });
+    // Smooth pale flat-topped meadow boulders near back fence (just like top-left of Video 2!)
+    const boulderMat = new THREE.MeshStandardMaterial({ color: 0xe2dfd6, roughness: 0.88 });
     for (const [bx, bz, sx, sy, sz] of [
-      [-9.5, -10.0, 1.6, 0.95, 1.2],
-      [11.2, -10.2, 1.8, 1.05, 1.4]
+      [-9.2, -10.2, 1.85, 0.82, 1.35],
+      [11.4, -10.0, 1.95, 0.92, 1.45]
     ]) {
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.0, 1), boulderMat);
       rock.scale.set(sx, sy, sz);
-      rock.position.set(bx, sy * 0.45, bz);
+      rock.position.set(bx, sy * 0.42, bz);
       rock.castShadow = true;
       rock.receiveShadow = true;
       this.parent.add(rock);
@@ -714,448 +786,82 @@ export class FarmLivestockManager {
     }
   }
 
-  private buildFireflies(): void {
-    const count = 48;
+  private buildSunbeamsAndFireflies(): void {
+    // Soft diagonal golden sunbeam light shafts (matching Video 1 & 2 upper-left rays!)
+    this.sunbeamsGroup = new THREE.Group();
+    const beamMat = new THREE.MeshBasicMaterial({
+      map: createSunbeamTexture(),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide
+    });
+    for (const [bx, bz, w] of [
+      [-7.5, -2.5, 4.2],
+      [-2.5, 1.5, 5.0],
+      [3.5, -1.0, 4.5]
+    ]) {
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, 16), beamMat);
+      plane.position.set(bx, 6.2, bz);
+      plane.rotation.z = -0.48;
+      plane.rotation.y = 0.25;
+      this.sunbeamsGroup.add(plane);
+    }
+    this.parent.add(this.sunbeamsGroup);
+
+    // Warm golden fireflies twinkling across the meadow at dusk & night
+    const count = 56;
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 26;
-      pos[i * 3 + 1] = 0.6 + Math.random() * 2.6;
+      pos[i * 3 + 1] = 0.55 + Math.random() * 2.8;
       pos[i * 3 + 2] = 2.0 + (Math.random() - 0.5) * 18;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({
-      color: 0xffe588,
-      size: 0.22,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false
-    });
-    this.fireflies = new THREE.Points(geo, mat);
+    this.fireflies = new THREE.Points(
+      geo,
+      new THREE.PointsMaterial({
+        color: 0xffe88c,
+        size: 0.24,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false
+      })
+    );
     this.fireflies.visible = false;
     this.parent.add(this.fireflies);
   }
 
-  private spawnAllCuteAnimals(): void {
-    // Roaming bounds comfortably inside the big central pasture (avoiding feeder/troughs)
+  private spawnAllAnimals(): void {
     const minX = -7.6;
     const maxX = 7.6;
     const minZ = -5.2;
     const maxZ = 9.2;
 
-    // 2× Big Ultra-Chubby Dairy Cows (right in the sunny middle-right like the video!)
-    this.spawnCow(3.2, 2.2, minX, maxX, minZ, maxZ);
-    this.spawnCow(-2.4, -2.2, minX, maxX, minZ, maxZ);
+    // Exact iconic layout from Videos 1 & 2 + shop favorites!
+    // Right-center: 2× Holstein Dairy Cows (with red collar & golden cowbell!)
+    this.animals.push(this.factory.createCow(this.parent, 3.8, 2.2, minX, maxX, minZ, maxZ));
+    this.animals.push(this.factory.createCow(this.parent, -1.8, -2.6, minX, maxX, minZ, maxZ));
 
-    // 2× Super-Chubby Pastel-Pink Piggies
-    this.spawnPig(-0.6, 3.8, minX, maxX, minZ, maxZ);
-    this.spawnPig(4.8, -1.6, minX, maxX, minZ, maxZ);
+    // Left beside hay feeder: 2× Fluffy Caramel-Faced Sheep (绵羊)
+    this.animals.push(this.factory.createSheep(this.parent, -6.2, 0.8, minX, maxX, minZ, maxZ));
+    this.animals.push(this.factory.createSheep(this.parent, -4.8, -3.4, minX, maxX, minZ, maxZ));
 
-    // 3× Fluffy Snow-White Cloud Sheep (near the hay feeder on the left like the video!)
-    this.spawnSheep(-6.2, 0.4, minX, maxX, minZ, maxZ);
-    this.spawnSheep(-5.0, -3.2, minX, maxX, minZ, maxZ);
-    this.spawnSheep(1.4, -3.8, minX, maxX, minZ, maxZ);
+    // Front-center: 2× Chubby Peach-Pink Piggies (小猪)
+    this.animals.push(this.factory.createPig(this.parent, -0.4, 4.2, minX, maxX, minZ, maxZ));
+    this.animals.push(this.factory.createPig(this.parent, 4.6, -1.8, minX, maxX, minZ, maxZ));
 
-    // 3× Cute Snow-White Ducks / Chicks
-    this.spawnDuck(-2.2, 0.8, minX, maxX, minZ, maxZ);
-    this.spawnDuck(1.8, 5.4, minX, maxX, minZ, maxZ);
-    this.spawnDuck(-3.8, 5.2, minX, maxX, minZ, maxZ);
+    // Center: 2× Chubby Snow-White Hens (母鸡 with red comb & fanned tail!)
+    this.animals.push(this.factory.createHen(this.parent, -1.6, 0.2, minX, maxX, minZ, maxZ));
+    this.animals.push(this.factory.createHen(this.parent, 2.2, 5.4, minX, maxX, minZ, maxZ));
 
-    // 2× Chubby Warm-Brown Capybaras / Calves (just like the brown friend in the video!)
-    this.spawnBrownCapy(-4.2, 3.2, minX, maxX, minZ, maxZ);
-    this.spawnBrownCapy(5.6, 1.2, minX, maxX, minZ, maxZ);
-  }
+    // Lower-left next to sheep: 2× Warm-Brown Zen Capybaras (水豚)
+    this.animals.push(this.factory.createCapybara(this.parent, -4.6, 3.6, minX, maxX, minZ, maxZ));
+    this.animals.push(this.factory.createCapybara(this.parent, 5.8, 0.8, minX, maxX, minZ, maxZ));
 
-  private createBubble(y: number): THREE.Sprite {
-    const mat = this.emoteMaterials[Math.floor(Math.random() * this.emoteMaterials.length)];
-    const sprite = new THREE.Sprite(mat);
-    sprite.position.set(0, y, 0);
-    sprite.scale.set(0.001, 0.001, 1);
-    sprite.visible = false;
-    return sprite;
-  }
-
-  private addCuteEyesAndBlush(
-    head: THREE.Group,
-    eyeX: number,
-    eyeY: number,
-    eyeZ: number,
-    blushY: number,
-    eyeRadius = 0.042
-  ): void {
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x261f1e });
-    const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const blushMat = new THREE.MeshBasicMaterial({ color: 0xffa8b8, transparent: true, opacity: 0.65 });
-    for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius, 10, 8), eyeMat);
-      eye.scale.set(1.0, 1.12, 0.65);
-      eye.position.set(side * eyeX, eyeY, eyeZ);
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius * 0.36, 6, 6), shineMat);
-      shine.position.set(side * eyeX + eyeRadius * 0.28, eyeY + eyeRadius * 0.32, eyeZ + eyeRadius * 0.55);
-      const blush = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius * 1.45, 8, 6), blushMat);
-      blush.scale.set(1.35, 0.62, 0.35);
-      blush.position.set(side * (eyeX + eyeRadius * 1.55), blushY, eyeZ - 0.01);
-      head.add(eye, shine, blush);
-    }
-  }
-
-  private spawnCow(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    // Seamless, super-chubby low-slung marshmallow loaf cow with FLAT painted cow patches!
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const bodyTex = createCowSpotTexture();
-    const headTex = createCowHeadTexture();
-    const cowBodyMat = new THREE.MeshStandardMaterial({ map: bodyTex, roughness: 0.92, metalness: 0.0 });
-    const cowHeadMat = new THREE.MeshStandardMaterial({ map: headTex, roughness: 0.92, metalness: 0.0 });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffdf7, roughness: 0.92 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x332824, roughness: 0.9 });
-    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xffd5c8, roughness: 0.86 });
-    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfbe5a2, roughness: 0.78 });
-
-    // Smooth plump capsule-loaf body sitting super low to the grass
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.64, 0.62, 12, 22), cowBodyMat);
-    body.rotation.x = Math.PI * 0.5;
-    body.scale.set(1.06, 1.0, 0.90);
-    body.position.set(0, 0.66, -0.05);
-    body.castShadow = true;
-    body.receiveShadow = true;
-    g.add(body);
-
-    // Big adorable marshmallow-rounded head blended snugly into the front of the body
-    const head = new THREE.Group();
-    head.position.set(0, 0.78, 0.68);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.49, 18, 14), cowHeadMat);
-    skull.scale.set(1.12, 0.96, 0.94);
-    skull.castShadow = true;
-
-    // Wide soft pastel-peach pill muzzle (just like the cow in the video!)
-    const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.30, 8, 14), snoutMat);
-    snout.rotation.z = Math.PI * 0.5;
-    snout.scale.set(1.0, 1.0, 0.78);
-    snout.position.set(0, -0.17, 0.34);
-
-    for (const side of [-1, 1]) {
-      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), darkMat);
-      nostril.scale.set(0.85, 1.25, 0.6);
-      nostril.position.set(side * 0.14, -0.15, 0.51);
-
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), darkMat);
-      ear.scale.set(1.55, 0.58, 0.68);
-      ear.position.set(side * 0.52, 0.16, -0.04);
-      ear.rotation.z = side * -0.18;
-
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.18, 8), hornMat);
-      horn.position.set(side * 0.24, 0.44, -0.04);
-      horn.rotation.z = side * -0.28;
-      head.add(nostril, ear, horn);
-    }
-    this.addCuteEyesAndBlush(head, 0.22, 0.08, 0.44, -0.02, 0.044);
-    head.add(skull, snout);
-    g.add(head);
-
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 0.34, 8), darkMat);
-    tail.position.set(0, 0.58, -0.94);
-    tail.rotation.x = 0.45;
-    g.add(tail);
-
-    // Tiny stubby rounded plushie legs tucked low under the belly
-    const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.36, 0.34], [0.36, 0.34], [-0.36, -0.42], [0.36, -0.42]]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.12, 6, 10), whiteMat);
-      leg.position.set(lx, 0.14, lz);
-      leg.castShadow = true;
-      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.11, 0.07, 10), darkMat);
-      hoof.position.y = -0.10;
-      leg.add(hoof);
-      g.add(leg);
-      legs.push(leg);
-    }
-
-    const bubble = this.createBubble(1.92);
-    g.add(bubble);
-    this.parent.add(g);
-    this.animals.push({
-      group: g, kind: 'cow', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.58,
-      pauseTimer: Math.random() * 2.5, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.92,
-      bubbleTimer: 0.6 + Math.random() * 3, bubbleVisible: true
-    });
-  }
-
-  private spawnPig(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    // Seamless squishy baby-pink mochi piggy (body & head smoothly blended into one chubby bean!)
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xffd4df, roughness: 0.88 });
-    const earMat = new THREE.MeshStandardMaterial({ color: 0xffb3c6, roughness: 0.86 });
-    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xff9eb8, roughness: 0.82 });
-    const darkMat = new THREE.MeshBasicMaterial({ color: 0x3b2a2a });
-
-    // One smooth plump marshmallow-bean body
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 0.42, 12, 20), pinkMat);
-    body.rotation.x = Math.PI * 0.5;
-    body.scale.set(1.06, 1.0, 0.94);
-    body.position.set(0, 0.48, -0.02);
-    body.castShadow = true;
-    body.receiveShadow = true;
-    g.add(body);
-
-    // Rounded face merged right into the front of the body (no skinny neck!)
-    const head = new THREE.Group();
-    head.position.set(0, 0.52, 0.34);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 14), pinkMat);
-    skull.scale.set(1.08, 0.96, 0.92);
-    skull.castShadow = true;
-
-    const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.08, 6, 12), snoutMat);
-    snout.rotation.z = Math.PI * 0.5;
-    snout.scale.set(1.0, 1.0, 0.72);
-    snout.position.set(0, -0.06, 0.37);
-
-    for (const side of [-1, 1]) {
-      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), darkMat);
-      nostril.position.set(side * 0.048, -0.06, 0.435);
-
-      // Cute perky-rounded piggy ears on top
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 10), earMat);
-      ear.scale.set(1.0, 1.0, 0.55);
-      ear.position.set(side * 0.24, 0.34, 0.04);
-      ear.rotation.z = side * -0.35;
-      ear.rotation.x = 0.22;
-      head.add(nostril, ear);
-    }
-    this.addCuteEyesAndBlush(head, 0.16, 0.04, 0.36, -0.04, 0.036);
-    head.add(skull, snout);
-    g.add(head);
-
-    const tail = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.028, 6, 10), snoutMat);
-    tail.position.set(0, 0.50, -0.66);
-    g.add(tail);
-
-    const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.22, 0.20], [0.22, 0.20], [-0.22, -0.24], [0.22, -0.24]]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.08, 6, 8), earMat);
-      leg.position.set(lx, 0.10, lz);
-      leg.castShadow = true;
-      g.add(leg);
-      legs.push(leg);
-    }
-
-    const bubble = this.createBubble(1.48);
-    g.add(bubble);
-    this.parent.add(g);
-    this.animals.push({
-      group: g, kind: 'pig', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.82,
-      pauseTimer: Math.random() * 2.0, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.48,
-      bubbleTimer: 0.8 + Math.random() * 3.0, bubbleVisible: true
-    });
-  }
-
-  private spawnDuck(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    // Classic adorable chibi snow-white duck/goose with smooth curved neck & upturned tail (like the video!)
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.85 });
-    const beakMat = new THREE.MeshStandardMaterial({ color: 0xff9f43, roughness: 0.65 });
-
-    // Plump snow-white oval duck body
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), whiteMat);
-    body.scale.set(0.92, 0.82, 1.32);
-    body.position.set(0, 0.30, -0.02);
-    body.castShadow = true;
-
-    const wingL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), wingMat);
-    wingL.scale.set(0.42, 0.72, 1.25);
-    wingL.position.set(-0.26, 0.32, -0.04);
-    const wingR = wingL.clone();
-    wingR.position.x = 0.26;
-
-    // Cute upturned duck tail
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.28, 10), whiteMat);
-    tail.rotation.x = -1.05;
-    tail.position.set(0, 0.42, -0.42);
-
-    // Smooth upright white neck connecting body to round head
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.34, 12), whiteMat);
-    neck.position.set(0, 0.54, 0.20);
-    neck.rotation.x = 0.14;
-    neck.castShadow = true;
-    g.add(body, wingL, wingR, tail, neck);
-
-    const head = new THREE.Group();
-    head.position.set(0, 0.72, 0.24);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), whiteMat);
-    skull.castShadow = true;
-    // Cute flat-rounded orange duck bill
-    const beak = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.08, 6, 10), beakMat);
-    beak.rotation.x = Math.PI * 0.5;
-    beak.scale.set(1.35, 1.0, 0.62);
-    beak.position.set(0, -0.03, 0.22);
-    this.addCuteEyesAndBlush(head, 0.11, 0.04, 0.17, -0.02, 0.028);
-    head.add(skull, beak);
-    g.add(head);
-
-    const legs: THREE.Object3D[] = [];
-    for (const lx of [-0.09, 0.09]) {
-      const leg = new THREE.Group();
-      leg.position.set(lx, 0.12, 0.02);
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.12, 6), beakMat);
-      shin.position.y = -0.04;
-      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), beakMat);
-      foot.scale.set(1.1, 0.35, 1.45);
-      foot.position.set(0, -0.10, 0.04);
-      leg.add(shin, foot);
-      g.add(leg);
-      legs.push(leg);
-    }
-
-    const bubble = this.createBubble(1.38);
-    g.add(bubble);
-    this.parent.add(g);
-    this.animals.push({
-      group: g, kind: 'duck', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.98,
-      pauseTimer: Math.random() * 1.8, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.38,
-      bubbleTimer: 1.0 + Math.random() * 3.5, bubbleVisible: true
-    });
-  }
-
-  private spawnSheep(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    // Ultra-fluffy pure snow-white marshmallow cloud sheep with tiny soft-beige face tucked right inside!
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const woolMat = new THREE.MeshStandardMaterial({ color: 0xfffef9, roughness: 0.98 });
-    const faceMat = new THREE.MeshStandardMaterial({ color: 0xe8c7a8, roughness: 0.88 });
-    const hoofMat = new THREE.MeshStandardMaterial({ color: 0x8c725c, roughness: 0.88 });
-
-    // Big round cloud-ball body of overlapping smooth wool spheres
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 14), woolMat);
-    core.scale.set(1.06, 0.96, 1.15);
-    core.position.set(0, 0.62, 0);
-    core.castShadow = true;
-    g.add(core);
-    for (const [px, py, pz, r] of [
-      [-0.36, 0.72, 0.16, 0.38],
-      [0.36, 0.72, 0.16, 0.38],
-      [-0.34, 0.66, -0.28, 0.38],
-      [0.34, 0.66, -0.28, 0.38],
-      [0.0, 0.96, -0.04, 0.42],
-      [0.0, 0.64, -0.52, 0.36],
-      [0.0, 0.76, 0.42, 0.36]
-    ]) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), woolMat);
-      puff.position.set(px, py, pz);
-      puff.castShadow = true;
-      g.add(puff);
-    }
-
-    // Soft warm-beige tiny cute face tucked snugly into the wool cloud (NOT sticking out dark grey!)
-    const head = new THREE.Group();
-    head.position.set(0, 0.66, 0.58);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), faceMat);
-    skull.scale.set(0.96, 0.90, 0.95);
-    skull.castShadow = true;
-    const crownWool = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), woolMat);
-    crownWool.scale.set(1.25, 0.78, 1.0);
-    crownWool.position.set(0, 0.20, -0.05);
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), faceMat);
-      ear.scale.set(1.35, 0.55, 0.65);
-      ear.position.set(side * 0.27, 0.04, -0.04);
-      ear.rotation.z = side * -0.45;
-      head.add(ear);
-    }
-    this.addCuteEyesAndBlush(head, 0.10, 0.03, 0.21, -0.03, 0.028);
-    head.add(skull, crownWool);
-    g.add(head);
-
-    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), woolMat);
-    tail.position.set(0, 0.62, -0.78);
-    g.add(tail);
-
-    const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.22, 0.26], [0.22, 0.26], [-0.22, -0.26], [0.22, -0.26]]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.08, 6, 8), hoofMat);
-      leg.position.set(lx, 0.10, lz);
-      leg.castShadow = true;
-      g.add(leg);
-      legs.push(leg);
-    }
-
-    const bubble = this.createBubble(1.72);
-    g.add(bubble);
-    this.parent.add(g);
-    this.animals.push({
-      group: g, kind: 'sheep', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.68,
-      pauseTimer: Math.random() * 2.5, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.72,
-      bubbleTimer: 1.4 + Math.random() * 4.0, bubbleVisible: Math.random() > 0.5
-    });
-  }
-
-  private spawnBrownCapy(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    // Seamless warm cinnamon-terracotta chubby capybara/loaf friend (just like the brown friend in the video!)
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const furMat = new THREE.MeshStandardMaterial({ color: 0xb85e35, roughness: 0.9 });
-    const muzzleMat = new THREE.MeshStandardMaterial({ color: 0xd07c54, roughness: 0.88 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x4a291a, roughness: 0.9 });
-
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 0.50, 10, 18), furMat);
-    body.rotation.x = Math.PI * 0.5;
-    body.scale.set(0.96, 1.0, 0.90);
-    body.position.set(0, 0.42, -0.04);
-    body.castShadow = true;
-    body.receiveShadow = true;
-    g.add(body);
-
-    const head = new THREE.Group();
-    head.position.set(0, 0.54, 0.42);
-    const skull = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.20, 8, 14), furMat);
-    skull.rotation.x = Math.PI * 0.5;
-    skull.scale.set(1.0, 1.0, 0.92);
-    skull.castShadow = true;
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), muzzleMat);
-    snout.scale.set(1.1, 0.85, 0.85);
-    snout.position.set(0, -0.05, 0.24);
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), furMat);
-      ear.scale.set(0.9, 1.0, 0.6);
-      ear.position.set(side * 0.20, 0.20, -0.06);
-      head.add(ear);
-    }
-    this.addCuteEyesAndBlush(head, 0.14, 0.06, 0.22, -0.02, 0.032);
-    head.add(skull, snout);
-    g.add(head);
-
-    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), darkMat);
-    tail.position.set(0, 0.44, -0.62);
-    g.add(tail);
-
-    const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.20, 0.24], [0.20, 0.24], [-0.20, -0.26], [0.20, -0.26]]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.08, 6, 8), darkMat);
-      leg.position.set(lx, 0.10, lz);
-      leg.castShadow = true;
-      g.add(leg);
-      legs.push(leg);
-    }
-
-    const bubble = this.createBubble(1.38);
-    g.add(bubble);
-    this.parent.add(g);
-    this.animals.push({
-      group: g, kind: 'capy', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.84,
-      pauseTimer: Math.random() * 2.2, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.38,
-      bubbleTimer: 1.0 + Math.random() * 3.5, bubbleVisible: true
-    });
+    // Shop card bonus favorites: 1× White Bunny (兔子) & 1× Cream Alpaca (羊驼)
+    this.animals.push(this.factory.createBunny(this.parent, -3.2, 6.2, minX, maxX, minZ, maxZ));
+    this.animals.push(this.factory.createAlpaca(this.parent, 1.6, -3.8, minX, maxX, minZ, maxZ));
   }
 }

@@ -40,21 +40,44 @@ function createFarmPathTexture(): THREE.CanvasTexture {
 
 function createFarmGrassTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#6fb056';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 420; i++) {
-    const x = (i * 67) % 256;
-    const y = (i * 113) % 256;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(134, 206, 98, 0.35)' : 'rgba(72, 130, 52, 0.25)';
-    ctx.fillRect(x, y, 5, 5);
+  // Rich velvety storybook emerald-meadow base (matches reference videos!)
+  ctx.fillStyle = '#5da446';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Soft painterly mottled sunlit & mossy meadow washes
+  for (let i = 0; i < 65; i++) {
+    const x = (i * 97) % 512;
+    const y = (i * 151) % 512;
+    const r = 34 + (i % 5) * 16;
+    const grad = ctx.createRadialGradient(x, y, 4, x, y, r);
+    if (i % 2 === 0) {
+      grad.addColorStop(0, 'rgba(138, 206, 82, 0.28)');
+      grad.addColorStop(1, 'rgba(138, 206, 82, 0.0)');
+    } else {
+      grad.addColorStop(0, 'rgba(58, 122, 54, 0.24)');
+      grad.addColorStop(1, 'rgba(58, 122, 54, 0.0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
+
+  // Delicate soft vertical grass-stroke texture
+  for (let i = 0; i < 900; i++) {
+    const x = (i * 73) % 512;
+    const y = (i * 139) % 512;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(166, 224, 96, 0.22)' : 'rgba(46, 98, 44, 0.16)';
+    ctx.fillRect(x, y, 2, 7 + (i % 5));
+  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 22);
+  tex.repeat.set(16, 16);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -279,6 +302,20 @@ export class FarmWorldScene {
           rz = c.z + nz * minD;
         }
       }
+      if (this.livestock) {
+        for (const a of this.livestock.getAnimalColliders()) {
+          const dx = rx - a.x;
+          const dz = rz - a.z;
+          const d = Math.hypot(dx, dz);
+          const minD = a.r + radius;
+          if (d < minD) {
+            const nx = d > 0.0001 ? dx / d : 1;
+            const nz = d > 0.0001 ? dz / d : 0;
+            rx = a.x + nx * minD;
+            rz = a.z + nz * minD;
+          }
+        }
+      }
     }
 
     const onRoad = Math.abs(rx) <= 2.3 && rz >= 11.5;
@@ -286,20 +323,21 @@ export class FarmWorldScene {
   }
 
   private buildLighting(): void {
-    this.hemiLight = new THREE.HemisphereLight(0xdff4ff, 0x5c8b42, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0xeef8ff, 0x4f8640, 1.12);
     this.group.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff4d8, 1.65);
-    this.sunLight.position.set(28, 42, 22);
+    // Warm sunlit upper-left directional sun casting crisp soft shadows (matches reference videos!)
+    this.sunLight = new THREE.DirectionalLight(0xfff1cc, 1.72);
+    this.sunLight.position.set(-24, 38, 18);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 110;
-    this.sunLight.shadow.camera.left = -42;
-    this.sunLight.shadow.camera.right = 42;
-    this.sunLight.shadow.camera.top = 42;
-    this.sunLight.shadow.camera.bottom = -42;
-    this.sunLight.shadow.bias = -0.0008;
+    this.sunLight.shadow.camera.left = -38;
+    this.sunLight.shadow.camera.right = 38;
+    this.sunLight.shadow.camera.top = 38;
+    this.sunLight.shadow.camera.bottom = -38;
+    this.sunLight.shadow.bias = -0.0005;
     this.group.add(this.sunLight);
   }
 
