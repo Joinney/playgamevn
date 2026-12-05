@@ -93,10 +93,7 @@ export class VehicleDrawer {
     private showToast: (msg: string) => void
   ) {
     this.root = document.createElement('div');
-    this.root.className = 'vh-modal-overlay';
-    this.root.addEventListener('click', (e) => {
-      if (e.target === this.root) this.toggle(false);
-    });
+    this.root.className = 'wd-drawer-wrap';
 
     this.panel = document.createElement('div');
     this.panel.className = 'gmodal-frame vh-frame';
