@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { Soundscape } from './audio/Soundscape';
+import { SPECIES_CATALOG } from './data/catalog';
 import { MapSceneManager, GameMapId } from './core/MapSceneManager';
 import { FishingController } from './game/FishingController';
 import { AccountModal } from './net/AccountModal';
@@ -142,6 +143,9 @@ ui.onWardrobeRequest = (force) => {
   wardrobeDrawer.toggle(force);
 };
 
+type CameraViewMode = 'third' | 'first' | 'second';
+let cameraViewMode: CameraViewMode = 'third';
+
 const profileHud = new PlayerProfileHUD(
   mpClient,
   supabase,
@@ -157,14 +161,43 @@ const profileHud = new PlayerProfileHUD(
     if (wardrobeDrawer.isOpen()) wardrobeDrawer.toggle(false);
     vehicleDrawer.toggle();
   },
-  () => cycleCameraViewMode()
+  {
+    getState: () => ({
+      discovered: controller.getDiscoveredCount(),
+      totalSpecies: SPECIES_CATALOG.length,
+      tod: controller.tod,
+      weather: controller.weather,
+      muted: controller.saveState.muted,
+      cameraMode: cameraViewMode
+    }),
+    onOpenJournal: () => ui.toggleJournal(),
+    onCycleTimeOfDay: () => {
+      const tod = controller.cycleTimeOfDay();
+      const names = {
+        midday: '☀️ Ban trưa',
+        golden: '🌅 Hoàng hôn',
+        starlight: '🌙 Đêm sao',
+        dawn: '🌤️ Bình minh'
+      };
+      ui.showEnvironmentToast(names[tod]);
+      profileHud.sync();
+    },
+    onToggleWeather: () => {
+      const w = controller.toggleWeather();
+      ui.showEnvironmentToast(w === 'rain' ? '🌧️ Mưa nhẹ' : '🌤️ Trời quang đãng');
+      profileHud.sync();
+    },
+    onToggleMute: () => {
+      controller.toggleMute();
+      profileHud.sync();
+    },
+    onCycleCameraView: () => cycleCameraViewMode(),
+    onOpenAccount: () => {
+      profileModal.close();
+      accountModal.toggle();
+    }
+  }
 );
-// Clicking the Settings gear opens Account / Supabase Cloud Login & Leaderboard directly
-profileHud.root.querySelector('.settings-gear-btn')?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  profileModal.close();
-  accountModal.toggle();
-}, true);
 
 mpHud.onOpenAccount = () => accountModal.toggle();
 mpHud.getAvatarUrl = () => supabase.getAvatarUrl();
@@ -601,6 +634,10 @@ window.addEventListener('keydown', (e) => {
     wardrobeDrawer.toggle();
     return;
   }
+  if (e.code === 'Escape' && profileHud.isSettingsOpen()) {
+    profileHud.closeSettings();
+    return;
+  }
   if (e.code === 'Escape' && ui.isJournalOpen()) {
     ui.toggleJournal(false);
     return;
@@ -614,6 +651,7 @@ window.addEventListener('keydown', (e) => {
       dawn: 'Dawn Mist'
     };
     ui.showEnvironmentToast(names[tod]);
+    profileHud.sync();
     return;
   }
   if (e.code === 'KeyG') {
@@ -625,10 +663,12 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyV') {
     const w = controller.toggleWeather();
     ui.showEnvironmentToast(w === 'rain' ? 'Gentle Rain' : 'Clear Skies');
+    profileHud.sync();
     return;
   }
   if (e.code === 'KeyM') {
     controller.toggleMute();
+    profileHud.sync();
     return;
   }
   if (e.code === 'Space') {
@@ -748,8 +788,6 @@ window.addEventListener('keyup', (e) => {
 // - 'third': Default isometric/orbit 3rd-person view (exact existing camera!)
 // - 'first': First-person character eye / boat captain cockpit view (66 deg FOV)
 // - 'second': Second-person front-facing view looking back at your character's face/bow (44 deg FOV)
-type CameraViewMode = 'third' | 'first' | 'second';
-let cameraViewMode: CameraViewMode = 'third';
 let targetFpYaw = 0;
 let currentFpYaw = 0;
 let targetFpPitch = -0.05;

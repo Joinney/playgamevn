@@ -44,7 +44,6 @@ export class UIManager {
   private wardrobeOpen = false;
   private activeTab: 'guide' | 'bench' = 'guide';
 
-  private dockEl!: HTMLElement;
   private replayBannerEl!: HTMLElement;
   private hintPillEl!: HTMLElement;
   private catchCounterEl!: HTMLElement;
@@ -52,12 +51,6 @@ export class UIManager {
   private catchCardEl!: HTMLElement;
   private journalBackdropEl!: HTMLElement;
   private wardrobeOverlayEl!: HTMLElement;
-
-  private btnJournalEl!: HTMLButtonElement;
-  private speciesPillEl!: HTMLElement;
-  private btnTodEl!: HTMLButtonElement;
-  private btnWeatherEl!: HTMLButtonElement;
-  private btnAudioEl!: HTMLButtonElement;
 
   private envToastTimer: number | null = null;
   private catchCardTimer: number | null = null;
@@ -118,19 +111,6 @@ export class UIManager {
         <span class="replay-dot"></span>
         <span>Session Replay · Click to resume</span>
       </div>
-
-      <header class="hud-dock" id="hud-dock">
-        <button class="dock-btn dock-journal-btn" id="btn-journal" title="Field Journal (J)">
-          ${ICONS.book}
-          <span class="species-pill" id="species-pill">0/12</span>
-        </button>
-
-        <button class="dock-icon-btn" id="btn-tod" title="Time of Day (T)"></button>
-
-        <button class="dock-icon-btn" id="btn-weather" title="Toggle Gentle Rain (V)"></button>
-
-        <button class="dock-audio-btn" id="btn-audio" title="Toggle Audio (M)"></button>
-      </header>
 
       <div class="catch-card" id="catch-card" aria-live="polite"></div>
 
@@ -221,12 +201,6 @@ export class UIManager {
       </div>
     `;
 
-    this.dockEl = this.root.querySelector('#hud-dock')!;
-    this.btnJournalEl = this.root.querySelector('#btn-journal')!;
-    this.speciesPillEl = this.root.querySelector('#species-pill')!;
-    this.btnTodEl = this.root.querySelector('#btn-tod')!;
-    this.btnWeatherEl = this.root.querySelector('#btn-weather')!;
-    this.btnAudioEl = this.root.querySelector('#btn-audio')!;
     this.replayBannerEl = this.root.querySelector('#replay-banner')!;
     this.hintPillEl = this.root.querySelector('#control-hint')!;
     this.catchCounterEl = this.root.querySelector('#catch-counter')!;
@@ -234,19 +208,6 @@ export class UIManager {
     this.catchCardEl = this.root.querySelector('#catch-card')!;
     this.journalBackdropEl = this.root.querySelector('#journal-backdrop')!;
     this.wardrobeOverlayEl = this.root.querySelector('#wardrobe-overlay')!;
-
-    this.btnJournalEl.addEventListener('click', () => this.toggleJournal());
-    this.btnTodEl.addEventListener('click', () => {
-      const next = this.controller.cycleTimeOfDay();
-      this.showEnvironmentToast(TOD_NAMES[next]);
-    });
-    this.btnWeatherEl.addEventListener('click', () => {
-      const w = this.controller.toggleWeather();
-      this.showEnvironmentToast(w === 'rain' ? 'Gentle Rain' : 'Clear Skies');
-    });
-    this.btnAudioEl.addEventListener('click', () => {
-      this.controller.toggleMute();
-    });
 
     this.replayBannerEl.addEventListener('click', () => {
       this.controller.setMode('play');
@@ -299,44 +260,13 @@ export class UIManager {
     });
   }
 
-  private getTodIcon(tod: TimeOfDay): string {
-    switch (tod) {
-      case 'midday':
-        return ICONS.sun;
-      case 'golden':
-        return ICONS.horizon;
-      case 'starlight':
-        return ICONS.moon;
-      case 'dawn':
-        return ICONS.dawn;
-    }
-  }
-
   public renderHUD(): void {
-    const discovered = this.controller.getDiscoveredCount();
-    const totalSpecies = SPECIES_CATALOG.length;
-    const isRain = this.controller.weather === 'rain';
-    const isMuted = this.controller.saveState.muted;
     const mode = this.controller.mode;
-
-    this.speciesPillEl.textContent = `${discovered}/${totalSpecies}`;
-
-    this.btnTodEl.title = `Time of Day (T): ${TOD_NAMES[this.controller.tod]}`;
-    this.btnTodEl.innerHTML = this.getTodIcon(this.controller.tod);
-
-    this.btnWeatherEl.classList.toggle('active-gold', isRain);
-    this.btnWeatherEl.setAttribute('aria-pressed', String(isRain));
-    this.btnWeatherEl.innerHTML = isRain ? ICONS.rain : ICONS.cloud;
-
     const locoMode = this.controller.getLocomotionMode();
     const isIndoors = this.controller.isIndoors;
     const isFarmInterior = this.controller.activeMap === 'farm-interior';
     const isFarmWorld = this.controller.activeMap === 'farm-world';
     const isOffBoat = locoMode !== 'boating';
-
-    this.btnAudioEl.classList.toggle('audio-on', !isMuted);
-    this.btnAudioEl.setAttribute('aria-pressed', String(isMuted));
-    this.btnAudioEl.innerHTML = isMuted ? ICONS.volumeOff : ICONS.volumeOn;
 
     // Replay top banner
     this.replayBannerEl.classList.toggle('visible', mode === 'replay');
