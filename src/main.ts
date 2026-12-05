@@ -599,6 +599,26 @@ controller.onMapTransition = (mapId: GameMapId, message: string) => {
   ui.showEnvironmentToast(message);
 };
 
+// ---- Clean screen mode: press P to hide / show all UI (UI is visible by default) ----
+let uiHidden = false;
+const uiToggleHint = document.createElement('div');
+uiToggleHint.className = 'ui-toggle-hint';
+document.body.appendChild(uiToggleHint);
+let uiToggleHintTimer: number | null = null;
+const toggleUIVisibility = (): void => {
+  uiHidden = !uiHidden;
+  document.body.classList.toggle('ui-hidden', uiHidden);
+  if (uiHidden && ui.isJournalOpen()) ui.toggleJournal(false);
+  if (uiHidden && vehicleDrawer.isOpen()) vehicleDrawer.toggle(false);
+  uiToggleHint.textContent = uiHidden ? 'Đã ẩn giao diện — nhấn P để hiện lại' : 'Đã hiện giao diện — nhấn P để ẩn';
+  uiToggleHint.classList.add('visible');
+  if (uiToggleHintTimer !== null) window.clearTimeout(uiToggleHintTimer);
+  uiToggleHintTimer = window.setTimeout(() => {
+    uiToggleHint.classList.remove('visible');
+    uiToggleHintTimer = null;
+  }, 1800);
+};
+
 window.addEventListener('keydown', (e) => {
   if (accountModal.isOpen()) {
     if (e.code === 'Escape') {
@@ -623,6 +643,14 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape' || e.code === 'KeyC' || e.code === 'KeyO') {
       wardrobeDrawer.toggle(false);
     }
+    return;
+  }
+  if (e.code === 'KeyP') {
+    toggleUIVisibility();
+    return;
+  }
+  if (uiHidden && (e.code === 'KeyJ' || e.code === 'KeyC' || e.code === 'KeyO')) {
+    // Panels can't be seen while UI is hidden — ignore panel hotkeys until UI is shown again
     return;
   }
   if (e.code === 'KeyJ') {

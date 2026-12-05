@@ -43,6 +43,36 @@ body,
   z-index: 10;
 }
 
+/* Clean screen mode (toggle with P): hide every HUD/overlay except the canvas & map fade */
+body.ui-hidden #ui-root,
+body.ui-hidden > *:not(#app):not(script):not(.map-fade-overlay):not(.ui-toggle-hint) {
+  display: none !important;
+}
+
+.ui-toggle-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%) translateY(8px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(20, 22, 28, 0.62);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease, transform 220ms ease;
+  z-index: 1000;
+}
+
+.ui-toggle-hint.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
 /* Top-Right Floating Frosted Pill Toolbar */
 .hud-dock {
   position: fixed;

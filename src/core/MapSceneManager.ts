@@ -28,6 +28,7 @@ export class MapSceneManager {
 
   constructor() {
     this.fadeOverlay = document.createElement('div');
+    this.fadeOverlay.className = 'map-fade-overlay';
     this.fadeOverlay.style.cssText =
       'position:fixed;inset:0;background:#14161c;opacity:0;pointer-events:none;z-index:999;transition:opacity 180ms ease-out;';
     document.body.appendChild(this.fadeOverlay);
