@@ -910,7 +910,8 @@ function animate(): void {
       colorway: controller.saveState.equippedColorway,
       isBoating: skiff.locomotionMode === 'boating',
       boatSeat: controller.boatSeat,
-      ridingHostSlot: controller.ridingHostSlot
+      ridingHostSlot: controller.ridingHostSlot,
+      boatVisible: controller.isBoatVisibleOnWater()
     },
     controller.currentInsideHousePlot
   );

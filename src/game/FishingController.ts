@@ -365,7 +365,11 @@ export class FishingController {
 
     if (partner) {
       this.seatSwapNonce = (this.seatSwapNonce + 1) & 7;
-      this.skiff.setHullOnlyHidden(nextSeat === 'passenger');
+      // Only hide our local hull once the partner is actually in the 'driver' seat rendering the hull
+      // (or we are a guest riding their host boat) so the boat never blinks out mid-swap!
+      const partnerRendersHull =
+        (partner.boatSeat ?? 'driver') === 'driver' || this.ridingHostPlayerId !== null;
+      this.skiff.setHullOnlyHidden(nextSeat === 'passenger' && partnerRendersHull);
       this.onStateChanged?.();
       return nextSeat === 'driver'
         ? `⛵ Đã đổi sang ${driverLabel} với ${partner.name} · WASD điều khiển`

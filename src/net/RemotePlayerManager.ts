@@ -300,6 +300,7 @@ export class RemotePlayerManager {
       isBoating: boolean;
       boatSeat: 'driver' | 'passenger';
       ridingHostSlot: number;
+      boatVisible?: boolean;
     },
     localInsideHousePlot = 0
   ): void {
@@ -324,21 +325,58 @@ export class RemotePlayerManager {
       }
     }
 
-    const findRemoteDriverForBoat = (hostSlot: number, excludeId: string): RemoteAvatarEntity | null => {
+    const findRemoteHullOwnerForBoat = (
+      ownerSlot: number,
+      excludeId: string,
+      allowParkedHostFallback: boolean
+    ): RemoteAvatarEntity | null => {
+      if (ownerSlot <= 0) return null;
+      // 1. Prefer another remote player actively driving this exact boat on the same map
       for (const s of remoteStates.values()) {
-        if (s.id === excludeId || s.locomotionMode !== 'boating') continue;
+        if (s.id === excludeId || s.mapId !== localMapId || s.locomotionMode !== 'boating') continue;
         const onSameBoat =
-          (s.slot === hostSlot && (s.boatHostSlot ?? 0) === 0) ||
-          s.boatHostSlot === hostSlot;
+          (s.slot === ownerSlot && (s.boatHostSlot ?? 0) === 0) ||
+          s.boatHostSlot === ownerSlot;
         if (onSameBoat && (s.boatSeat ?? 'driver') === 'driver') {
           return this.entities.get(s.id) ?? null;
         }
       }
-      const hostState = remoteBySlot.get(hostSlot);
-      return hostState ? this.entities.get(hostState.id) ?? null : null;
+      // 2. For guests riding a host's boat when nobody is in the driver seat (e.g. host parked on shore
+      //    or mid-swap), fall back to the host ONLY if the host is a DIFFERENT player with a visible boat!
+      if (allowParkedHostFallback) {
+        const hostState = remoteBySlot.get(ownerSlot);
+        if (
+          hostState &&
+          hostState.id !== excludeId &&
+          hostState.mapId === localMapId &&
+          (hostState.boatHostSlot ?? 0) === 0 &&
+          (hostState.locomotionMode === 'boating' || Boolean(hostState.boatVisible))
+        ) {
+          return this.entities.get(hostState.id) ?? null;
+        }
+      }
+      return null;
     };
 
-    for (const state of remoteStates.values()) {
+    // Update drivers/on-foot hosts FIRST (0), host passengers SECOND (1), guest passengers THIRD (2)
+    // so every locked remote passenger copies exact current-frame transforms (0-frame lag!)
+    const orderedStates = Array.from(remoteStates.values()).sort((a, b) => {
+      const aScore =
+        a.locomotionMode === 'boating' && a.boatSeat === 'passenger'
+          ? (a.boatHostSlot ?? 0) > 0
+            ? 2
+            : 1
+          : 0;
+      const bScore =
+        b.locomotionMode === 'boating' && b.boatSeat === 'passenger'
+          ? (b.boatHostSlot ?? 0) > 0
+            ? 2
+            : 1
+          : 0;
+      return aScore - bScore;
+    });
+
+    for (const state of orderedStates) {
       const ent = this.getOrCreateEntity(state);
 
       // Shared multiplayer visibility:
@@ -399,11 +437,6 @@ export class RemotePlayerManager {
         ent.nameSprite.material.needsUpdate = true;
         ent.nameSprite.scale.set(0.34 * aspect, 0.34, 1);
         ent.lastName = state.name;
-      }
-
-      if (ent.lastColorway !== state.colorway) {
-        ent.skiff.setColorway(state.colorway);
-        ent.lastColorway = state.colorway;
       }
 
       const wKey = this.wardrobeKey(state.wardrobe);
@@ -468,6 +501,7 @@ export class RemotePlayerManager {
         localBoatInfo!.isBoating &&
         localBoatInfo!.boatSeat === 'driver' &&
         localBoatInfo!.ridingHostSlot > 0 &&
+        remoteHostSlot === 0 &&
         state.slot === localBoatInfo!.ridingHostSlot;
 
       // Resolve the actual boat's colorway (even for 3rd-party spectators watching two other players share a boat!)
@@ -490,31 +524,46 @@ export class RemotePlayerManager {
         state.locomotionMode === 'boating' || Boolean(state.boatVisible) || isRidingLocalBoat;
       sk.boatGroup.visible = localMapId === 'outdoor-cove' && remoteHasBoatOut;
 
-      // Hide duplicate boat hull when this remote player is a passenger on another player's boat OR when we are driving their boat!
+      // Hide duplicate boat hull ONLY when another player (local or remote) is ACTUALLY rendering
+      // this exact boat hull! Never hide a lone host's boat when they sit in the passenger seat!
+      const localOwnsThisGuestHull =
+        isRidingLocalBoat &&
+        Boolean(localBoatInfo) &&
+        ((localBoatInfo!.isBoating && localBoatInfo!.boatSeat === 'driver') ||
+          (!localBoatInfo!.isBoating && Boolean(localBoatInfo!.boatVisible) && remoteSeat === 'passenger'));
       const hostDriverEnt =
-        !isRidingLocalBoat && remoteSeat === 'passenger' && remoteHostSlot > 0
-          ? findRemoteDriverForBoat(remoteHostSlot, state.id)
-          : !isRidingLocalBoat && remoteSeat === 'passenger' && state.slot && state.slot > 0
-            ? findRemoteDriverForBoat(state.slot, state.id)
-            : null;
+        !isRidingLocalBoat && !localIsDrivingThisRemoteBoat && remoteSeat === 'passenger' && remoteHostSlot > 0
+          ? findRemoteHullOwnerForBoat(remoteHostSlot, state.id, true)
+          : !isRidingLocalBoat && !localIsDrivingThisRemoteBoat && remoteSeat === 'passenger' && state.slot && state.slot > 0
+            ? findRemoteHullOwnerForBoat(state.slot, state.id, false)
+            : !isRidingLocalBoat &&
+                !localIsDrivingThisRemoteBoat &&
+                state.locomotionMode !== 'boating' &&
+                Boolean(state.boatVisible) &&
+                remoteHostSlot === 0 &&
+                state.slot &&
+                state.slot > 0
+              ? findRemoteHullOwnerForBoat(state.slot, state.id, false)
+              : null;
       const shouldHideRemoteHull =
+        localIsDrivingThisRemoteBoat ||
         (state.locomotionMode === 'boating' &&
           remoteSeat === 'passenger' &&
-          (remoteHostSlot > 0 || Boolean(hostDriverEnt) || Boolean(localBoatInfo?.isBoating && localBoatInfo.boatSeat === 'driver' && isRidingLocalBoat))) ||
-        localIsDrivingThisRemoteBoat;
+          (localOwnsThisGuestHull || Boolean(hostDriverEnt))) ||
+        (state.locomotionMode !== 'boating' && Boolean(hostDriverEnt));
       sk.setHullOnlyHidden(shouldHideRemoteHull);
 
-      if (isRidingLocalBoat && localBoatInfo && localBoatInfo.isBoating && localBoatInfo.boatSeat === 'driver') {
-        // Lock passenger riding on OUR motorboat directly onto our boatGroup (position + full 3D wave pitch/roll!)
+      if (localOwnsThisGuestHull && localBoatInfo) {
+        // Lock passenger riding on OUR boat directly onto our boatGroup (position + full 3D wave pitch/roll!)
         sk.externalBoatTransformLocked = true;
         sk.boatGroup.position.copy(localBoatInfo.boatGroup.position);
         sk.boatGroup.rotation.copy(localBoatInfo.boatGroup.rotation);
-      } else if (localIsDrivingThisRemoteBoat && localBoatInfo) {
+      } else if (localIsDrivingThisRemoteBoat && localBoatInfo && state.locomotionMode === 'boating') {
         sk.externalBoatTransformLocked = true;
         sk.boatGroup.position.copy(localBoatInfo.boatGroup.position);
         sk.boatGroup.rotation.copy(localBoatInfo.boatGroup.rotation);
       } else if (hostDriverEnt && state.locomotionMode === 'boating') {
-        // 3rd-party spectator view: lock remote passenger directly onto their remote driver's boatGroup!
+        // 3rd-party spectator view: lock remote passenger directly onto their remote driver's/host's boatGroup!
         sk.externalBoatTransformLocked = true;
         sk.boatGroup.position.copy(hostDriverEnt.skiff.boatGroup.position);
         sk.boatGroup.rotation.copy(hostDriverEnt.skiff.boatGroup.rotation);
