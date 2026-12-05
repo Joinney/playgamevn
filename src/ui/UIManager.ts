@@ -54,12 +54,9 @@ export class UIManager {
   private wardrobeOverlayEl!: HTMLElement;
 
   private btnJournalEl!: HTMLButtonElement;
-  private btnWardrobeEl!: HTMLButtonElement;
   private speciesPillEl!: HTMLElement;
   private btnTodEl!: HTMLButtonElement;
   private btnWeatherEl!: HTMLButtonElement;
-  private btnEmbarkEl!: HTMLButtonElement;
-  private btnReplayEl!: HTMLButtonElement;
   private btnAudioEl!: HTMLButtonElement;
 
   private envToastTimer: number | null = null;
@@ -131,20 +128,6 @@ export class UIManager {
         <button class="dock-icon-btn" id="btn-tod" title="Time of Day (T)"></button>
 
         <button class="dock-icon-btn" id="btn-weather" title="Toggle Gentle Rain (V)"></button>
-
-        <button class="dock-btn dock-wardrobe-btn" id="btn-wardrobe" title="Wardrobe / Đổi trang phục (C hoặc O)">
-          ${ICONS.tshirt}
-          <span>Trang Phục (C)</span>
-        </button>
-
-        <span class="dock-divider"></span>
-
-        <button class="dock-btn dock-mode-btn" id="btn-embark" title="Xuống thuyền đi bộ / bơi hoặc Lên thuyền (Phím E)"></button>
-
-        <button class="dock-btn dock-mode-btn" id="btn-replay" title="Session Replay" style="display:none">
-          ${ICONS.replay}
-          <span>Replay</span>
-        </button>
 
         <button class="dock-audio-btn" id="btn-audio" title="Toggle Audio (M)"></button>
       </header>
@@ -240,12 +223,9 @@ export class UIManager {
 
     this.dockEl = this.root.querySelector('#hud-dock')!;
     this.btnJournalEl = this.root.querySelector('#btn-journal')!;
-    this.btnWardrobeEl = this.root.querySelector('#btn-wardrobe')!;
     this.speciesPillEl = this.root.querySelector('#species-pill')!;
     this.btnTodEl = this.root.querySelector('#btn-tod')!;
     this.btnWeatherEl = this.root.querySelector('#btn-weather')!;
-    this.btnEmbarkEl = this.root.querySelector('#btn-embark')!;
-    this.btnReplayEl = this.root.querySelector('#btn-replay')!;
     this.btnAudioEl = this.root.querySelector('#btn-audio')!;
     this.replayBannerEl = this.root.querySelector('#replay-banner')!;
     this.hintPillEl = this.root.querySelector('#control-hint')!;
@@ -256,7 +236,6 @@ export class UIManager {
     this.wardrobeOverlayEl = this.root.querySelector('#wardrobe-overlay')!;
 
     this.btnJournalEl.addEventListener('click', () => this.toggleJournal());
-    this.btnWardrobeEl.addEventListener('click', () => this.toggleWardrobe());
     this.btnTodEl.addEventListener('click', () => {
       const next = this.controller.cycleTimeOfDay();
       this.showEnvironmentToast(TOD_NAMES[next]);
@@ -264,14 +243,6 @@ export class UIManager {
     this.btnWeatherEl.addEventListener('click', () => {
       const w = this.controller.toggleWeather();
       this.showEnvironmentToast(w === 'rain' ? 'Gentle Rain' : 'Clear Skies');
-    });
-    this.btnEmbarkEl.addEventListener('click', (e) => {
-      (e.currentTarget as HTMLElement)?.blur();
-      const msg = this.controller.toggleEmbarkDisembark();
-      if (msg) this.showEnvironmentToast(msg);
-    });
-    this.btnReplayEl.addEventListener('click', () => {
-      this.controller.setMode(this.controller.mode === 'replay' ? 'play' : 'replay');
     });
     this.btnAudioEl.addEventListener('click', () => {
       this.controller.toggleMute();
@@ -362,20 +333,6 @@ export class UIManager {
     const isFarmInterior = this.controller.activeMap === 'farm-interior';
     const isFarmWorld = this.controller.activeMap === 'farm-world';
     const isOffBoat = locoMode !== 'boating';
-    this.btnEmbarkEl.classList.toggle('active-gold', isOffBoat);
-    this.btnEmbarkEl.innerHTML = isFarmInterior
-      ? `${ICONS.walk}<span>Ra sân (E)</span>`
-      : isIndoors
-        ? `${ICONS.walk}<span>Ra ngoài (E)</span>`
-        : isFarmWorld
-          ? `${ICONS.walk}<span>Vào nhà (E)</span>`
-          : isOffBoat
-            ? `${ICONS.boat}<span>Lên thuyền (E)</span>`
-            : `${ICONS.walk}<span>Xuống thuyền (E)</span>`;
-
-    const showReplay = this.controller.hasReplayAvailable();
-    this.btnReplayEl.style.display = showReplay ? 'inline-flex' : 'none';
-    this.btnReplayEl.classList.toggle('active-gold', mode === 'replay');
 
     this.btnAudioEl.classList.toggle('audio-on', !isMuted);
     this.btnAudioEl.setAttribute('aria-pressed', String(isMuted));
