@@ -1,5 +1,5 @@
 import { createClient, RealtimeChannel, SupabaseClient, User } from '@supabase/supabase-js';
-import { LureId, SaveState, SkiffColorwayId, WardrobeSelection } from '../types';
+import { DEFAULT_GUEST_WARDROBE, LureId, SaveState, SkiffColorwayId, WardrobeSelection } from '../types';
 
 const ADMIN_LIVE_CHANNEL = 'sanctuary-cove-admin-live';
 const REALTIME_WARDROBE_TABLES = [
@@ -288,17 +288,7 @@ export class SupabaseService {
         avatar_url: allowSeedFromLocal ? this.localAvatarUrl : null,
         wardrobe: allowSeedFromLocal
           ? { ...localSave.wardrobe }
-          : {
-              hairIndex: 6,
-              topIndex: 0,
-              bottomIndex: 0,
-              shoesIndex: 0,
-              hatIndex: 0,
-              bagIndex: 0,
-              eyeIndex: 0,
-              headAccessoryIndex: 0,
-              faceAccessoryIndex: 0
-            },
+          : { ...DEFAULT_GUEST_WARDROBE },
         equipped_colorway: allowSeedFromLocal ? localSave.equippedColorway : 'classic-cedar',
         equipped_lure: allowSeedFromLocal ? localSave.equippedLure : 'cork-bobber',
         total_caught: allowSeedFromLocal ? localSave.totalCaught : 0,

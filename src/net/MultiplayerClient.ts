@@ -1,5 +1,5 @@
 import { GameMapId } from '../core/MapSceneManager';
-import { FishingPhase, LocomotionMode, SkiffColorwayId, WardrobeSelection } from '../types';
+import { DEFAULT_GUEST_WARDROBE, FishingPhase, LocomotionMode, SkiffColorwayId, WardrobeSelection } from '../types';
 
 export interface RemotePlayerState {
   id: string;
@@ -634,17 +634,7 @@ export class MultiplayerClient {
       bobberX: f[11],
       bobberZ: f[12],
       colorway: cachedMeta?.colorway ?? 'classic-cedar',
-      wardrobe: cachedMeta?.wardrobe ?? {
-        hairIndex: 6,
-        topIndex: 0,
-        bottomIndex: 0,
-        shoesIndex: 0,
-        hatIndex: 0,
-        bagIndex: 0,
-        eyeIndex: 0,
-        headAccessoryIndex: 0,
-        faceAccessoryIndex: 0
-      },
+      wardrobe: cachedMeta?.wardrobe ?? { ...DEFAULT_GUEST_WARDROBE },
       updatedAt: Date.now()
     };
 

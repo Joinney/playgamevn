@@ -84,6 +84,26 @@ export interface WardrobeSelection {
   faceAccessoryIndex?: number;
 }
 
+/**
+ * Default outfit for new / unauthenticated guest players:
+ * - Black backward snapback cap (`hatIndex: 2`)
+ * - Trimmed black boy hair (`hairIndex: 6`) & classic dark eyes (`eyeIndex: 0`)
+ * - White long-sleeve crewneck shirt (`topIndex: 5`) + red crossbody sling bag (`bagIndex: 0`)
+ * - Olive green cargo shorts (`bottomIndex: 5`)
+ * - Black low-top shoes with white crew socks (`shoesIndex: 4`)
+ */
+export const DEFAULT_GUEST_WARDROBE: Readonly<Required<WardrobeSelection>> = {
+  hairIndex: 6,
+  topIndex: 5,
+  bottomIndex: 5,
+  shoesIndex: 4,
+  hatIndex: 2,
+  bagIndex: 0,
+  eyeIndex: 0,
+  headAccessoryIndex: 0,
+  faceAccessoryIndex: 0
+};
+
 export const HEAD_ACCESSORY_CATALOG: WardrobeItemDef[] = [
   { id: 'no-head-accessory', name: 'Không Đeo Phụ Kiện Đầu' },
   { id: 'white-headphones', name: 'Tai Nghe Chụp Tai Trắng' }

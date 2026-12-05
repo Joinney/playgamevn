@@ -13,6 +13,7 @@ import {
 import { Soundscape } from '../audio/Soundscape';
 import {
   CatchResult,
+  DEFAULT_GUEST_WARDROBE,
   FishingPhase,
   GameMode,
   LocomotionMode,
@@ -673,15 +674,15 @@ export class FishingController {
   }): void {
     const w = profile.wardrobe;
     this.saveState.wardrobe = {
-      hairIndex: Number(w?.hairIndex ?? 6),
-      topIndex: Number(w?.topIndex ?? 0),
-      bottomIndex: Number(w?.bottomIndex ?? 0),
-      shoesIndex: Number(w?.shoesIndex ?? 0),
-      hatIndex: Number(w?.hatIndex ?? 0),
-      bagIndex: Number(w?.bagIndex ?? 0),
-      eyeIndex: Number(w?.eyeIndex ?? 0),
-      headAccessoryIndex: Number(w?.headAccessoryIndex ?? 0),
-      faceAccessoryIndex: Number(w?.faceAccessoryIndex ?? 0)
+      hairIndex: Number(w?.hairIndex ?? DEFAULT_GUEST_WARDROBE.hairIndex),
+      topIndex: Number(w?.topIndex ?? DEFAULT_GUEST_WARDROBE.topIndex),
+      bottomIndex: Number(w?.bottomIndex ?? DEFAULT_GUEST_WARDROBE.bottomIndex),
+      shoesIndex: Number(w?.shoesIndex ?? DEFAULT_GUEST_WARDROBE.shoesIndex),
+      hatIndex: Number(w?.hatIndex ?? DEFAULT_GUEST_WARDROBE.hatIndex),
+      bagIndex: Number(w?.bagIndex ?? DEFAULT_GUEST_WARDROBE.bagIndex),
+      eyeIndex: Number(w?.eyeIndex ?? DEFAULT_GUEST_WARDROBE.eyeIndex),
+      headAccessoryIndex: Number(w?.headAccessoryIndex ?? DEFAULT_GUEST_WARDROBE.headAccessoryIndex),
+      faceAccessoryIndex: Number(w?.faceAccessoryIndex ?? DEFAULT_GUEST_WARDROBE.faceAccessoryIndex)
     };
     this.skiff.setWardrobe(this.saveState.wardrobe);
 
@@ -720,17 +721,7 @@ export class FishingController {
       records: {},
       equippedLure: 'cork-bobber',
       equippedColorway: 'classic-cedar',
-      wardrobe: {
-        hairIndex: 6,
-        topIndex: 0,
-        bottomIndex: 0,
-        shoesIndex: 0,
-        hatIndex: 0,
-        bagIndex: 0,
-        eyeIndex: 0,
-        headAccessoryIndex: 0,
-        faceAccessoryIndex: 0
-      },
+      wardrobe: { ...DEFAULT_GUEST_WARDROBE },
       muted: this.saveState.muted
     };
     this.skiff.setWardrobe(this.saveState.wardrobe);

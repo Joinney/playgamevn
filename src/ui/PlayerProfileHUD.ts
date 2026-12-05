@@ -11,20 +11,20 @@ const DEFAULT_AVATAR_SVG = `
     </linearGradient>
   </defs>
   <rect width="80" height="80" fill="url(#bgAv)"/>
-  <!-- Shoulders / White VDT Shirt -->
+  <!-- Shoulders / White Long-Sleeve Crewneck Shirt -->
   <path d="M16 80 C18 62, 62 62, 64 80 Z" fill="#f2f4f6"/>
-  <path d="M31 64 L40 73 L49 64" fill="none" stroke="#22b8aa" stroke-width="4" stroke-linecap="round"/>
+  <path d="M33 72 L38 74 L43 71 L47 73" fill="none" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <!-- Strap -->
-  <path d="M25 65 L35 80" stroke="#b9a58c" stroke-width="5" stroke-linecap="round"/>
+  <path d="M25 65 L35 80" stroke="#9e8f77" stroke-width="5" stroke-linecap="round"/>
   <!-- Neck & Face -->
   <rect x="35" y="54" width="10" height="10" rx="4" fill="#eac4a0"/>
   <ellipse cx="40" cy="41" rx="16" ry="17" fill="#f3cfa9"/>
   <!-- Hair bangs -->
-  <path d="M22 36 C21 20, 59 20, 58 36 L54 31 L48 35 L42 29 L36 35 L30 30 L24 35 Z" fill="#1e2226"/>
-  <!-- Backward Red Snapback Cap -->
-  <path d="M22 29 C22 12, 58 12, 58 29 Z" fill="#dc2c24"/>
-  <rect x="31" y="22" width="18" height="6" rx="3" fill="#1c1f24"/>
-  <rect x="33" y="24" width="14" height="3" rx="1.5" fill="#dc2c24"/>
+  <path d="M22 36 C21 20, 59 20, 58 36 L54 31 L48 35 L42 29 L36 35 L30 30 L24 35 Z" fill="#181c20"/>
+  <!-- Backward Matte-Black Snapback Cap -->
+  <path d="M22 29 C22 12, 58 12, 58 29 Z" fill="#2b1619"/>
+  <rect x="31" y="22" width="18" height="6" rx="3" fill="#14171c"/>
+  <rect x="33" y="24" width="14" height="3" rx="1.5" fill="#252a32"/>
   <!-- Eyes & Smile -->
   <ellipse cx="33" cy="42" rx="3.2" ry="3.5" fill="#2c1912"/>
   <circle cx="34" cy="41" r="1.1" fill="#ffffff"/>

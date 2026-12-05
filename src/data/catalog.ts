@@ -1,6 +1,7 @@
 import {
   BAG_CATALOG,
   BOTTOM_CATALOG,
+  DEFAULT_GUEST_WARDROBE,
   EYE_CATALOG,
   FACE_ACCESSORY_CATALOG,
   HAIR_CATALOG,
@@ -20,6 +21,7 @@ import {
 export {
   BAG_CATALOG,
   BOTTOM_CATALOG,
+  DEFAULT_GUEST_WARDROBE,
   EYE_CATALOG,
   FACE_ACCESSORY_CATALOG,
   HAIR_CATALOG,
@@ -1489,17 +1491,7 @@ export function loadSaveState(): SaveState {
     records: {},
     equippedLure: 'cork-bobber',
     equippedColorway: 'classic-cedar',
-    wardrobe: {
-      hairIndex: 6,
-      topIndex: 0,
-      bottomIndex: 0,
-      shoesIndex: 0,
-      hatIndex: 0,
-      bagIndex: 0,
-      eyeIndex: 0,
-      headAccessoryIndex: 0,
-      faceAccessoryIndex: 0
-    },
+    wardrobe: { ...DEFAULT_GUEST_WARDROBE },
     muted: false
   };
   // Never read or persist game saves in localStorage — cloud accounts load strictly from Supabase!
