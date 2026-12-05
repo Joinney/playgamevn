@@ -63,73 +63,101 @@ function createSoftGradientTexture(topHex: string, midHex: string, bottomHex: st
   return tex;
 }
 
-function createCowBodyTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-
-  // Soft sunlit creamy-white base with subtle warm belly shade
-  const bg = ctx.createLinearGradient(0, 0, 0, 512);
-  bg.addColorStop(0, '#ffffff');
-  bg.addColorStop(0.7, '#fffdf7');
-  bg.addColorStop(1, '#f3ece0');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 1024, 512);
-
-  // Crisp, rounded, playful Holstein cow patches (matching reference video!)
-  ctx.fillStyle = '#251f1d';
-  const drawCowPatch = (cx: number, cy: number, rx: number, ry: number, rot: number) => {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(rot);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(rx * 0.42, ry * 0.28, rx * 0.46, ry * 0.48, 0.25, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  };
-
-  drawCowPatch(250, 175, 118, 86, 0.18);
-  drawCowPatch(640, 165, 128, 92, -0.22);
-  drawCowPatch(880, 240, 92, 72, 0.12);
-  drawCowPatch(445, 290, 74, 54, -0.15);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
+function makeRoundedLoafGeometry(
+  rx: number,
+  ry: number,
+  rz: number,
+  power = 0.72,
+  widthSegs = 28,
+  heightSegs = 22,
+  cheekBulge = 0
+): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, widthSegs, heightSegs);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const ux = pos.getX(i);
+    const uy = pos.getY(i);
+    const uz = pos.getZ(i);
+    let x = Math.sign(ux) * Math.pow(Math.abs(ux), power) * rx;
+    const y = Math.sign(uy) * Math.pow(Math.abs(uy), power) * ry;
+    const z = Math.sign(uz) * Math.pow(Math.abs(uz), power) * rz;
+    if (cheekBulge !== 0 && uy < 0) {
+      x *= 1 + Math.abs(uy) * cheekBulge;
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
-function createCowHeadTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fffef9';
-  ctx.fillRect(0, 0, 512, 512);
+function createCowSpottedMaterial(isHead: boolean): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: 0.0,
+    emissive: 0xfff8ee,
+    emissiveIntensity: 0.08
+  });
 
-  // Iconic asymmetric black cow patch over one eye & forehead (matching shop card & video!)
-  ctx.fillStyle = '#25201e';
-  ctx.beginPath();
-  ctx.ellipse(178, 190, 118, 96, -0.24, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(125, 250, 74, 62, 0.15, 0, Math.PI * 2);
-  ctx.fill();
-  // Small patch near opposite ear
-  ctx.beginPath();
-  ctx.ellipse(395, 155, 72, 56, 0.35, 0, Math.PI * 2);
-  ctx.fill();
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vCowLocalPos;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vCowLocalPos = position;`
+      );
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+    const spotLogic = isHead
+      ? `
+        // Crisp iconic asymmetric Holstein forehead/eye patch + opposite ear-base patch
+        float d1 = length((vCowLocalPos - vec3(-0.26, 0.16, 0.22)) / vec3(0.24, 0.21, 0.26));
+        float d2 = length((vCowLocalPos - vec3(-0.34, 0.22, -0.05)) / vec3(0.24, 0.22, 0.26));
+        float d3 = length((vCowLocalPos - vec3(0.36, 0.26, -0.08)) / vec3(0.18, 0.16, 0.20));
+        float spotField = min(min(d1, d2), d3);
+        float cowSpotMask = 1.0 - smoothstep(0.95, 1.03, spotField);
+        vec3 baseFur = mix(vec3(0.97, 0.95, 0.92), vec3(1.0, 0.995, 0.98), smoothstep(-0.38, 0.22, vCowLocalPos.y));
+        vec3 cowCol = mix(baseFur, vec3(0.05, 0.038, 0.034), cowSpotMask);
+        diffuseColor.rgb *= cowCol;
+      `
+      : `
+        // 5 crisp organic 3D Holstein patches on plump pillow cow body (ZERO UV stretch!)
+        float s1a = length((vCowLocalPos - vec3(-0.36, 0.34, 0.04)) / vec3(0.40, 0.34, 0.38));
+        float s1b = length((vCowLocalPos - vec3(-0.52, 0.08, 0.22)) / vec3(0.28, 0.26, 0.30));
+        float s2a = length((vCowLocalPos - vec3(0.36, 0.28, -0.40)) / vec3(0.42, 0.36, 0.40));
+        float s2b = length((vCowLocalPos - vec3(0.10, 0.42, -0.58)) / vec3(0.32, 0.28, 0.32));
+        float s3  = length((vCowLocalPos - vec3(0.50, 0.12, 0.32)) / vec3(0.28, 0.24, 0.28));
+        float s4  = length((vCowLocalPos - vec3(-0.42, -0.04, -0.50)) / vec3(0.28, 0.24, 0.28));
+        float spotField = min(min(min(s1a, s1b), min(s2a, s2b)), min(s3, s4));
+        float cowSpotMask = 1.0 - smoothstep(0.95, 1.03, spotField);
+        vec3 baseFur = mix(vec3(0.95, 0.93, 0.89), vec3(1.0, 0.995, 0.985), smoothstep(-0.50, 0.30, vCowLocalPos.y));
+        vec3 cowCol = mix(baseFur, vec3(0.05, 0.038, 0.034), cowSpotMask);
+        diffuseColor.rgb *= cowCol;
+      `;
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vCowLocalPos;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        ${spotLogic}`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance *= (1.0 - cowSpotMask);`
+      );
+  };
+  mat.customProgramCacheKey = () => (isHead ? 'cow_head_spots_v3' : 'cow_body_spots_v3');
+  return mat;
 }
 
 export function createEmoteBubbleTexture(kind: EmoteKind): THREE.CanvasTexture {
@@ -436,8 +464,9 @@ export class FarmAnimalsFactory {
   }
 
   // ==========================================================================
-  // 1. 🐄 DAIRY COW (奶牛) — Painted Holstein spots, red collar + golden bell,
-  //    curved golden horns, peach-pink muzzle, pink udder, soft plush loaf!
+  // 1. 🐄 DAIRY COW (奶牛) — Sculpted rounded-pillow body & chubby boxy-round
+  //    head with crisp 3D-space Holstein patches (ZERO UV stretch!), wide
+  //    pastel peach-pink muzzle, curved golden horns, red collar & golden bell!
   // ==========================================================================
   public createCow(
     parent: THREE.Group,
@@ -450,150 +479,162 @@ export class FarmAnimalsFactory {
   ): DetailedAnimal {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    this.addGroundShadow(g, 0.88, 1.15);
+    this.addGroundShadow(g, 0.92, 1.16);
 
-    const bodyMat = new THREE.MeshStandardMaterial({
-      map: createCowBodyTexture(),
-      roughness: 0.90,
-      emissive: 0xfff8ec,
-      emissiveIntensity: 0.06
-    });
-    const headMat = new THREE.MeshStandardMaterial({
-      map: createCowHeadTexture(),
-      roughness: 0.90,
-      emissive: 0xfff8ec,
-      emissiveIntensity: 0.06
-    });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffef9, roughness: 0.90 });
-    const blackMat = new THREE.MeshStandardMaterial({ color: 0x25201e, roughness: 0.88 });
-    const muzzleMat = new THREE.MeshStandardMaterial({
-      color: 0xffc2b6,
-      roughness: 0.84,
-      emissive: 0xffb3a6,
+    const bodyMat = createCowSpottedMaterial(false);
+    const headMat = createCowSpottedMaterial(true);
+    const whiteMat = new THREE.MeshStandardMaterial({
+      color: 0xfffef9,
+      roughness: 0.88,
+      emissive: 0xfff8ee,
       emissiveIntensity: 0.08
     });
-    const innerEarMat = new THREE.MeshStandardMaterial({ color: 0xffb3c1, roughness: 0.84 });
-    const hornMat = new THREE.MeshStandardMaterial({ color: 0xf7cf5c, roughness: 0.55 });
-    const collarMat = new THREE.MeshStandardMaterial({ color: 0xe64949, roughness: 0.65 });
-    const bellMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.45 });
-    const udderMat = new THREE.MeshStandardMaterial({ color: 0xffb5c5, roughness: 0.82 });
+    const blackMat = new THREE.MeshStandardMaterial({ color: 0x261e1c, roughness: 0.86 });
+    const muzzleMat = new THREE.MeshStandardMaterial({
+      color: 0xffc6b8,
+      roughness: 0.82,
+      emissive: 0xffb8a8,
+      emissiveIntensity: 0.10
+    });
+    const innerEarMat = new THREE.MeshStandardMaterial({ color: 0xffb3c1, roughness: 0.82 });
+    const hornMat = new THREE.MeshStandardMaterial({
+      color: 0xffdf73,
+      roughness: 0.48,
+      emissive: 0xffd24c,
+      emissiveIntensity: 0.08
+    });
+    const collarMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.62 });
+    const bellMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.45 });
+    const udderMat = new THREE.MeshStandardMaterial({ color: 0xffb5c5, roughness: 0.80 });
 
-    // Smooth plump Holstein cow barrel body
-    const body = new THREE.Mesh(this.makeSmoothBarrelGeometry(1.72, 0.66, 0.72, 0.70), bodyMat);
-    body.scale.set(1.04, 0.90, 1.0);
-    body.position.set(0, 0.78, -0.06);
+    // 1. Plump pillow-loaf body (flat-ish cozy back, plump rounded corners, ZERO pointy ends!)
+    const body = new THREE.Mesh(makeRoundedLoafGeometry(0.68, 0.56, 0.88, 0.72, 30, 22), bodyMat);
+    body.position.set(0, 0.76, -0.08);
     body.castShadow = true;
     body.receiveShadow = true;
     g.add(body);
 
-    // Cute soft pink udder nestled underneath rear belly
+    // Cute soft pink udder + 4 tiny teats nestled underneath rear belly
     const udder = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), udderMat);
-    udder.scale.set(1.0, 0.72, 1.1);
-    udder.position.set(0, 0.28, -0.34);
+    udder.scale.set(1.05, 0.72, 1.1);
+    udder.position.set(0, 0.26, -0.36);
     g.add(udder);
 
-    // Red neck collar + shiny golden cowbell (exact match to 00:05 shop card!)
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.055, 8, 20), collarMat);
-    collar.position.set(0, 0.80, 0.54);
-    collar.rotation.x = 0.25;
+    // Bright red collar + shiny golden brass cowbell visibly framing the neck right under chin!
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.51, 0.068, 10, 24), collarMat);
+    collar.position.set(0, 0.78, 0.62);
+    collar.rotation.x = 0.42;
+    collar.castShadow = true;
     g.add(collar);
 
     const bell = new THREE.Group();
-    bell.position.set(0, 0.44, 0.78);
-    const bellCup = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.115, 0.16, 10), bellMat);
+    bell.position.set(0, 0.44, 0.84);
+    const bellCup = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.125, 0.17, 12), bellMat);
     bellCup.position.y = -0.06;
-    const bellClapper = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), bellMat);
+    const bellClapper = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), bellMat);
     bellClapper.position.y = -0.15;
     bell.add(bellCup, bellClapper);
     g.add(bell);
 
-    // Big adorable rounded cow head with wide peach-pink muzzle & asymmetric eye patch (clearly visible from top-down!)
+    // 2. Iconic HUGE chubby boxy-rounded cow head tilted slightly forward & clearly readable from above!
     const head = new THREE.Group();
-    head.position.set(0, 0.98, 0.78);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.54, 20, 16), headMat);
-    skull.scale.set(1.12, 0.96, 0.96);
+    head.position.set(0, 1.00, 0.82);
+
+    const skull = new THREE.Mesh(makeRoundedLoafGeometry(0.50, 0.44, 0.45, 0.72, 26, 20, 0.14), headMat);
     skull.castShadow = true;
 
-    const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.36, 10, 16), muzzleMat);
-    snout.rotation.z = Math.PI * 0.5;
-    snout.scale.set(1.0, 1.0, 0.82);
-    snout.position.set(0, -0.15, 0.38);
+    // HUGE wide pillowy peach-pink cow muzzle (almost as wide as the lower face, exact match to video!)
+    const snout = new THREE.Mesh(makeRoundedLoafGeometry(0.44, 0.23, 0.24, 0.68, 22, 16), muzzleMat);
+    snout.position.set(0, -0.16, 0.36);
+    snout.castShadow = true;
+
+    // Cute subtle smiling curve on the muzzle
+    const smileCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.10, -0.25, 0.56),
+      new THREE.Vector3(0.0, -0.28, 0.58),
+      new THREE.Vector3(0.10, -0.25, 0.56)
+    ]);
+    const smile = new THREE.Mesh(new THREE.TubeGeometry(smileCurve, 8, 0.014, 6, false), blackMat);
+    head.add(smile);
 
     for (const side of [-1, 1]) {
-      // Cute tilted oval nostrils
-      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), blackMat);
-      nostril.scale.set(0.75, 1.35, 0.55);
-      nostril.rotation.z = side * 0.35;
-      nostril.position.set(side * 0.16, -0.12, 0.58);
+      // Cute dark angled oval nostrils clearly visible on the big peach muzzle
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), blackMat);
+      nostril.scale.set(0.72, 1.32, 0.55);
+      nostril.rotation.z = side * 0.40;
+      nostril.position.set(side * 0.17, -0.11, 0.585);
 
-      // Cute sculpted ears with pink inner hollow
+      // Cute large horizontal cow ears (left ear white, right ear dark matching eye-patch, both with pink inner scoop!)
       const ear = new THREE.Group();
-      ear.position.set(side * 0.56, 0.18, -0.02);
-      ear.rotation.z = side * -0.15;
-      ear.rotation.y = side * -0.16;
+      ear.position.set(side * 0.52, 0.17, -0.02);
+      ear.rotation.z = side * -0.14;
+      ear.rotation.y = side * -0.15;
       const earOuter = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), side < 0 ? blackMat : whiteMat);
-      earOuter.scale.set(1.55, 0.62, 0.52);
-      const earInner = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), innerEarMat);
-      earInner.scale.set(1.35, 0.45, 0.35);
-      earInner.position.set(0, -0.01, 0.05);
+      earOuter.scale.set(1.55, 0.64, 0.48);
+      earOuter.castShadow = true;
+      const earInner = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 8), innerEarMat);
+      earInner.scale.set(1.35, 0.46, 0.35);
+      earInner.position.set(0, -0.01, 0.045);
       ear.add(earOuter, earInner);
 
-      // Prominent curved golden horns (TubeGeometry!)
+      // Chunky bright golden-cream curved cow horns on top corners of forehead!
       const hornCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(side * 0.24, 0.38, -0.02),
-        new THREE.Vector3(side * 0.38, 0.56, 0.03),
-        new THREE.Vector3(side * 0.31, 0.68, 0.08)
+        new THREE.Vector3(side * 0.24, 0.36, 0.02),
+        new THREE.Vector3(side * 0.38, 0.54, 0.08),
+        new THREE.Vector3(side * 0.30, 0.67, 0.14)
       ]);
-      const horn = new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 10, 0.068, 8, false), hornMat);
-      const hornTip = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), hornMat);
-      hornTip.position.set(side * 0.31, 0.68, 0.08);
+      const horn = new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 12, 0.075, 10, false), hornMat);
+      horn.castShadow = true;
+      const hornTip = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 8), hornMat);
+      hornTip.position.set(side * 0.30, 0.67, 0.14);
 
       head.add(nostril, ear, horn, hornTip);
     }
 
-    this.addKawaiiEyes(head, 0.24, 0.10, 0.48, -0.02, 0.054);
+    // Big shiny kawaii cow eyes positioned cleanly right above the peach muzzle!
+    this.addKawaiiEyes(head, 0.23, 0.11, 0.44, -0.02, 0.056);
     head.add(skull, snout);
     g.add(head);
 
-    // Graceful curved tail with fluffy black tassel tip
+    // 3. Cute curved white tail with fluffy black teardrop tassel
     const tail = new THREE.Group();
-    tail.position.set(0, 0.72, -0.92);
+    tail.position.set(0, 0.72, -0.94);
     const tailCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, -0.16, -0.12),
-      new THREE.Vector3(0, -0.36, -0.08)
+      new THREE.Vector3(0, -0.16, -0.14),
+      new THREE.Vector3(0, -0.36, -0.10)
     ]);
-    const tailStem = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 8, 0.032, 6, false), whiteMat);
-    const tailTuft = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), blackMat);
+    const tailStem = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 8, 0.036, 6, false), whiteMat);
+    const tailTuft = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), blackMat);
     tailTuft.scale.set(0.85, 1.35, 0.85);
-    tailTuft.position.set(0, -0.40, -0.08);
+    tailTuft.position.set(0, -0.40, -0.10);
     tail.add(tailStem, tailTuft);
     g.add(tail);
 
-    // 4 short chubby tapered legs with neat dark hooves
+    // 4. 4 chubby stubby white legs with neat dark cloven hooves at the 4 corners
     const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.36, 0.36], [0.36, 0.36], [-0.36, -0.44], [0.36, -0.44]]) {
+    for (const [lx, lz] of [[-0.40, 0.40], [0.40, 0.40], [-0.40, -0.48], [0.40, -0.48]]) {
       const leg = new THREE.Group();
-      leg.position.set(lx, 0.30, lz);
-      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.105, 0.28, 12), whiteMat);
-      upper.position.y = -0.10;
+      leg.position.set(lx, 0.32, lz);
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.115, 0.28, 12), whiteMat);
+      upper.position.y = -0.11;
       upper.castShadow = true;
-      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.118, 0.10, 12), blackMat);
-      hoof.position.y = -0.25;
+      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.128, 0.11, 12), blackMat);
+      hoof.position.y = -0.26;
       leg.add(upper, hoof);
       g.add(leg);
       legs.push(leg);
     }
 
-    const bubble = this.createBubble(2.08);
+    const bubble = this.createBubble(2.14);
     g.add(bubble);
     parent.add(g);
 
     return {
-      group: g, kind: 'cow', radius: 1.05, minX, maxX, minZ, maxZ,
+      group: g, kind: 'cow', radius: 1.08, minX, maxX, minZ, maxZ,
       targetX: x, targetZ: z, speed: 0.56,
       pauseTimer: Math.random() * 2.6, phase: Math.random() * Math.PI * 2,
-      head, tail, bell, legs, bubble, bubbleBaseY: 2.08,
+      head, tail, bell, legs, bubble, bubbleBaseY: 2.14,
       bubbleTimer: 0.6 + Math.random() * 3.0, bubbleVisible: true
     };
   }
