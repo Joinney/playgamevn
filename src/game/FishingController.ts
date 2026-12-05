@@ -2076,6 +2076,7 @@ export class FishingController {
 
       this.skiff.motorThrottle += (targetThrottle - this.skiff.motorThrottle) * Math.min(1, dt * 7.5);
       this.skiff.motorSteer += (targetSteer - this.skiff.motorSteer) * Math.min(1, dt * 9.0);
+      this.skiff.motorReverse = this.fishingState === 'idle' && (throttle < -0.05 || this.forwardVelocity < -0.35);
 
       if (this.fishingState === 'idle') {
         const speedMul = isBoost ? 1.24 : 1.0;
@@ -2100,6 +2101,7 @@ export class FishingController {
       this.skiff.motorThrottle += (0 - this.skiff.motorThrottle) * Math.min(1, dt * 8.0);
       this.skiff.motorSteer += (0 - this.skiff.motorSteer) * Math.min(1, dt * 8.0);
       this.skiff.motorSpeedNorm += (0 - this.skiff.motorSpeedNorm) * Math.min(1, dt * 6.0);
+      this.skiff.motorReverse = false;
       this.sound.updateMotorboatEngine(false, 0, dt);
 
       if (Math.abs(throttle) > 0.05) {

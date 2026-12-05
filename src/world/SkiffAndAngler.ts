@@ -40,6 +40,7 @@ export class SkiffAndAngler {
   public motorThrottle = 0;
   public motorSteer = 0;
   public motorSpeedNorm = 0;
+  public motorReverse = false;
   private motorBankRoll = 0;
   private motorPlanePitch = 0;
   private outboardMotorGroup = new THREE.Group();
@@ -158,6 +159,9 @@ export class SkiffAndAngler {
     this.worldGroup.add(this.onFootGroup);
     this.onFootGroup.visible = false;
     this.boatGroup.position.set(-1.4, 0.04, 0.8);
+    // CRITICAL: 'YXZ' Euler order ensures local pitch (rotation.x = bow-up / stern-down)
+    // and local bank roll (rotation.z) ALWAYS follow the boat's heading (rotation.y) across all 360 degrees!
+    this.boatGroup.rotation.order = 'YXZ';
     this.boatGroup.rotation.y = 0.68;
 
     const defaultCw = SKIFF_COLORWAYS[0];
@@ -1509,29 +1513,36 @@ export class SkiffAndAngler {
 
     if (!this.externalBoatTransformLocked) {
       if (this.isMotorboat) {
-        // Realistic speedboat hydrodynamics:
-        // - Parked/idle: gentle, calm rocking & swaying ("dập dìu lắc lư nhẹ")
-        // - Running/accelerating: strong energetic wave-chopping bounce ("dập dìu mạnh"), bow-up planing & deep carving bank!
+        // Realistic outboard speedboat hydrodynamics (in local YXZ boat frame!):
+        // - Parked/idle: subtle stern-heavy trim (-0.025 rad) + gentle calm swell
+        // - Running forward: unmistakable BOW-UP planing & STERN-DOWN squat into the water (up to ~13.5 deg!)
+        //   + crisp wave-chopping bounce & deep carving bank roll across ALL 360-degree headings!
         const spd = THREE.MathUtils.clamp(this.motorSpeedNorm, 0, 1);
-        const runFactor = Math.max(spd, this.motorThrottle * 0.85);
+        const runFactor = Math.max(spd, this.motorThrottle * 0.88);
+        const fwdRun = this.motorReverse ? 0 : runFactor;
+        const fwdThrottle = this.motorReverse ? 0 : this.motorThrottle;
 
-        const targetPlanePitch = -0.145 * runFactor - 0.04 * this.motorThrottle;
-        this.motorPlanePitch += (targetPlanePitch - this.motorPlanePitch) * Math.min(1, dt * 4.5);
+        const targetPlanePitch = this.motorReverse
+          ? 0.03 * runFactor
+          : -0.025 - 0.145 * fwdRun - 0.065 * fwdThrottle;
+        this.motorPlanePitch += (targetPlanePitch - this.motorPlanePitch) * Math.min(1, dt * 4.8);
 
-        const targetBankRoll = -this.motorSteer * (0.10 + runFactor * 0.20);
+        const targetBankRoll = -this.motorSteer * (0.09 + runFactor * 0.20);
         this.motorBankRoll += (targetBankRoll - this.motorBankRoll) * Math.min(1, dt * 5.2);
 
-        // Calm idle swell vs strong energetic running wave chop
-        const idleHeave = Math.sin(elapsed * 2.05) * 0.022 + Math.cos(elapsed * 1.32) * 0.011;
-        const chopHeave = (Math.sin(elapsed * 7.2) * 0.088 + Math.cos(elapsed * 4.5) * 0.044) * runFactor;
+        // Calm idle swell vs energetic running wave chop (keeps bow proudly lifted above waves!)
+        const idleHeave = Math.sin(elapsed * 2.05) * 0.020 + Math.cos(elapsed * 1.32) * 0.010;
+        const chopHeave = (Math.sin(elapsed * 7.2) * 0.055 + Math.cos(elapsed * 4.5) * 0.028) * runFactor;
 
-        const idlePitch = Math.cos(elapsed * 1.72) * 0.020 + Math.sin(elapsed * 1.15) * 0.010;
-        const chopPitch = (Math.sin(elapsed * 6.8 + 0.5) * 0.095 + Math.cos(elapsed * 4.2) * 0.042) * runFactor;
+        const idlePitch = Math.cos(elapsed * 1.72) * 0.018 + Math.sin(elapsed * 1.15) * 0.009;
+        const chopPitch = (Math.sin(elapsed * 6.8 + 0.5) * 0.042 + Math.cos(elapsed * 4.2) * 0.020) * runFactor;
 
-        const idleRoll = Math.sin(elapsed * 1.55) * 0.026 + Math.cos(elapsed * 1.05) * 0.014;
-        const chopRoll = (Math.sin(elapsed * 5.6 + 1.1) * 0.075 + Math.cos(elapsed * 3.7) * 0.032) * runFactor;
+        const idleRoll = Math.sin(elapsed * 1.55) * 0.024 + Math.cos(elapsed * 1.05) * 0.012;
+        const chopRoll = (Math.sin(elapsed * 5.6 + 1.1) * 0.062 + Math.cos(elapsed * 3.7) * 0.028) * runFactor;
 
-        this.boatGroup.position.y = 0.045 + idleHeave + chopHeave + runFactor * 0.055 + this.hullHeaveY;
+        // Midship pivot stays just slightly above waterline while negative pitch lifts bow (+2.2m) high
+        // and squats stern (-1.95m) low into the water without flooding the transom!
+        this.boatGroup.position.y = 0.045 + idleHeave + chopHeave + fwdRun * 0.022 + this.hullHeaveY;
         this.boatGroup.rotation.z = idleRoll + chopRoll + this.motorBankRoll + this.turnRoll;
         this.boatGroup.rotation.x = idlePitch + chopPitch + this.motorPlanePitch + this.surgePitch;
       } else {
