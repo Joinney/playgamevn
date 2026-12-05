@@ -47,6 +47,7 @@ const SHOWCASE_WAYPOINTS: [number, number][] = [
 
 export class FishingController {
   public mode: GameMode = 'play';
+  public firstPersonLookYaw: number | null = null;
   public tod: TimeOfDay = 'midday';
   public weather: WeatherMode = 'clear';
   public saveState: SaveState;
@@ -1419,11 +1420,17 @@ export class FishingController {
     this.charVelZ += (targetVz - this.charVelZ) * Math.min(1, dt * accel);
 
     const actualSpeed = Math.hypot(this.charVelX, this.charVelZ);
-    if (canLocomote && hasMoveInput) {
-      const desiredYaw = Math.atan2(wishX, wishZ);
-      const turnRate = curMode === 'swimming' ? 7.8 : 12.5;
-      this.skiff.playerYaw +=
-        this.wrapAngle(desiredYaw - this.skiff.playerYaw) * Math.min(1, dt * turnRate);
+    if (canLocomote) {
+      if (this.firstPersonLookYaw !== null && !this.isSitting) {
+        const turnRate = curMode === 'swimming' ? 10.5 : 16.5;
+        this.skiff.playerYaw +=
+          this.wrapAngle(this.firstPersonLookYaw - this.skiff.playerYaw) * Math.min(1, dt * turnRate);
+      } else if (hasMoveInput) {
+        const desiredYaw = Math.atan2(wishX, wishZ);
+        const turnRate = curMode === 'swimming' ? 7.8 : 12.5;
+        this.skiff.playerYaw +=
+          this.wrapAngle(desiredYaw - this.skiff.playerYaw) * Math.min(1, dt * turnRate);
+      }
     }
 
     const pos = this.skiff.playerWorldPos;

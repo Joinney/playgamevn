@@ -648,7 +648,7 @@ function cycleCameraViewMode(): void {
     currentFpYaw = targetFpYaw;
     targetFpPitch = -0.05;
     currentFpPitch = -0.05;
-    ui.showEnvironmentToast('👁️ Góc nhìn thứ 1 (Mắt nhân vật) · Kéo chuột để xoay nhìn · Phím G đổi góc');
+    ui.showEnvironmentToast('👁️ Góc nhìn thứ 1 (Mắt nhân vật) · Kéo chuột xoay / cúi xuống nhìn tay chân · Phím G đổi góc');
   } else if (cameraViewMode === 'first') {
     cameraViewMode = 'second';
     secondBaseYaw = skiff.locomotionMode === 'boating' ? skiff.boatGroup.rotation.y : skiff.playerYaw;
@@ -755,7 +755,7 @@ window.addEventListener('pointermove', (e) => {
       wardrobeSpinOffset -= dx * 0.0085;
     } else if (cameraViewMode === 'first') {
       targetFpYaw -= dx * 0.0055;
-      targetFpPitch = THREE.MathUtils.clamp(targetFpPitch - dy * 0.0045, -0.78, 0.72);
+      targetFpPitch = THREE.MathUtils.clamp(targetFpPitch - dy * 0.0052, -1.28, 0.88);
     } else if (cameraViewMode === 'second') {
       targetSecondYawOffset -= dx * 0.0065;
       targetSecondPitch = THREE.MathUtils.clamp(targetSecondPitch + dy * 0.005, -0.18, 1.05);
@@ -865,6 +865,22 @@ function animate(): void {
   const dt = Math.min(rawDt, 0.05);
   const elapsed = clock.elapsedTime;
   frameCounter++;
+
+  // Pre-advance 1st-person gaze yaw/pitch BEFORE controller & character animation updates so
+  // the character's torso, arms, and feet stay in exact 0-frame-lag alignment with your eyes!
+  if (cameraViewMode === 'first') {
+    const isBoatPre = skiff.locomotionMode === 'boating';
+    if (isBoatPre !== lastFpLocomotionBoating) {
+      lastFpLocomotionBoating = isBoatPre;
+      targetFpYaw = isBoatPre ? 0 : skiff.playerYaw;
+      currentFpYaw = targetFpYaw;
+    }
+    currentFpYaw += (targetFpYaw - currentFpYaw) * Math.min(1, dt * 18.0);
+    currentFpPitch += (targetFpPitch - currentFpPitch) * Math.min(1, dt * 18.0);
+    controller.firstPersonLookYaw = !isBoatPre && wardrobeCamBlend < 0.08 ? currentFpYaw : null;
+  } else {
+    controller.firstPersonLookYaw = null;
+  }
 
   const anyModalBlocking =
     ui.isJournalOpen() ||
@@ -1031,33 +1047,26 @@ function animate(): void {
 
   if (cameraViewMode === 'first') {
     const isBoat = skiff.locomotionMode === 'boating';
-    if (isBoat !== lastFpLocomotionBoating) {
-      lastFpLocomotionBoating = isBoat;
-      targetFpYaw = isBoat ? 0 : skiff.playerYaw;
-      currentFpYaw = targetFpYaw;
-    }
-    currentFpYaw += (targetFpYaw - currentFpYaw) * Math.min(1, dt * 16.0);
-    currentFpPitch += (targetFpPitch - currentFpPitch) * Math.min(1, dt * 16.0);
-
     const eyePos = skiff.getFirstPersonEyeWorldPos();
     const lookYaw = isBoat ? skiff.boatGroup.rotation.y + currentFpYaw : currentFpYaw;
     // On boat, feel the bow lifting UP with the boat's physical pitch!
     const boatPitchCue = isBoat ? -skiff.boatGroup.rotation.x * 0.55 : 0;
-    const lookPitch = THREE.MathUtils.clamp(currentFpPitch + boatPitchCue, -0.95, 0.95);
+    const lookPitch = THREE.MathUtils.clamp(currentFpPitch + boatPitchCue, -1.32, 1.05);
 
     const dirX = Math.sin(lookYaw) * Math.cos(lookPitch);
     const dirY = Math.sin(lookPitch);
     const dirZ = Math.cos(lookYaw) * Math.cos(lookPitch);
 
-    // Gently orient idle on-foot character toward first-person gaze so remote players see you look around
-    if (!isBoat && skiff.locoSpeed < 0.08 && controller.fishingState === 'idle') {
-      let dYaw = lookYaw - skiff.playerYaw;
-      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      skiff.playerYaw += dYaw * Math.min(1, dt * 8.0);
-    }
-
-    desiredCamPos.set(eyePos.x + dirX * 0.08, eyePos.y, eyePos.z + dirZ * 0.08);
+    // Natural head-lean forward clearance when pitching steeply downward so chest, hands, legs & shoes
+    // frame cleanly with ZERO hollow collar-hole view at the bottom of the screen!
+    const downT = THREE.MathUtils.clamp((-lookPitch - 0.25) / 0.98, 0, 1);
+    const horizFwdX = Math.sin(lookYaw);
+    const horizFwdZ = Math.cos(lookYaw);
+    desiredCamPos.set(
+      eyePos.x + horizFwdX * (0.11 * downT),
+      eyePos.y + 0.02 * downT,
+      eyePos.z + horizFwdZ * (0.11 * downT)
+    );
     finalLookPos.set(desiredCamPos.x + dirX * 12, desiredCamPos.y + dirY * 12, desiredCamPos.z + dirZ * 12);
   } else if (cameraViewMode === 'second') {
     const isBoat = skiff.locomotionMode === 'boating';
@@ -1122,19 +1131,19 @@ function animate(): void {
     finalLookPos.lerp(wdLookPos, wardrobeCamBlend);
   }
 
-  // Hide local character body ONLY in 1st-person (keep visible when Wardrobe is open!)
+  // Hide ONLY local character head/hair/hat in 1st-person (torso, arms, hands, legs & shoes stay VISIBLE!)
   skiff.setFirstPersonHidden(cameraViewMode === 'first' && wardrobeCamBlend < 0.08);
 
-  // Smooth FOV & near-plane adaptation per perspective mode (28.5° isometric 3rd, 66° immersive 1st, 44° selfie 2nd)
+  // Smooth FOV & near-plane adaptation per perspective mode (28.5° isometric 3rd, 68° immersive 1st, 44° selfie 2nd)
   const targetFov =
     wardrobeCamBlend > 0.08
       ? 28.5
       : cameraViewMode === 'first'
-        ? 66.0
+        ? 68.0
         : cameraViewMode === 'second'
           ? 44.0
           : 28.5;
-  const targetNear = cameraViewMode === 'first' && wardrobeCamBlend < 0.08 ? 0.08 : 0.22;
+  const targetNear = cameraViewMode === 'first' && wardrobeCamBlend < 0.08 ? 0.04 : 0.22;
   if (Math.abs(camera.fov - targetFov) > 0.05 || Math.abs(camera.near - targetNear) > 0.01) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10.0);
     camera.near = targetNear;

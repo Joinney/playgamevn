@@ -1478,10 +1478,31 @@ export class SkiffAndAngler {
   }
 
   public setFirstPersonHidden(hidden: boolean): void {
-    this.messengerPlayer.root.visible = !hidden;
+    this.messengerPlayer.setFirstPersonHeadHidden(hidden);
   }
 
   public getFirstPersonEyeWorldPos(): THREE.Vector3 {
+    const headPivot = this.messengerPlayer.getHeadPivotWorldPos();
+    if (headPivot) {
+      if (this.locomotionMode === 'boating') {
+        this.boatGroup.updateMatrixWorld(true);
+        const boatQuat = this.boatGroup.getWorldQuaternion(new THREE.Quaternion());
+        const boatUp = new THREE.Vector3(0, 1, 0).applyQuaternion(boatQuat);
+        const charQuat = this.messengerPlayer.root.getWorldQuaternion(new THREE.Quaternion());
+        const charFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(charQuat);
+        return headPivot.clone().addScaledVector(boatUp, 0.11).addScaledVector(charFwd, 0.155);
+      }
+      const fwdX = Math.sin(this.playerYaw);
+      const fwdZ = Math.cos(this.playerYaw);
+      const eyeUp = this.locomotionMode === 'swimming' ? 0.10 : 0.11;
+      const eyeFwd = this.locomotionMode === 'swimming' ? 0.16 : 0.155;
+      return new THREE.Vector3(
+        headPivot.x + fwdX * eyeFwd,
+        headPivot.y + eyeUp,
+        headPivot.z + fwdZ * eyeFwd
+      );
+    }
+
     if (this.locomotionMode === 'boating') {
       this.boatGroup.updateMatrixWorld(true);
       const localEye = this.isMotorboat
@@ -1502,9 +1523,9 @@ export class SkiffAndAngler {
         ? Math.sin(this.locoPhase * 2) * 0.024 * Math.min(1, this.locoSpeed)
         : 0;
     return new THREE.Vector3(
-      this.playerWorldPos.x,
+      this.playerWorldPos.x + Math.sin(this.playerYaw) * 0.14,
       this.playerWorldPos.y + baseEyeY + walkBob,
-      this.playerWorldPos.z
+      this.playerWorldPos.z + Math.cos(this.playerYaw) * 0.14
     );
   }
 

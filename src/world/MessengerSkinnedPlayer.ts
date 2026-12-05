@@ -210,7 +210,9 @@ export class MessengerSkinnedPlayer {
   public bones: THREE.Bone[] = [];
   public restPositions: THREE.Vector3[] = [];
   public restQuaternions: THREE.Quaternion[] = [];
+  public restScales: THREE.Vector3[] = [];
   private staticIdleQuats: THREE.Quaternion[] = [];
+  private firstPersonHeadHidden = false;
   public mixer!: THREE.AnimationMixer;
   public actions: Record<string, THREE.AnimationAction> = {};
   public isReady = false;
@@ -352,6 +354,7 @@ export class MessengerSkinnedPlayer {
     roots.forEach((r) => restScaleRoot.remove(this.bones[r]));
     this.restPositions = this.bones.map((b) => b.position.clone());
     this.restQuaternions = this.bones.map((b) => b.quaternion.clone());
+    this.restScales = this.bones.map((b) => b.scale.clone());
 
     // Dedicated lightweight material clones per GarmentLayer (sharing the exact same atlas texture!)
     // so each clothing tier has its own hardware polygonOffset depth bias without affecting lower layers.
@@ -706,6 +709,9 @@ export class MessengerSkinnedPlayer {
     if (this.pendingWardrobe) {
       this.setWardrobe(this.pendingWardrobe);
     }
+    if (this.firstPersonHeadHidden) {
+      this.applyFirstPersonHeadState();
+    }
     customOutfitRegistry.onChange(() => {
       if (this.isReady && this.pendingWardrobe) {
         this.setWardrobe(this.pendingWardrobe);
@@ -916,6 +922,68 @@ export class MessengerSkinnedPlayer {
       m.visible = i === shoesIdx;
       if (m.visible) this.applyMeshSpec(m, customShoes);
     });
+
+    if (this.firstPersonHeadHidden) {
+      this.applyFirstPersonHeadState();
+    }
+  }
+
+  private applyFirstPersonHeadState(): void {
+    const hidden = this.firstPersonHeadHidden;
+    if (this.eyeMaterial) {
+      this.eyeMaterial.visible = !hidden;
+    }
+    if (this.bones[5]) {
+      if (hidden) {
+        this.bones[5].scale.setScalar(0.0001);
+      } else if (this.restScales[5]) {
+        this.bones[5].scale.copy(this.restScales[5]);
+      } else {
+        this.bones[5].scale.set(1, 1, 1);
+      }
+    }
+    if (hidden) {
+      this.hairMeshes.forEach((m) => {
+        m.visible = false;
+      });
+      if (this.customCapBaseHairMesh && !Array.isArray(this.customCapBaseHairMesh)) {
+        this.customCapBaseHairMesh.visible = false;
+      }
+      if (this.longWavyBaseMesh) this.longWavyBaseMesh.visible = false;
+      if (this.highPonytailMesh) this.highPonytailMesh.visible = false;
+      if (this.dracoHeadphonesMesh) this.dracoHeadphonesMesh.visible = false;
+      if (this.dracoMaskMesh) this.dracoMaskMesh.visible = false;
+      if (this.customBackwardCapHair) this.customBackwardCapHair.visible = false;
+      if (this.customBucketHat) this.customBucketHat.visible = false;
+      if (this.customLongWavyHair) this.customLongWavyHair.visible = false;
+    }
+  }
+
+  /**
+   * True Full-Body First-Person Mode:
+   * Keeps torso, arms, hands, legs, shoes, backpack & clothes 100% VISIBLE while collapsing ONLY
+   * the head bone (`bones[5]`) and hiding head-worn hair/hats/eyes/accessories so the player can
+   * see their own hands, legs, and feet when looking down or boating/fishing — with ZERO skull clipping!
+   */
+  public setFirstPersonHeadHidden(hidden: boolean): void {
+    if (this.firstPersonHeadHidden === hidden) {
+      if (hidden && this.bones[5]) {
+        this.bones[5].scale.setScalar(0.0001);
+      }
+      return;
+    }
+    this.firstPersonHeadHidden = hidden;
+    this.root.visible = true;
+    if (!hidden && this.isReady && this.pendingWardrobe) {
+      this.setWardrobe(this.pendingWardrobe);
+    }
+    this.applyFirstPersonHeadState();
+  }
+
+  public getHeadPivotWorldPos(target = new THREE.Vector3()): THREE.Vector3 | null {
+    if (!this.isReady || !this.bones[5]) return null;
+    this.root.updateMatrixWorld(true);
+    return this.bones[5].getWorldPosition(target);
   }
 
   public fadeToAction(name: string, duration = 0.22): void {
@@ -2037,6 +2105,11 @@ export class MessengerSkinnedPlayer {
       if (!isFishing && !isClimbing && !isMantling && !isHighFalling && !isLandRecovering && !isSitting && this.mixer) {
         this.mixer.update(dt);
       }
+    }
+
+    // Re-apply 1st-person head collapse AFTER AnimationMixer & procedural bone updates
+    if (this.firstPersonHeadHidden && this.bones[5]) {
+      this.bones[5].scale.setScalar(0.0001);
     }
   }
 }
