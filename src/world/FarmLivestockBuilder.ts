@@ -582,17 +582,19 @@ export class FarmLivestockManager {
 
         addWaterTrough(x2 - 1.2, z2 - 1.5, 1.35, 1.35);
         addStrawMat(cx - 1.2, z1 + 1.6, 0.14);
-        this.animals.push(this.factory.createHen(this.parent, cx - 2.0, cz - 0.6, minX, maxX - 1.5, minZ + 0.8, maxZ));
-        this.animals.push(this.factory.createHen(this.parent, cx + 0.4, cz + 0.8, minX, maxX - 1.5, minZ + 0.8, maxZ));
-        this.animals.push(this.factory.createHen(this.parent, cx - 0.8, cz + 1.9, minX, maxX - 1.5, minZ + 0.8, maxZ));
-        this.animals.push(this.factory.createHen(this.parent, cx + 1.5, cz - 0.2, minX, maxX - 1.5, minZ + 0.8, maxZ));
+        this.animals.push(this.factory.createHen(this.parent, cx - 2.2, cz - 0.6, minX, maxX - 1.2, minZ + 0.6, maxZ));
+        this.animals.push(this.factory.createHen(this.parent, cx + 0.4, cz + 0.8, minX, maxX - 1.2, minZ + 0.6, maxZ));
+        this.animals.push(this.factory.createHen(this.parent, cx - 0.8, cz + 1.9, minX, maxX - 1.2, minZ + 0.6, maxZ));
+        // 2 adorable fluffy yellow baby chicks hopping cheerfully with the hens!
+        this.animals.push(this.factory.createBabyChick(this.parent, cx - 1.2, cz + 0.4, minX, maxX - 1.2, minZ + 0.6, maxZ));
+        this.animals.push(this.factory.createBabyChick(this.parent, cx + 1.4, cz - 0.2, minX, maxX - 1.2, minZ + 0.6, maxZ));
       } else if (id === 'capy') {
         // 🦫 Chuồng Capybara: Big sparkling blue stone spa pool (capybaras love soaking!), hay mat + 3 Capybaras!
         addWaterTrough(x1 + 1.75, cz, 2.2, 3.4);
         addStrawMat(cx + 1.0, z1 + 1.5, -0.15);
-        this.animals.push(this.factory.createCapybara(this.parent, cx + 0.6, cz - 1.4, minX + 1.4, maxX, minZ, maxZ));
-        this.animals.push(this.factory.createCapybara(this.parent, cx + 1.4, cz + 0.8, minX + 1.4, maxX, minZ, maxZ));
-        this.animals.push(this.factory.createCapybara(this.parent, cx - 0.4, cz + 2.0, minX + 1.4, maxX, minZ, maxZ));
+        this.animals.push(this.factory.createCapybara(this.parent, cx + 0.6, cz - 1.4, minX + 1.4, maxX, minZ, maxZ, true));
+        this.animals.push(this.factory.createCapybara(this.parent, cx + 1.4, cz + 0.8, minX + 1.4, maxX, minZ, maxZ, false));
+        this.animals.push(this.factory.createCapybara(this.parent, cx - 0.4, cz + 2.0, minX + 1.4, maxX, minZ, maxZ, true));
       } else if (id === 'bunny') {
         // 🐰 Chuồng Thỏ: Cozy wooden bunny hutch + mini carrot patch + water dish + 4 hopping White Bunnies!
         const hutch = new THREE.Group();
