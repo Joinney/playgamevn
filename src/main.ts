@@ -145,7 +145,8 @@ const profileHud = new PlayerProfileHUD(
     if (profileModal.isOpen()) profileModal.close();
     if (wardrobeDrawer.isOpen()) wardrobeDrawer.toggle(false);
     vehicleDrawer.toggle();
-  }
+  },
+  () => cycleCameraViewMode()
 );
 // Clicking the Settings gear opens Account / Supabase Cloud Login & Leaderboard directly
 profileHud.root.querySelector('.settings-gear-btn')?.addEventListener('click', (e) => {
@@ -517,6 +518,12 @@ window.addEventListener('keydown', (e) => {
     ui.showEnvironmentToast(names[tod]);
     return;
   }
+  if (e.code === 'KeyG') {
+    if (!ui.isJournalOpen() && !wardrobeDrawer.isOpen() && !vehicleDrawer.isOpen() && !profileModal.isOpen() && !accountModal.isOpen()) {
+      cycleCameraViewMode();
+    }
+    return;
+  }
   if (e.code === 'KeyV') {
     const w = controller.toggleWeather();
     ui.showEnvironmentToast(w === 'rain' ? 'Gentle Rain' : 'Clear Skies');
@@ -551,6 +558,12 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (e.code === 'KeyG') {
+    if (!ui.isJournalOpen() && !wardrobeDrawer.isOpen() && !vehicleDrawer.isOpen() && !profileModal.isOpen() && !accountModal.isOpen()) {
+      cycleCameraViewMode();
+    }
+    return;
+  }
   if (e.code === 'KeyV') {
     if (!ui.isJournalOpen()) {
       if (profileModal.isOpen()) profileModal.close();
@@ -572,9 +585,19 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'Digit0' || e.code === 'KeyR') {
-    targetUserZoom = 1.0;
-    targetOrbitYaw = 0.0;
-    targetOrbitPitch = 0.81;
+    if (cameraViewMode === 'first') {
+      targetFpYaw = skiff.locomotionMode === 'boating' ? 0 : skiff.playerYaw;
+      targetFpPitch = -0.05;
+    } else if (cameraViewMode === 'second') {
+      targetSecondYawOffset = 0;
+      secondBaseYaw = skiff.playerYaw;
+      targetSecondPitch = 0.16;
+      targetSecondDist = skiff.locomotionMode === 'boating' ? 6.4 : 4.6;
+    } else {
+      targetUserZoom = 1.0;
+      targetOrbitYaw = 0.0;
+      targetOrbitPitch = 0.81;
+    }
     return;
   }
   controller.onKeyDown(e.code);
@@ -584,10 +607,64 @@ window.addEventListener('keyup', (e) => {
   controller.onKeyUp(e.code);
 });
 
-window.addEventListener('blur', () => {
+  window.addEventListener('blur', () => {
   controller.clearKeys();
   orbitDragging = false;
+  leftDragCandidate = false;
+  leftDragActive = false;
 });
+
+// Camera Perspective Modes:
+// - 'third': Default isometric/orbit 3rd-person view (exact existing camera!)
+// - 'first': First-person character eye / boat captain cockpit view (66 deg FOV)
+// - 'second': Second-person front-facing view looking back at your character's face/bow (44 deg FOV)
+type CameraViewMode = 'third' | 'first' | 'second';
+let cameraViewMode: CameraViewMode = 'third';
+let targetFpYaw = 0;
+let currentFpYaw = 0;
+let targetFpPitch = -0.05;
+let currentFpPitch = -0.05;
+let lastFpLocomotionBoating = false;
+
+let secondBaseYaw = 0;
+let targetSecondYawOffset = 0;
+let currentSecondYawOffset = 0;
+let targetSecondPitch = 0.16;
+let currentSecondPitch = 0.16;
+let targetSecondDist = 4.6;
+let currentSecondDist = 4.6;
+
+let leftDragCandidate = false;
+let leftDragActive = false;
+let leftDragStartX = 0;
+let leftDragStartY = 0;
+
+function cycleCameraViewMode(): void {
+  if (cameraViewMode === 'third') {
+    cameraViewMode = 'first';
+    const isBoat = skiff.locomotionMode === 'boating';
+    lastFpLocomotionBoating = isBoat;
+    targetFpYaw = isBoat ? 0 : skiff.playerYaw;
+    currentFpYaw = targetFpYaw;
+    targetFpPitch = -0.05;
+    currentFpPitch = -0.05;
+    ui.showEnvironmentToast('👁️ Góc nhìn thứ 1 (Mắt nhân vật) · Kéo chuột để xoay nhìn · Phím G đổi góc');
+  } else if (cameraViewMode === 'first') {
+    cameraViewMode = 'second';
+    secondBaseYaw = skiff.locomotionMode === 'boating' ? skiff.boatGroup.rotation.y : skiff.playerYaw;
+    targetSecondYawOffset = 0;
+    currentSecondYawOffset = 0;
+    targetSecondPitch = 0.16;
+    currentSecondPitch = 0.16;
+    targetSecondDist = skiff.locomotionMode === 'boating' ? 6.4 : 4.6;
+    currentSecondDist = targetSecondDist;
+    ui.showEnvironmentToast('🤳 Góc nhìn thứ 2 (Đối diện nhân vật) · Kéo chuột xoay / cuộn thu phóng · Phím G đổi góc');
+  } else {
+    cameraViewMode = 'third';
+    ui.showEnvironmentToast('🎥 Góc nhìn thứ 3 (Mặc định) · Phím G đổi góc');
+  }
+  profileHud.setCameraModeLabel(cameraViewMode);
+}
 
 // Smooth User Scroll/Pinch Zoom + Optional Right-Drag Camera Orbit + Dynamic Action Zoom!
 let targetUserZoom = 1.0;
@@ -613,7 +690,11 @@ window.addEventListener(
     if (ui.isJournalOpen() || wardrobeDrawer.isOpen() || vehicleDrawer.isOpen() || profileModal.isOpen() || accountModal.isOpen()) return;
     e.preventDefault();
     const zoomDelta = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY) * 0.0014, 0.18);
-    targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * (1 + zoomDelta), MIN_ZOOM, getMaxZoom());
+    if (cameraViewMode === 'second') {
+      targetSecondDist = THREE.MathUtils.clamp(targetSecondDist * (1 + zoomDelta), 2.1, 14.5);
+    } else if (cameraViewMode === 'third') {
+      targetUserZoom = THREE.MathUtils.clamp(targetUserZoom * (1 + zoomDelta), MIN_ZOOM, getMaxZoom());
+    }
   },
   { passive: false }
 );
@@ -642,23 +723,42 @@ window.addEventListener('pointerdown', (e) => {
         vehicleDrawer.root.contains(target) ||
         accountModal.overlay.contains(target))
   );
+  const blocked =
+    isUIClick || ui.isJournalOpen() || accountModal.isOpen() || profileModal.isOpen() || wardrobeDrawer.isOpen() || vehicleDrawer.isOpen();
+  if (!blocked && (cameraViewMode === 'first' || cameraViewMode === 'second')) {
+    leftDragCandidate = true;
+    leftDragActive = false;
+    leftDragStartX = e.clientX;
+    leftDragStartY = e.clientY;
+    lastOrbitX = e.clientX;
+    lastOrbitY = e.clientY;
+  }
   const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
   const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
-  controller.onPointerDown(
-    ndcX,
-    ndcY,
-    isUIClick || ui.isJournalOpen() || accountModal.isOpen() || profileModal.isOpen() || wardrobeDrawer.isOpen() || vehicleDrawer.isOpen()
-  );
+  controller.onPointerDown(ndcX, ndcY, blocked);
 });
 
 window.addEventListener('pointermove', (e) => {
-  if (orbitDragging) {
+  if (leftDragCandidate && !leftDragActive) {
+    if (Math.hypot(e.clientX - leftDragStartX, e.clientY - leftDragStartY) > 6) {
+      leftDragActive = true;
+      lastOrbitX = e.clientX;
+      lastOrbitY = e.clientY;
+    }
+  }
+  if (orbitDragging || leftDragActive) {
     const dx = e.clientX - lastOrbitX;
     const dy = e.clientY - lastOrbitY;
     lastOrbitX = e.clientX;
     lastOrbitY = e.clientY;
     if (wardrobeDrawer.isOpen()) {
       wardrobeSpinOffset -= dx * 0.0085;
+    } else if (cameraViewMode === 'first') {
+      targetFpYaw -= dx * 0.0055;
+      targetFpPitch = THREE.MathUtils.clamp(targetFpPitch - dy * 0.0045, -0.78, 0.72);
+    } else if (cameraViewMode === 'second') {
+      targetSecondYawOffset -= dx * 0.0065;
+      targetSecondPitch = THREE.MathUtils.clamp(targetSecondPitch + dy * 0.005, -0.18, 1.05);
     } else {
       targetOrbitYaw -= dx * 0.0065;
       targetOrbitPitch = THREE.MathUtils.clamp(targetOrbitPitch + dy * 0.005, 0.15, 1.48);
@@ -674,6 +774,8 @@ window.addEventListener('pointerup', (e) => {
     orbitDragging = false;
     return;
   }
+  leftDragCandidate = false;
+  leftDragActive = false;
   controller.onPointerUp();
 });
 
@@ -927,12 +1029,62 @@ function animate(): void {
   const lookAtY = camLookTarget.y - 0.15 * (1 - closePortraitBlend) + portraitLiftY;
   const lookAtZ = camLookTarget.z - 0.6 * (1 - closePortraitBlend * 0.96);
 
-  desiredCamPos.set(
-    camLookTarget.x + Math.sin(totalYaw) * horizDist,
-    lookAtY + vertDist,
-    lookAtZ + Math.cos(totalYaw) * horizDist
-  );
-  finalLookPos.set(camLookTarget.x, lookAtY, lookAtZ);
+  if (cameraViewMode === 'first') {
+    const isBoat = skiff.locomotionMode === 'boating';
+    if (isBoat !== lastFpLocomotionBoating) {
+      lastFpLocomotionBoating = isBoat;
+      targetFpYaw = isBoat ? 0 : skiff.playerYaw;
+      currentFpYaw = targetFpYaw;
+    }
+    currentFpYaw += (targetFpYaw - currentFpYaw) * Math.min(1, dt * 16.0);
+    currentFpPitch += (targetFpPitch - currentFpPitch) * Math.min(1, dt * 16.0);
+
+    const eyePos = skiff.getFirstPersonEyeWorldPos();
+    const lookYaw = isBoat ? skiff.boatGroup.rotation.y + currentFpYaw : currentFpYaw;
+    // On boat, feel the bow lifting UP with the boat's physical pitch!
+    const boatPitchCue = isBoat ? -skiff.boatGroup.rotation.x * 0.55 : 0;
+    const lookPitch = THREE.MathUtils.clamp(currentFpPitch + boatPitchCue, -0.95, 0.95);
+
+    const dirX = Math.sin(lookYaw) * Math.cos(lookPitch);
+    const dirY = Math.sin(lookPitch);
+    const dirZ = Math.cos(lookYaw) * Math.cos(lookPitch);
+
+    // Gently orient idle on-foot character toward first-person gaze so remote players see you look around
+    if (!isBoat && skiff.locoSpeed < 0.08 && controller.fishingState === 'idle') {
+      let dYaw = lookYaw - skiff.playerYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      skiff.playerYaw += dYaw * Math.min(1, dt * 8.0);
+    }
+
+    desiredCamPos.set(eyePos.x + dirX * 0.08, eyePos.y, eyePos.z + dirZ * 0.08);
+    finalLookPos.set(desiredCamPos.x + dirX * 12, desiredCamPos.y + dirY * 12, desiredCamPos.z + dirZ * 12);
+  } else if (cameraViewMode === 'second') {
+    const isBoat = skiff.locomotionMode === 'boating';
+    currentSecondYawOffset += (targetSecondYawOffset - currentSecondYawOffset) * Math.min(1, dt * 9.0);
+    currentSecondPitch += (targetSecondPitch - currentSecondPitch) * Math.min(1, dt * 9.0);
+    currentSecondDist += (targetSecondDist - currentSecondDist) * Math.min(1, dt * 8.5);
+
+    // On boat, smoothly track right in front of the bow; on foot, stay facing the character's front!
+    const frontYaw = (isBoat ? skiff.boatGroup.rotation.y : secondBaseYaw) + currentSecondYawOffset;
+    const secondHoriz = Math.cos(currentSecondPitch) * currentSecondDist;
+    const secondVert = Math.sin(currentSecondPitch) * currentSecondDist;
+    const targetY = isBoat ? 0.95 : activeFocusPos.y + 1.06;
+
+    finalLookPos.set(activeFocusPos.x, targetY, activeFocusPos.z);
+    desiredCamPos.set(
+      activeFocusPos.x + Math.sin(frontYaw) * secondHoriz,
+      Math.max(0.45, targetY + secondVert),
+      activeFocusPos.z + Math.cos(frontYaw) * secondHoriz
+    );
+  } else {
+    desiredCamPos.set(
+      camLookTarget.x + Math.sin(totalYaw) * horizDist,
+      lookAtY + vertDist,
+      lookAtZ + Math.cos(totalYaw) * horizDist
+    );
+    finalLookPos.set(camLookTarget.x, lookAtY, lookAtZ);
+  }
 
   // Smooth Cinematic Wardrobe Dressing-Room Camera (Image 2):
   // Zooms close to full-body eye-level & shifts lookAt right so the 3D character stands on the LEFT
@@ -970,7 +1122,31 @@ function animate(): void {
     finalLookPos.lerp(wdLookPos, wardrobeCamBlend);
   }
 
-  camera.position.lerp(desiredCamPos, Math.min(1, dt * (wardrobeCamBlend > 0.05 ? 9.5 : 5.8)));
+  // Hide local character body ONLY in 1st-person (keep visible when Wardrobe is open!)
+  skiff.setFirstPersonHidden(cameraViewMode === 'first' && wardrobeCamBlend < 0.08);
+
+  // Smooth FOV & near-plane adaptation per perspective mode (28.5° isometric 3rd, 66° immersive 1st, 44° selfie 2nd)
+  const targetFov =
+    wardrobeCamBlend > 0.08
+      ? 28.5
+      : cameraViewMode === 'first'
+        ? 66.0
+        : cameraViewMode === 'second'
+          ? 44.0
+          : 28.5;
+  const targetNear = cameraViewMode === 'first' && wardrobeCamBlend < 0.08 ? 0.08 : 0.22;
+  if (Math.abs(camera.fov - targetFov) > 0.05 || Math.abs(camera.near - targetNear) > 0.01) {
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10.0);
+    camera.near = targetNear;
+    camera.updateProjectionMatrix();
+  }
+
+  if (cameraViewMode === 'first' && wardrobeCamBlend < 0.02) {
+    camera.position.copy(desiredCamPos);
+  } else {
+    const camLerpRate = wardrobeCamBlend > 0.05 ? 9.5 : cameraViewMode === 'second' ? 9.5 : 5.8;
+    camera.position.lerp(desiredCamPos, Math.min(1, dt * camLerpRate));
+  }
   camera.lookAt(finalLookPos);
 
   // 1. Pre-render passes (wave simulation & 30Hz underwater refraction) with shadowMap.needsUpdate = false

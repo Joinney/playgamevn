@@ -1477,6 +1477,37 @@ export class SkiffAndAngler {
     return this.boatGroup.localToWorld(new THREE.Vector3(0, 0.04, this.isMotorboat ? -2.22 : -1.75));
   }
 
+  public setFirstPersonHidden(hidden: boolean): void {
+    this.messengerPlayer.root.visible = !hidden;
+  }
+
+  public getFirstPersonEyeWorldPos(): THREE.Vector3 {
+    if (this.locomotionMode === 'boating') {
+      this.boatGroup.updateMatrixWorld(true);
+      const localEye = this.isMotorboat
+        ? this.boatSeat === 'passenger'
+          ? new THREE.Vector3(0, 1.44, 0.72)
+          : new THREE.Vector3(0, 1.48, -0.78)
+        : this.boatSeat === 'passenger'
+          ? new THREE.Vector3(0, 1.42, -0.82)
+          : new THREE.Vector3(0, 1.44, 0.14);
+      return this.boatGroup.localToWorld(localEye);
+    }
+    const baseEyeY =
+      this.locomotionMode === 'swimming'
+        ? 0.58
+        : THREE.MathUtils.lerp(1.50, 1.08, this.sitBlend);
+    const walkBob =
+      this.locomotionMode === 'onFoot' && this.locoSpeed > 0.1
+        ? Math.sin(this.locoPhase * 2) * 0.024 * Math.min(1, this.locoSpeed)
+        : 0;
+    return new THREE.Vector3(
+      this.playerWorldPos.x,
+      this.playerWorldPos.y + baseEyeY + walkBob,
+      this.playerWorldPos.z
+    );
+  }
+
   public getOarBladeWorldPos(side: 'left' | 'right'): THREE.Vector3 {
     const pivot = side === 'left' ? this.leftOarPivot : this.rightOarPivot;
     const localTip = new THREE.Vector3(side === 'left' ? -2.38 : 2.38, 0, 0);

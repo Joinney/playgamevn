@@ -101,6 +101,7 @@ export class PlayerProfileHUD {
   private levelEl: HTMLDivElement;
   private expFillEl: HTMLDivElement;
   private pingTextEl: HTMLSpanElement;
+  private cameraModeBtn: HTMLButtonElement;
 
   constructor(
     private mpClient: MultiplayerClient,
@@ -108,7 +109,8 @@ export class PlayerProfileHUD {
     private getSaveState: () => SaveState,
     private onOpenAccount: () => void,
     private onToggleWardrobe: () => void,
-    private onToggleVehicles?: () => void
+    private onToggleVehicles?: () => void,
+    private onCycleCameraView?: () => void
   ) {
     this.root = document.createElement('div');
     this.root.className = 'player-hud-layer';
@@ -192,9 +194,21 @@ export class PlayerProfileHUD {
     vehicleWrap.append(vehicleTile, vehicleCaption);
     leftQuickStack.append(wardrobeWrap, vehicleWrap);
 
-    // 3. Top-Right (below toolbar): Live Wi-Fi Ping + Circular Settings Gear
+    // 3. Top-Right (below toolbar): Camera View Switcher + Live Wi-Fi Ping + Circular Settings Gear
     const rightRow = document.createElement('div');
     rightRow.className = 'right-status-row';
+
+    this.cameraModeBtn = document.createElement('button');
+    this.cameraModeBtn.type = 'button';
+    this.cameraModeBtn.className = 'ping-badge';
+    this.cameraModeBtn.style.cssText =
+      'cursor:pointer;border:1px solid rgba(255,255,255,0.28);color:#f8fafc;font-weight:700;padding:5px 11px;gap:5px;transition:transform 0.12s ease,background 0.15s ease;';
+    this.cameraModeBtn.textContent = '🎥 Góc 3 (G)';
+    this.cameraModeBtn.title = 'Đổi góc nhìn Thứ 3 / Thứ 1 / Thứ 2 (Phím G)';
+    this.cameraModeBtn.addEventListener('click', () => {
+      this.cameraModeBtn.blur();
+      this.onCycleCameraView?.();
+    });
 
     const pingBadge = document.createElement('div');
     pingBadge.className = 'ping-badge';
@@ -213,12 +227,25 @@ export class PlayerProfileHUD {
       this.onOpenAccount();
     });
 
-    rightRow.append(pingBadge, settingsBtn);
+    rightRow.append(this.cameraModeBtn, pingBadge, settingsBtn);
 
     this.root.append(profileCard, leftQuickStack, rightRow);
     document.body.appendChild(this.root);
 
     this.sync();
+  }
+
+  public setCameraModeLabel(mode: 'first' | 'second' | 'third'): void {
+    if (mode === 'first') {
+      this.cameraModeBtn.textContent = '👁️ Góc 1 (G)';
+      this.cameraModeBtn.style.background = 'rgba(14, 165, 233, 0.78)';
+    } else if (mode === 'second') {
+      this.cameraModeBtn.textContent = '🤳 Góc 2 (G)';
+      this.cameraModeBtn.style.background = 'rgba(168, 85, 247, 0.78)';
+    } else {
+      this.cameraModeBtn.textContent = '🎥 Góc 3 (G)';
+      this.cameraModeBtn.style.background = '';
+    }
   }
 
   public sync(): void {
