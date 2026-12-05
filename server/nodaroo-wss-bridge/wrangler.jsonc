@@ -1,0 +1,6 @@
+{
+  "name": "fishingpro3d-nodaroo-sv2",
+  "account_id": "165b291eaaff494070542f193c6db185",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-12-01"
+}

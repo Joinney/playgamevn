@@ -100,17 +100,13 @@ export class MultiplayerHUD {
       const idx = MULTIPLAYER_SERVERS.findIndex((s) => s.id === this.client.activeServerId);
       const next = MULTIPLAYER_SERVERS[(idx + 1) % MULTIPLAYER_SERVERS.length];
       const res = this.client.switchServer(next.id);
-      if (!res.ok) {
-        window.alert(res.message);
-      } else {
-        this.pushChatMessage({
-          playerId: 'system',
-          name: '🌐 Server',
-          text: res.message,
-          ts: Date.now(),
-          isSystem: true
-        });
-      }
+      this.pushChatMessage({
+        playerId: 'system',
+        name: '🌐 Server',
+        text: res.message,
+        ts: Date.now(),
+        isSystem: true
+      });
       this.syncStatus();
     });
 

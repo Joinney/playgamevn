@@ -64,8 +64,8 @@ export const MULTIPLAYER_SERVERS: MultiplayerServerInfo[] = [
   {
     id: 'nodaroo-nl1',
     shortLabel: 'SV2',
-    label: 'Server 2 · Nodaroo NL1 (nl1.nodaroo.fun:27152)',
-    wsUrl: NODAROO_ENV_WSS || 'ws://nl1.nodaroo.fun:27152'
+    label: 'Server 2 · Nodaroo NL1 (WSS)',
+    wsUrl: NODAROO_ENV_WSS || 'wss://fishingpro3d-nodaroo-sv2.diudaily.workers.dev'
   }
 ];
 
@@ -143,6 +143,8 @@ export class MultiplayerClient {
   private bc: BroadcastChannel | null = null;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
+  private initialPingTimer: number | null = null;
+  private recentRtts: number[] = [];
   private reconnectAttempt = 0;
   private lastSendMs = 0;
   private lastMetaSentMs = 0;
@@ -269,6 +271,7 @@ export class MultiplayerClient {
     this.stopPingLoop();
     this.reconnectAttempt = 0;
     this.pingMs = null;
+    this.recentRtts = [];
 
     if (this.ws) {
       const oldWs = this.ws;
@@ -361,11 +364,19 @@ export class MultiplayerClient {
         }
       }
     };
-    sendPing();
+    // Wait 1200ms after open so initial 3D shader/texture loading never inflates initial ping!
+    this.initialPingTimer = window.setTimeout(() => {
+      this.initialPingTimer = null;
+      sendPing();
+    }, 1200);
     this.pingTimer = window.setInterval(sendPing, 3000);
   }
 
   private stopPingLoop(): void {
+    if (this.initialPingTimer !== null) {
+      window.clearTimeout(this.initialPingTimer);
+      this.initialPingTimer = null;
+    }
     if (this.pingTimer !== null) {
       window.clearInterval(this.pingTimer);
       this.pingTimer = null;
@@ -761,9 +772,14 @@ export class MultiplayerClient {
         ts: Number(data.ts) || Date.now()
       });
     } else if (type === 'pong' && typeof data.ts === 'number') {
+      if (document.hidden) return;
       const rtt = Math.max(1, Math.round(performance.now() - data.ts));
-      if (rtt < 5000) {
-        this.pingMs = this.pingMs === null ? rtt : Math.round(this.pingMs * 0.65 + rtt * 0.35);
+      // Ignore single-frame main-thread stall spikes (e.g. tab wake / shader compile) when we already have normal RTT
+      if (rtt < 3000 && !(this.pingMs !== null && this.pingMs < 280 && rtt > 650)) {
+        this.recentRtts.push(rtt);
+        if (this.recentRtts.length > 3) this.recentRtts.shift();
+        const sorted = [...this.recentRtts].sort((a, b) => a - b);
+        this.pingMs = sorted[Math.floor(sorted.length / 2)];
         this.onStatusChanged?.();
       }
     } else if (type === 'catch' && typeof data.fishName === 'string') {
