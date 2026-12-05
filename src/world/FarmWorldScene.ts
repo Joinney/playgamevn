@@ -120,10 +120,8 @@ export class FarmWorldScene {
     this.buildGroundAndRoads();
     this.buildExitGate();
     this.buildBarnAndSilo();
-    this.buildWindmill();
-    this.buildMarketStallAndWell();
     this.buildCropFields();
-    this.livestock = new FarmLivestockManager(this.group, this.boxColliders);
+    this.livestock = new FarmLivestockManager(this.group, this.boxColliders, this.circleColliders);
     this.buildOrchardAndFences();
   }
 
@@ -147,7 +145,7 @@ export class FarmWorldScene {
       const pulse = 1 + Math.sin(elapsed * 3.4) * 0.06;
       this.exitPortalRing.scale.set(pulse, pulse, 1);
     }
-    this.livestock.update(dt, elapsed, tod);
+    this.livestock.update(dt, elapsed, tod, weather === 'rain');
     this.updateAtmosphere(dt, tod, weather, focusPos, scene);
   }
 
@@ -247,7 +245,7 @@ export class FarmWorldScene {
   }
 
   public getEntrySpawn(): { x: number; y: number; z: number; yaw: number } {
-    return { x: 0, y: 0, z: 20.6, yaw: Math.PI }; // Facing North (-Z) into the Farm!
+    return { x: 0, y: 0, z: 15.8, yaw: Math.PI }; // Facing North (-Z) directly into the Storybook Pasture!
   }
 
   public resolveMovement(
@@ -283,7 +281,7 @@ export class FarmWorldScene {
       }
     }
 
-    const onRoad = Math.abs(rx) <= 2.3 || (Math.abs(rz - 2.0) <= 2.1 && Math.abs(rx) <= 28.0);
+    const onRoad = Math.abs(rx) <= 2.3 && rz >= 11.5;
     return { x: rx, z: rz, height: 0, surface: onRoad ? 'sand' : 'grass' };
   }
 
@@ -312,31 +310,14 @@ export class FarmWorldScene {
     ground.receiveShadow = true;
     this.group.add(ground);
 
-    // Main N-S Farm Boulevard & E-W Crossroads
+    // Cozy entry dirt path from Exit Gate (z=25) leading straight up to the Pasture Gate (z=11.5)
     const pathTex = createFarmPathTexture();
-    pathTex.repeat.set(1, 14);
+    pathTex.repeat.set(1, 4);
     const nsPathMat = new THREE.MeshStandardMaterial({ map: pathTex, roughness: 0.9 });
-    const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 56), nsPathMat);
-    nsRoad.position.set(0, -0.02, -1.5);
+    const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.08, 14.2), nsPathMat);
+    nsRoad.position.set(0, -0.02, 18.6);
     nsRoad.receiveShadow = true;
     this.group.add(nsRoad);
-
-    const ewPathTex = createFarmPathTexture();
-    ewPathTex.repeat.set(1, 14);
-    const ewPathMat = new THREE.MeshStandardMaterial({ map: ewPathTex, roughness: 0.9 });
-    const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(56, 0.075, 4.0), ewPathMat);
-    ewRoad.position.set(0, -0.022, 2.0);
-    ewRoad.receiveShadow = true;
-    this.group.add(ewRoad);
-
-    // Central round stone plaza
-    const plaza = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.6, 4.8, 0.09, 24),
-      new THREE.MeshStandardMaterial({ color: 0xd8cfc2, roughness: 0.85 })
-    );
-    plaza.position.set(0, -0.015, 2.0);
-    plaza.receiveShadow = true;
-    this.group.add(plaza);
   }
 
   private buildExitGate(): void {
@@ -386,10 +367,10 @@ export class FarmWorldScene {
     const hayMat = new THREE.MeshStandardMaterial({ color: 0xdcb45a, roughness: 0.88 });
     const winMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
 
-    // Grand Red Farm Barn at (-14, -14)
+    // Grand Red Farm Barn tucked cleanly on the far West side (-24.5, -18.0)
     const barn = new THREE.Group();
-    barn.position.set(-14.5, 0, -14.0);
-    barn.rotation.y = 0.25;
+    barn.position.set(-24.5, 0, -18.0);
+    barn.rotation.y = 0.28;
     const body = new THREE.Mesh(new THREE.BoxGeometry(9.2, 5.2, 7.6), barnRedMat);
     body.position.y = 2.6;
     body.castShadow = true;
@@ -414,22 +395,22 @@ export class FarmWorldScene {
     loftWin.position.set(0, 4.1, 3.82);
     barn.add(doorFrame, doorInner, x1, x2, loftWin);
     this.group.add(barn);
-    this.boxColliders.push({ cx: -14.5, cz: -14.0, hx: 5.0, hz: 4.2 });
+    this.boxColliders.push({ cx: -24.5, cz: -18.0, hx: 5.0, hz: 4.2 });
 
     // Tall Grain Silo next to Barn
     const silo = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 8.8, 16), whiteTrimMat);
-    silo.position.set(-21.2, 4.4, -15.5);
+    silo.position.set(-30.2, 4.4, -19.5);
     silo.castShadow = true;
     const siloDome = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), barnRedMat);
-    siloDome.position.set(-21.2, 8.8, -15.5);
+    siloDome.position.set(-30.2, 8.8, -19.5);
     this.group.add(silo, siloDome);
-    this.circleColliders.push({ x: -21.2, z: -15.5, r: 2.35 });
+    this.circleColliders.push({ x: -30.2, z: -19.5, r: 2.35 });
 
     // Golden Hay Bales beside Barn
     for (const [hx, hz, hy] of [
-      [-8.5, -10.2, 0.55],
-      [-6.8, -10.2, 0.55],
-      [-7.65, -10.2, 1.52]
+      [-18.8, -14.2, 0.55],
+      [-17.2, -14.2, 0.55],
+      [-18.0, -14.2, 1.52]
     ]) {
       const bale = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.35, 12), hayMat);
       bale.rotation.x = Math.PI / 2;
@@ -545,14 +526,12 @@ export class FarmWorldScene {
 
     const kinds: ('pumpkin' | 'cabbage' | 'wheat' | 'berry')[] = ['pumpkin', 'cabbage', 'wheat', 'berry'];
     const coords: [number, number][] = [
-      // Southwest fields
-      [-8.5, 8.5], [-13.5, 8.5], [-18.5, 8.5],
-      [-8.5, 13.5], [-13.5, 13.5], [-18.5, 13.5],
-      [-8.5, 18.5], [-13.5, 18.5], [-18.5, 18.5],
-      // East / Northeast fields
-      [8.5, -5.5], [13.5, -5.5], [18.5, -5.5],
-      [8.5, 14.5], [13.5, 14.5], [18.5, 14.5],
-      [8.5, 19.5], [13.5, 19.5], [18.5, 19.5]
+      // South-West organic crop garden (framing entry left, clear of central pasture)
+      [-10.5, 16.0], [-15.5, 16.0], [-20.5, 16.0],
+      [-10.5, 20.5], [-15.5, 20.5], [-20.5, 20.5],
+      // South-East organic crop garden (framing entry right, clear of central pasture)
+      [10.5, 16.0], [15.5, 16.0], [20.5, 16.0],
+      [10.5, 20.5], [15.5, 20.5], [20.5, 20.5]
     ];
 
     coords.forEach(([cx, cz], idx) => {

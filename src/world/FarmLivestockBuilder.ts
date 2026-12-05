@@ -8,11 +8,17 @@ export interface FarmPenBoxCollider {
   hz: number;
 }
 
+export interface FarmPenCircleCollider {
+  x: number;
+  z: number;
+  r: number;
+}
+
 type EmoteKind = 'note' | 'moon' | 'carrot' | 'heart';
 
 interface CuteAnimal {
   group: THREE.Group;
-  kind: 'cow' | 'pig' | 'duck' | 'sheep' | 'calf';
+  kind: 'cow' | 'pig' | 'duck' | 'sheep' | 'capy';
   minX: number;
   maxX: number;
   minZ: number;
@@ -22,7 +28,6 @@ interface CuteAnimal {
   speed: number;
   pauseTimer: number;
   phase: number;
-  baseY: number;
   head?: THREE.Object3D;
   tail?: THREE.Object3D;
   legs: THREE.Object3D[];
@@ -30,35 +35,6 @@ interface CuteAnimal {
   bubbleBaseY: number;
   bubbleTimer: number;
   bubbleVisible: boolean;
-}
-
-function createSignboardTexture(title: string, subtitle: string, bgHex: string, borderHex: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = bgHex;
-  ctx.beginPath();
-  ctx.roundRect(6, 6, 500, 116, 22);
-  ctx.fill();
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = borderHex;
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '800 38px "Segoe UI", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(title, 256, 48);
-
-  ctx.fillStyle = '#fef08a';
-  ctx.font = '700 22px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(subtitle, 256, 92);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 function createEmoteBubbleTexture(kind: EmoteKind): THREE.CanvasTexture {
@@ -70,32 +46,24 @@ function createEmoteBubbleTexture(kind: EmoteKind): THREE.CanvasTexture {
 
   // Soft white speech bubble circle + tiny pointer tail
   ctx.save();
-  ctx.shadowColor = 'rgba(30, 41, 59, 0.22)';
+  ctx.shadowColor = 'rgba(30, 41, 59, 0.25)';
   ctx.shadowBlur = 10;
   ctx.shadowOffsetY = 4;
-  ctx.fillStyle = '#fffdf8';
+  ctx.fillStyle = '#fffef9';
   ctx.beginPath();
-  ctx.arc(64, 56, 42, 0, Math.PI * 2);
+  ctx.arc(64, 56, 40, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.moveTo(46, 90);
-  ctx.lineTo(36, 112);
-  ctx.lineTo(64, 96);
+  ctx.moveTo(46, 88);
+  ctx.lineTo(36, 110);
+  ctx.lineTo(64, 94);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
 
-  // Subtle cream rim
-  ctx.strokeStyle = '#efe7d6';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(64, 56, 40, 0, Math.PI * 2);
-  ctx.stroke();
-
   if (kind === 'note') {
-    // Cute spring-green music note
-    ctx.fillStyle = '#4ade80';
-    ctx.strokeStyle = '#22c55e';
+    ctx.fillStyle = '#65d16e';
+    ctx.strokeStyle = '#43b84d';
     ctx.lineWidth = 6;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -110,24 +78,21 @@ function createEmoteBubbleTexture(kind: EmoteKind): THREE.CanvasTexture {
     ctx.stroke();
     ctx.fill();
   } else if (kind === 'moon') {
-    // Cute pastel lavender crescent moon
-    ctx.fillStyle = '#a78bfa';
+    ctx.fillStyle = '#8b83d6';
     ctx.beginPath();
-    ctx.arc(66, 56, 20, 0.35 * Math.PI, 1.75 * Math.PI, false);
-    ctx.arc(74, 51, 16, 1.68 * Math.PI, 0.42 * Math.PI, true);
+    ctx.arc(66, 56, 19, 0.35 * Math.PI, 1.75 * Math.PI, false);
+    ctx.arc(74, 51, 15, 1.68 * Math.PI, 0.42 * Math.PI, true);
     ctx.closePath();
     ctx.fill();
-    // Little sparkle star
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
     ctx.arc(79, 44, 4, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'carrot') {
-    // Plump orange carrot with green leaves
     ctx.save();
     ctx.translate(64, 58);
     ctx.rotate(0.45);
-    ctx.fillStyle = '#fb923c';
+    ctx.fillStyle = '#f97316';
     ctx.beginPath();
     ctx.moveTo(-11, -12);
     ctx.quadraticCurveTo(0, -18, 11, -12);
@@ -135,7 +100,6 @@ function createEmoteBubbleTexture(kind: EmoteKind): THREE.CanvasTexture {
     ctx.quadraticCurveTo(0, 26, -2, 22);
     ctx.closePath();
     ctx.fill();
-    // Green leaves
     ctx.fillStyle = '#4ade80';
     ctx.beginPath();
     ctx.ellipse(-6, -18, 4, 9, -0.4, 0, Math.PI * 2);
@@ -144,7 +108,6 @@ function createEmoteBubbleTexture(kind: EmoteKind): THREE.CanvasTexture {
     ctx.fill();
     ctx.restore();
   } else {
-    // Rosy heart
     ctx.fillStyle = '#fb7185';
     ctx.beginPath();
     ctx.moveTo(64, 76);
@@ -162,20 +125,27 @@ function createEmoteBubbleTexture(kind: EmoteKind): THREE.CanvasTexture {
 }
 
 /**
- * Cozy storybook chibi-plush livestock pens & animated animals for `/nongtrai`:
- * - Cream-ivory wooden ranch fences with warm glowing corner lanterns
- * - Stone-rimmed sky-blue water troughs, wooden hay feeders, hay mats, wildflowers & flower cart
- * - Super rounded, plump chibi-plush cows, pigs, fluffy cloud sheep, white ducks/chicks & brown calf
- * - Floating cute emote speech bubbles (music note, crescent moon, carrot, heart)
+ * Storybook Cozy Animal Pasture (`FarmLivestockManager`):
+ * One spacious, lush sunlit green meadow right in the heart of `/nongtrai`:
+ * - Low cream-ivory wooden ranch fence with warm corner lanterns
+ * - Storybook Windmill Cottage (terracotta roof, glowing arched windows, spinning wooden sails)
+ *   + striped-awning stand + wooden flower cart brimming with sunflowers & daisies
+ * - Wooden hay-rack feeder (left), pale-stone sky-blue water troughs (right), straw mats & wildflowers
+ * - All ultra-chibi plush animals living together: chubby dairy cows, pastel-pink piggies,
+ *   fluffy cloud sheep, snow-white ducks & cinnamon-brown capybara/calves with floating emote bubbles!
  */
 export class FarmLivestockManager {
   private readonly animals: CuteAnimal[] = [];
-  private readonly lanternMats: THREE.MeshStandardMaterial[] = [];
+  private readonly glowMats: THREE.MeshStandardMaterial[] = [];
   private readonly emoteMaterials: THREE.SpriteMaterial[] = [];
+  private cottageWindmillHub!: THREE.Group;
+  private cottageLight!: THREE.PointLight;
+  private fireflies!: THREE.Points;
 
   constructor(
     private readonly parent: THREE.Group,
-    private readonly boxColliders: FarmPenBoxCollider[]
+    private readonly boxColliders: FarmPenBoxCollider[],
+    private readonly circleColliders: FarmPenCircleCollider[]
   ) {
     const kinds: EmoteKind[] = ['note', 'moon', 'carrot', 'heart'];
     for (const k of kinds) {
@@ -187,53 +157,72 @@ export class FarmLivestockManager {
         })
       );
     }
-    this.buildAllPens();
+
+    this.buildStorybookPasture();
+    this.buildWindmillCottage();
+    this.buildPasturePropsAndTrees();
+    this.buildFireflies();
+    this.spawnAllCuteAnimals();
   }
 
-  public update(dt: number, elapsed: number, tod: TimeOfDay): void {
+  public update(dt: number, elapsed: number, tod: TimeOfDay, isRain: boolean): void {
     const safeDt = Math.min(dt, 0.05);
-    const lanternGlow = tod === 'starlight' ? 1.8 : tod === 'golden' || tod === 'dawn' ? 1.15 : 0.35;
-    for (const mat of this.lanternMats) {
-      mat.emissiveIntensity += (lanternGlow - mat.emissiveIntensity) * Math.min(1, safeDt * 4);
+
+    if (this.cottageWindmillHub) {
+      this.cottageWindmillHub.rotation.z -= safeDt * (isRain ? 1.05 : 0.55);
+    }
+
+    const isNight = tod === 'starlight';
+    const isWarm = tod === 'golden' || tod === 'dawn';
+    const targetGlow = isNight ? 2.1 : isWarm ? 1.35 : 0.45;
+    for (const mat of this.glowMats) {
+      mat.emissiveIntensity += (targetGlow - mat.emissiveIntensity) * Math.min(1, safeDt * 4);
+    }
+    if (this.cottageLight) {
+      const targetLight = isNight ? 3.2 : isWarm ? 1.6 : 0.3;
+      this.cottageLight.intensity += (targetLight - this.cottageLight.intensity) * Math.min(1, safeDt * 4);
+    }
+    if (this.fireflies) {
+      this.fireflies.visible = isNight || isWarm;
+      if (this.fireflies.visible) {
+        this.fireflies.position.y = Math.sin(elapsed * 1.4) * 0.18;
+        this.fireflies.rotation.y = elapsed * 0.04;
+      }
     }
 
     for (const a of this.animals) {
-      // Cute floating speech bubble cycle
+      // Floating emote bubble cycle
       a.bubbleTimer -= safeDt;
       if (a.bubbleTimer <= 0) {
         a.bubbleVisible = !a.bubbleVisible;
         if (a.bubbleVisible) {
-          const mat = this.emoteMaterials[Math.floor(Math.random() * this.emoteMaterials.length)];
-          a.bubble.material = mat;
-          a.bubbleTimer = 3.2 + Math.random() * 2.8;
+          a.bubble.material = this.emoteMaterials[Math.floor(Math.random() * this.emoteMaterials.length)];
+          a.bubbleTimer = 3.4 + Math.random() * 2.8;
         } else {
-          a.bubbleTimer = 3.5 + Math.random() * 5.0;
+          a.bubbleTimer = 2.8 + Math.random() * 4.5;
         }
       }
-      const targetScale = a.bubbleVisible ? 0.78 : 0.001;
-      const curScale = a.bubble.scale.x;
-      const nextScale = curScale + (targetScale - curScale) * Math.min(1, safeDt * 8.5);
+      const targetScale = a.bubbleVisible ? 0.92 : 0.001;
+      const nextScale = a.bubble.scale.x + (targetScale - a.bubble.scale.x) * Math.min(1, safeDt * 8.5);
       a.bubble.scale.set(nextScale, nextScale, 1);
       a.bubble.visible = nextScale > 0.03;
-      a.bubble.position.y = a.bubbleBaseY + Math.sin(elapsed * 3.2 + a.phase) * 0.08;
+      a.bubble.position.y = a.bubbleBaseY + Math.sin(elapsed * 3.0 + a.phase) * 0.09;
 
       if (a.pauseTimer > 0) {
         a.pauseTimer -= safeDt;
-        // Soft cozy breathing & grazing/napping bob
-        const breath = 1 + Math.sin(elapsed * 2.6 + a.phase) * 0.025;
+        const breath = 1 + Math.sin(elapsed * 2.5 + a.phase) * 0.03;
         a.group.scale.set(1 / Math.sqrt(breath), breath, 1 / Math.sqrt(breath));
         if (a.head) {
           if (a.kind === 'duck') {
-            a.head.rotation.x = 0.16 + Math.max(0, Math.sin(elapsed * 6.2 + a.phase)) * 0.35;
+            a.head.rotation.x = 0.15 + Math.max(0, Math.sin(elapsed * 6.0 + a.phase)) * 0.32;
           } else {
-            a.head.rotation.x = 0.24 + Math.sin(elapsed * 1.9 + a.phase) * 0.12;
+            a.head.rotation.x = 0.22 + Math.sin(elapsed * 1.8 + a.phase) * 0.11;
           }
         }
-        if (a.tail) {
-          a.tail.rotation.z = Math.sin(elapsed * 4.5 + a.phase) * 0.28;
-        }
+        if (a.tail) a.tail.rotation.z = Math.sin(elapsed * 4.2 + a.phase) * 0.26;
         for (const leg of a.legs) leg.rotation.x *= 0.84;
-        a.group.position.y = a.baseY;
+        a.group.position.y = 0;
+        a.group.rotation.z *= 0.85;
         if (a.pauseTimer <= 0) {
           a.targetX = a.minX + Math.random() * (a.maxX - a.minX);
           a.targetZ = a.minZ + Math.random() * (a.maxZ - a.minZ);
@@ -245,8 +234,8 @@ export class FarmLivestockManager {
       const dx = a.targetX - a.group.position.x;
       const dz = a.targetZ - a.group.position.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 0.22) {
-        a.pauseTimer = 2.0 + Math.random() * 3.2;
+      if (dist < 0.28) {
+        a.pauseTimer = 2.2 + Math.random() * 3.5;
         continue;
       }
 
@@ -254,431 +243,468 @@ export class FarmLivestockManager {
       let diff = desiredYaw - a.group.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      a.group.rotation.y += diff * Math.min(1, safeDt * 4.8);
+      a.group.rotation.y += diff * Math.min(1, safeDt * 4.5);
 
       const step = Math.min(dist, a.speed * safeDt);
       a.group.position.x += (dx / dist) * step;
       a.group.position.z += (dz / dist) * step;
 
-      const strideFreq = a.kind === 'duck' ? 11.5 : a.kind === 'pig' ? 9.0 : 6.4;
+      const strideFreq = a.kind === 'duck' ? 11.0 : a.kind === 'pig' ? 8.6 : 6.2;
       const swing = Math.sin(elapsed * strideFreq + a.phase);
       if (a.legs.length >= 4) {
-        a.legs[0].rotation.x = swing * 0.38;
-        a.legs[1].rotation.x = -swing * 0.38;
-        a.legs[2].rotation.x = -swing * 0.38;
-        a.legs[3].rotation.x = swing * 0.38;
+        a.legs[0].rotation.x = swing * 0.35;
+        a.legs[1].rotation.x = -swing * 0.35;
+        a.legs[2].rotation.x = -swing * 0.35;
+        a.legs[3].rotation.x = swing * 0.35;
       } else if (a.legs.length === 2) {
-        a.legs[0].rotation.x = swing * 0.50;
-        a.legs[1].rotation.x = -swing * 0.50;
+        a.legs[0].rotation.x = swing * 0.45;
+        a.legs[1].rotation.x = -swing * 0.45;
       }
-      if (a.head) {
-        a.head.rotation.x = Math.sin(elapsed * strideFreq * 0.5 + a.phase) * 0.08;
-      }
-      if (a.tail) {
-        a.tail.rotation.z = Math.sin(elapsed * 5.8 + a.phase) * 0.34;
-      }
-      // Cute bouncy waddle hop
-      a.group.position.y = a.baseY + Math.abs(swing) * (a.kind === 'duck' || a.kind === 'sheep' ? 0.07 : 0.035);
-      a.group.rotation.z = swing * (a.kind === 'duck' ? 0.09 : 0.035);
+      if (a.head) a.head.rotation.x = Math.sin(elapsed * strideFreq * 0.5 + a.phase) * 0.07;
+      if (a.tail) a.tail.rotation.z = Math.sin(elapsed * 5.2 + a.phase) * 0.32;
+      // Super cute plushie waddle & bounce
+      a.group.position.y = Math.abs(swing) * (a.kind === 'duck' || a.kind === 'sheep' ? 0.08 : 0.045);
+      a.group.rotation.z = swing * (a.kind === 'duck' ? 0.11 : 0.05);
     }
   }
 
-  private buildAllPens(): void {
-    // Cozy cream-ivory ranch fence materials (storybook style!)
-    const creamPostMat = new THREE.MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.78 });
-    const creamRailMat = new THREE.MeshStandardMaterial({ color: 0xebe0c6, roughness: 0.8 });
-    const warmWoodMat = new THREE.MeshStandardMaterial({ color: 0xb67d4b, roughness: 0.82 });
-    const cottageRoofMat = new THREE.MeshStandardMaterial({ color: 0xd96b43, roughness: 0.68 });
-    const strawMat = new THREE.MeshStandardMaterial({ color: 0xf0cc74, roughness: 0.92 });
-    const stoneRimMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.78 });
-    const skyWaterMat = new THREE.MeshStandardMaterial({
-      color: 0x67d3f5,
-      emissive: 0x1e6b8a,
-      emissiveIntensity: 0.18,
-      roughness: 0.22
-    });
-    const meadowMat = new THREE.MeshStandardMaterial({ color: 0x7bc759, roughness: 0.94 });
+  private buildStorybookPasture(): void {
+    // Low cream-white painted wooden fence framing the big central meadow:
+    // x in [-13.5, 13.5], z in [-7.5, 11.5], wide open South entrance at x in [-2.6, 2.6], z = 11.5
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xf6efdc, roughness: 0.78 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xeee4ca, roughness: 0.8 });
 
-    const addLantern = (x: number, y: number, z: number) => {
-      const capMat = new THREE.MeshStandardMaterial({ color: 0x5c4738, roughness: 0.75 });
+    // Soft bright sunlit meadow grass inside the pasture
+    const meadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(26.8, 18.8),
+      new THREE.MeshStandardMaterial({ color: 0x86cc52, roughness: 0.96 })
+    );
+    meadow.rotation.x = -Math.PI / 2;
+    meadow.position.set(0, 0.015, 2.0);
+    meadow.receiveShadow = true;
+    this.parent.add(meadow);
+
+    const addFenceSpan = (x1: number, z1: number, x2: number, z2: number) => {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.2) return;
+      const mx = (x1 + x2) * 0.5;
+      const mz = (z1 + z2) * 0.5;
+      const yaw = Math.atan2(dx, dz);
+
+      for (const ry of [0.34, 0.70]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.11, len), railMat);
+        rail.position.set(mx, ry, mz);
+        rail.rotation.y = yaw;
+        rail.castShadow = true;
+        this.parent.add(rail);
+      }
+
+      const posts = Math.max(2, Math.round(len / 2.2) + 1);
+      for (let i = 0; i < posts; i++) {
+        const t = i / (posts - 1);
+        const px = x1 + dx * t;
+        const pz = z1 + dz * t;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.96, 0.18), postMat);
+        post.position.set(px, 0.48, pz);
+        post.castShadow = true;
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.22), postMat);
+        cap.position.set(px, 0.98, pz);
+        this.parent.add(post, cap);
+      }
+
+      if (Math.abs(dx) >= Math.abs(dz)) {
+        this.boxColliders.push({ cx: mx, cz: mz, hx: len * 0.5 + 0.08, hz: 0.18 });
+      } else {
+        this.boxColliders.push({ cx: mx, cz: mz, hx: 0.18, hz: len * 0.5 + 0.08 });
+      }
+    };
+
+    // North back fence
+    addFenceSpan(-13.5, -7.5, 13.5, -7.5);
+    // West & East fences
+    addFenceSpan(-13.5, -7.5, -13.5, 11.5);
+    addFenceSpan(13.5, -7.5, 13.5, 11.5);
+    // South fence with wide open central entrance (x: -2.6 to 2.6)
+    addFenceSpan(-13.5, 11.5, -2.6, 11.5);
+    addFenceSpan(2.6, 11.5, 13.5, 11.5);
+
+    // Warm glowing lanterns on the entrance gate posts & back fence corners
+    const addPostLantern = (x: number, y: number, z: number) => {
+      const capMat = new THREE.MeshStandardMaterial({ color: 0x5c4636, roughness: 0.75 });
       const glowMat = new THREE.MeshStandardMaterial({
-        color: 0xfff3c4,
+        color: 0xfff5cc,
         emissive: 0xffb347,
-        emissiveIntensity: 0.6,
-        roughness: 0.3
+        emissiveIntensity: 0.7,
+        roughness: 0.25
       });
-      this.lanternMats.push(glowMat);
+      this.glowMats.push(glowMat);
       const lg = new THREE.Group();
       lg.position.set(x, y, z);
-      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.22, 8), glowMat);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 8), capMat);
-      roof.position.y = 0.16;
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 8), capMat);
-      base.position.y = -0.12;
+      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.10, 0.24, 8), glowMat);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.13, 8), capMat);
+      roof.position.y = 0.17;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 8), capMat);
+      base.position.y = -0.13;
       lg.add(glass, roof, base);
       this.parent.add(lg);
     };
 
-    const addStoneWaterTrough = (x: number, z: number, rotY: number) => {
+    addPostLantern(-2.6, 1.18, 11.5);
+    addPostLantern(2.6, 1.18, 11.5);
+    addPostLantern(-13.5, 1.18, -7.5);
+    addPostLantern(13.5, 1.18, -7.5);
+    addPostLantern(0.0, 1.18, -7.5);
+  }
+
+  private buildWindmillCottage(): void {
+    // Storybook Cream Cottage + Terracotta Roof + Warm Glowing Windows + Spinning Windmill right behind pasture!
+    const stuccoMat = new THREE.MeshStandardMaterial({ color: 0xfbf5e6, roughness: 0.82 });
+    const trimWoodMat = new THREE.MeshStandardMaterial({ color: 0xa66f42, roughness: 0.8 });
+    const roofTileMat = new THREE.MeshStandardMaterial({ color: 0xdd6b42, roughness: 0.68 });
+    const roofTrimMat = new THREE.MeshStandardMaterial({ color: 0xf6eedb, roughness: 0.75 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6d3cb, roughness: 0.88 });
+    const winGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xffefad,
+      emissive: 0xffa73b,
+      emissiveIntensity: 0.85,
+      roughness: 0.25
+    });
+    this.glowMats.push(winGlowMat);
+
+    const cottage = new THREE.Group();
+    cottage.position.set(5.2, 0, -13.2);
+    cottage.rotation.y = -0.22;
+
+    // Main cozy house body
+    const baseStone = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.7, 5.6), stoneMat);
+    baseStone.position.y = 0.35;
+    baseStone.castShadow = true;
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.6, 5.2), stuccoMat);
+    walls.position.y = 2.4;
+    walls.castShadow = true;
+    walls.receiveShadow = true;
+    cottage.add(baseStone, walls);
+
+    // Pitched terracotta-orange gable roof (2 slanted slabs + gable triangle)
+    const roofL = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.28, 6.1), roofTileMat);
+    roofL.position.set(-1.8, 5.25, 0);
+    roofL.rotation.z = 0.58;
+    roofL.castShadow = true;
+    const roofR = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.28, 6.1), roofTileMat);
+    roofR.position.set(1.8, 5.25, 0);
+    roofR.rotation.z = -0.58;
+    roofR.castShadow = true;
+    const gable = new THREE.Mesh(new THREE.ConeGeometry(4.55, 2.35, 4), stuccoMat);
+    gable.rotation.y = Math.PI * 0.25;
+    gable.scale.set(1.0, 1.0, 0.82);
+    gable.position.y = 5.3;
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 6.2), roofTrimMat);
+    ridge.position.set(0, 6.38, 0);
+    cottage.add(roofL, roofR, gable, ridge);
+
+    // Warm glowing arched doorway + porch overhang
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.65, 2.35, 0.22), trimWoodMat);
+    doorFrame.position.set(0, 1.55, 2.64);
+    const doorGlow = new THREE.Mesh(new THREE.BoxGeometry(1.28, 2.02, 0.26), winGlowMat);
+    doorGlow.position.set(0, 1.55, 2.66);
+    const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.18, 1.15), roofTileMat);
+    porchRoof.position.set(0, 2.86, 3.02);
+    porchRoof.rotation.x = 0.28;
+    cottage.add(doorFrame, doorGlow, porchRoof);
+
+    // Glowing side windows + round attic window
+    for (const wx of [-2.05, 2.05]) {
+      const wf = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 0.18), trimWoodMat);
+      wf.position.set(wx, 2.25, 2.62);
+      const wg = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.92, 0.22), winGlowMat);
+      wg.position.set(wx, 2.25, 2.64);
+      cottage.add(wf, wg);
+    }
+    const atticFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.18, 14), trimWoodMat);
+    atticFrame.rotation.x = Math.PI * 0.5;
+    atticFrame.position.set(0, 4.75, 2.58);
+    const atticGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.22, 14), winGlowMat);
+    atticGlow.rotation.x = Math.PI * 0.5;
+    atticGlow.position.set(0, 4.75, 2.60);
+    cottage.add(atticFrame, atticGlow);
+
+    // Windmill tower rising behind the cottage with spinning wooden sails!
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.95, 8.2, 10), stuccoMat);
+    tower.position.set(-1.35, 4.1, -2.6);
+    tower.castShadow = true;
+    const towerCap = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.7, 10), roofTileMat);
+    towerCap.position.set(-1.35, 9.0, -2.6);
+    towerCap.castShadow = true;
+    cottage.add(tower, towerCap);
+
+    this.cottageWindmillHub = new THREE.Group();
+    this.cottageWindmillHub.position.set(-1.35, 7.6, -1.15);
+    const hubCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.45, 10), trimWoodMat);
+    hubCyl.rotation.x = Math.PI * 0.5;
+    this.cottageWindmillHub.add(hubCyl);
+    const sailMat = new THREE.MeshStandardMaterial({ color: 0xf4dca0, roughness: 0.82 });
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = (i / 4) * Math.PI * 2;
+      const spar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.2, 0.12), trimWoodMat);
+      spar.position.y = 2.1;
+      const sail = new THREE.Mesh(new THREE.BoxGeometry(1.15, 3.2, 0.06), sailMat);
+      sail.position.set(0.45, 2.35, 0.05);
+      arm.add(spar, sail);
+      this.cottageWindmillHub.add(arm);
+    }
+    cottage.add(this.cottageWindmillHub);
+
+    // Warm golden ambient glow light from the cottage porch
+    this.cottageLight = new THREE.PointLight(0xffb85c, 0.6, 22, 1.6);
+    this.cottageLight.position.set(0, 3.0, 4.0);
+    cottage.add(this.cottageLight);
+
+    this.parent.add(cottage);
+    this.boxColliders.push({ cx: 5.2, cz: -13.2, hx: 3.8, hz: 3.4 });
+
+    // Cute Striped-Awning Stand right next to the cottage (left of cottage, just like the video!)
+    const stand = new THREE.Group();
+    stand.position.set(-1.2, 0, -11.2);
+    stand.rotation.y = 0.12;
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.95, 1.3), trimWoodMat);
+    counter.position.y = 0.48;
+    counter.castShadow = true;
+    stand.add(counter);
+    for (const px of [-1.45, 1.45]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.55, 8), trimWoodMat);
+      p.position.set(px, 1.28, -0.45);
+      stand.add(p);
+    }
+    // Striped cream & terracotta awning
+    for (let s = 0; s < 6; s++) {
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.58, 0.12, 1.9),
+        s % 2 === 0 ? roofTrimMat : roofTileMat
+      );
+      stripe.position.set(-1.45 + s * 0.58, 2.58, 0.1);
+      stripe.rotation.x = 0.22;
+      stripe.castShadow = true;
+      stand.add(stripe);
+    }
+    this.parent.add(stand);
+    this.boxColliders.push({ cx: -1.2, cz: -11.2, hx: 1.75, hz: 0.9 });
+  }
+
+  private buildPasturePropsAndTrees(): void {
+    const warmWoodMat = new THREE.MeshStandardMaterial({ color: 0xb67d4b, roughness: 0.82 });
+    const creamWoodMat = new THREE.MeshStandardMaterial({ color: 0xeee4ca, roughness: 0.8 });
+    const strawMat = new THREE.MeshStandardMaterial({ color: 0xf0cc74, roughness: 0.92 });
+    const stoneRimMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ec, roughness: 0.78 });
+    const skyWaterMat = new THREE.MeshStandardMaterial({
+      color: 0x67d8f5,
+      emissive: 0x1e6b8a,
+      emissiveIntensity: 0.22,
+      roughness: 0.2
+    });
+
+    // 1. Long raised wooden hay feeder trough on the LEFT side of the pasture (just like video!)
+    const feeder = new THREE.Group();
+    feeder.position.set(-9.2, 0, 0.2);
+    feeder.rotation.y = Math.PI * 0.5;
+    const tray = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.42, 1.05), creamWoodMat);
+    tray.position.y = 0.52;
+    tray.castShadow = true;
+    const hayFill = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.24, 0.82), strawMat);
+    hayFill.position.y = 0.70;
+    for (const lx of [-1.45, 1.45]) {
+      for (const lz of [-0.38, 0.38]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.14), warmWoodMat);
+        leg.position.set(lx, 0.26, lz);
+        feeder.add(leg);
+      }
+    }
+    feeder.add(tray, hayFill);
+    this.parent.add(feeder);
+    this.boxColliders.push({ cx: -9.2, cz: 0.2, hx: 0.65, hz: 1.85 });
+
+    // 2. Rectangular pale-stone sparkling blue water trough on the RIGHT side of the pasture (just like video!)
+    const addWaterTrough = (x: number, z: number, w: number, d: number) => {
       const tg = new THREE.Group();
       tg.position.set(x, 0, z);
-      tg.rotation.y = rotY;
-      const outer = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.44, 0.92), stoneRimMat);
-      outer.position.y = 0.22;
-      outer.castShadow = true;
-      outer.receiveShadow = true;
-      const water = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.12, 0.66), skyWaterMat);
+      const basin = new THREE.Mesh(new THREE.BoxGeometry(w, 0.44, d), stoneRimMat);
+      basin.position.y = 0.22;
+      basin.castShadow = true;
+      basin.receiveShadow = true;
+      const water = new THREE.Mesh(new THREE.BoxGeometry(w - 0.34, 0.12, d - 0.34), skyWaterMat);
       water.position.y = 0.41;
-      tg.add(outer, water);
+      tg.add(basin, water);
       this.parent.add(tg);
+      this.boxColliders.push({ cx: x, cz: z, hx: w * 0.5 + 0.1, hz: d * 0.5 + 0.1 });
     };
+    addWaterTrough(9.8, 3.8, 1.65, 3.1);
+    addWaterTrough(5.8, 7.6, 1.25, 1.25);
 
-    const addWoodenHayFeeder = (x: number, z: number, rotY: number) => {
-      const fg = new THREE.Group();
-      fg.position.set(x, 0, z);
-      fg.rotation.y = rotY;
-      const tray = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.36, 0.78), creamRailMat);
-      tray.position.y = 0.42;
-      tray.castShadow = true;
-      for (const lx of [-0.88, 0.88]) {
-        for (const lz of [-0.28, 0.28]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.12), warmWoodMat);
-          leg.position.set(lx, 0.21, lz);
-          fg.add(leg);
-        }
-      }
-      const hay = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.22, 0.58), strawMat);
-      hay.position.y = 0.58;
-      fg.add(tray, hay);
-      this.parent.add(fg);
-    };
+    // 3. Cute Wooden Flower Cart brimming with yellow sunflowers & white daisies along back fence!
+    const cart = new THREE.Group();
+    cart.position.set(-5.6, 0, -6.2);
+    cart.rotation.y = 0.16;
+    const cartBed = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.58, 1.25), warmWoodMat);
+    cartBed.position.y = 0.68;
+    cartBed.castShadow = true;
+    cart.add(cartBed);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x7c4d28, roughness: 0.85 });
+    for (const [wx, wz] of [[-0.72, 0.66], [0.72, 0.66], [-0.72, -0.66], [0.72, -0.66]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.10, 12), wheelMat);
+      w.rotation.x = Math.PI * 0.5;
+      w.position.set(wx, 0.32, wz);
+      w.castShadow = true;
+      cart.add(w);
+    }
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x4ca64c, roughness: 0.8 });
+    const sunMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
+    const centerMat = new THREE.MeshStandardMaterial({ color: 0x713f12, roughness: 0.8 });
+    const daisyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+    for (let i = 0; i < 10; i++) {
+      const fx = -0.85 + (i % 5) * 0.42;
+      const fz = i < 5 ? -0.26 : 0.26;
+      const bush = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), leafMat);
+      bush.position.set(fx, 1.06, fz);
+      const blossom = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), i % 2 === 0 ? sunMat : daisyMat);
+      blossom.position.set(fx, 1.26, fz);
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), centerMat);
+      dot.position.set(fx, 1.38, fz);
+      cart.add(bush, blossom, dot);
+    }
+    this.parent.add(cart);
+    this.boxColliders.push({ cx: -5.6, cz: -6.2, hx: 1.25, hz: 0.75 });
 
-    const addHayMat = (x: number, z: number, rotY = 0) => {
-      const mat = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.85), strawMat);
-      mat.position.set(x, 0.04, z);
-      mat.rotation.y = rotY;
+    // 4. Flat golden straw mats & tiny white/yellow wildflowers scattered in the lush pasture
+    for (const [hx, hz, ry] of [
+      [-8.5, 6.2, 0.18],
+      [-4.2, 8.2, -0.22],
+      [3.8, -2.6, 0.12],
+      [-1.5, -3.5, -0.15]
+    ]) {
+      const mat = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.08, 0.95), strawMat);
+      mat.position.set(hx, 0.04, hz);
+      mat.rotation.y = ry;
       mat.receiveShadow = true;
       this.parent.add(mat);
-    };
-
-    const scatterWildflowers = (cx: number, cz: number, w: number, d: number, count: number) => {
-      const flowerColors = [0xffffff, 0xfef08a, 0xfbcfe8];
-      const stemMat = new THREE.MeshStandardMaterial({ color: 0x4d9e3f, roughness: 0.85 });
-      for (let i = 0; i < count; i++) {
-        const fx = cx + ((Math.sin(i * 17.3 + cx) * 0.5) * (w - 1.6));
-        const fz = cz + ((Math.cos(i * 23.7 + cz) * 0.5) * (d - 1.6));
-        const petalMat = new THREE.MeshBasicMaterial({ color: flowerColors[i % flowerColors.length] });
-        const f = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), petalMat);
-        f.scale.set(1.2, 0.5, 1.2);
-        f.position.set(fx, 0.10, fz);
-        const s = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.09, 4), stemMat);
-        s.position.set(fx, 0.045, fz);
-        this.parent.add(f, s);
-      }
-    };
-
-    const addCozyShelter = (x: number, z: number, w: number, d: number, h: number) => {
-      const sh = new THREE.Group();
-      sh.position.set(x, 0, z);
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.16), creamPostMat);
-      backWall.position.set(0, h * 0.5, -d * 0.5 + 0.08);
-      backWall.castShadow = true;
-      sh.add(backWall);
-
-      for (const sx of [-w * 0.5 + 0.14, w * 0.5 - 0.14]) {
-        for (const sz of [-d * 0.5 + 0.14, d * 0.5 - 0.14]) {
-          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, h, 8), warmWoodMat);
-          p.position.set(sx, h * 0.5, sz);
-          p.castShadow = true;
-          sh.add(p);
-        }
-      }
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.55, 0.18, d + 0.65), cottageRoofMat);
-      roof.position.set(0, h + 0.12, 0.06);
-      roof.rotation.x = 0.15;
-      roof.castShadow = true;
-      sh.add(roof);
-
-      const bedding = new THREE.Mesh(new THREE.BoxGeometry(w - 0.4, 0.07, d - 0.4), strawMat);
-      bedding.position.set(0, 0.04, 0);
-      sh.add(bedding);
-      this.parent.add(sh);
-      this.boxColliders.push({ cx: x, cz: z - d * 0.5 + 0.12, hx: w * 0.5, hz: 0.24 });
-    };
-
-    const addFlowerCart = (x: number, z: number, rotY: number) => {
-      const cart = new THREE.Group();
-      cart.position.set(x, 0, z);
-      cart.rotation.y = rotY;
-      const bed = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.52, 1.05), warmWoodMat);
-      bed.position.y = 0.62;
-      bed.castShadow = true;
-      cart.add(bed);
-      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x7c4d28, roughness: 0.85 });
-      for (const [wx, wz] of [[-0.55, 0.56], [0.55, 0.56], [-0.55, -0.56], [0.55, -0.56]]) {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.09, 12), wheelMat);
-        w.rotation.x = Math.PI * 0.5;
-        w.position.set(wx, 0.28, wz);
-        w.castShadow = true;
-        cart.add(w);
-      }
-      const leafMat = new THREE.MeshStandardMaterial({ color: 0x4ca64c, roughness: 0.8 });
-      const sunMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
-      const centerMat = new THREE.MeshStandardMaterial({ color: 0x713f12, roughness: 0.8 });
-      const daisyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
-      for (let i = 0; i < 8; i++) {
-        const fx = -0.62 + (i % 4) * 0.42;
-        const fz = i < 4 ? -0.22 : 0.22;
-        const bush = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), leafMat);
-        bush.position.set(fx, 0.96, fz);
-        const blossom = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), i % 2 === 0 ? sunMat : daisyMat);
-        blossom.position.set(fx, 1.14, fz);
-        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), centerMat);
-        dot.position.set(fx, 1.24, fz);
-        cart.add(bush, blossom, dot);
-      }
-      this.parent.add(cart);
-      this.boxColliders.push({ cx: x, cz: z, hx: 0.95, hz: 0.65 });
-    };
-
-    const buildPenShell = (opts: {
-      cx: number;
-      cz: number;
-      w: number;
-      d: number;
-      gateSide: 'south' | 'north' | 'west';
-      title: string;
-      subtitle: string;
-      signBg: string;
-      signBorder: string;
-    }) => {
-      const { cx, cz, w, d, gateSide, title, subtitle, signBg, signBorder } = opts;
-      const hx = w * 0.5;
-      const hz = d * 0.5;
-      const gateHalf = 1.4;
-
-      // Soft sunlit clover-green meadow pad
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, 0.04, d - 0.2), meadowMat);
-      pad.position.set(cx, 0.008, cz);
-      pad.receiveShadow = true;
-      this.parent.add(pad);
-
-      scatterWildflowers(cx, cz, w, d, 14);
-
-      const addFenceSegment = (x1: number, z1: number, x2: number, z2: number) => {
-        const dx = x2 - x1;
-        const dz = z2 - z1;
-        const len = Math.hypot(dx, dz);
-        if (len < 0.2) return;
-        const mx = (x1 + x2) * 0.5;
-        const mz = (z1 + z2) * 0.5;
-        const yaw = Math.atan2(dx, dz);
-
-        for (const ry of [0.36, 0.74]) {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, len), creamRailMat);
-          rail.position.set(mx, ry, mz);
-          rail.rotation.y = yaw;
-          rail.castShadow = true;
-          this.parent.add(rail);
-        }
-
-        const posts = Math.max(2, Math.round(len / 2.1) + 1);
-        for (let i = 0; i < posts; i++) {
-          const t = i / (posts - 1);
-          const px = x1 + dx * t;
-          const pz = z1 + dz * t;
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.10, 1.02, 8), creamPostMat);
-          post.position.set(px, 0.51, pz);
-          post.castShadow = true;
-          const cap = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 6), creamPostMat);
-          cap.position.set(px, 1.02, pz);
-          this.parent.add(post, cap);
-        }
-
-        if (Math.abs(dx) >= Math.abs(dz)) {
-          this.boxColliders.push({ cx: mx, cz: mz, hx: len * 0.5 + 0.08, hz: 0.18 });
-        } else {
-          this.boxColliders.push({ cx: mx, cz: mz, hx: 0.18, hz: len * 0.5 + 0.08 });
-        }
-      };
-
-      // 4 walls with open gate on gateSide
-      if (gateSide === 'north') {
-        addFenceSegment(cx - hx, cz - hz, cx - gateHalf, cz - hz);
-        addFenceSegment(cx + gateHalf, cz - hz, cx + hx, cz - hz);
-      } else {
-        addFenceSegment(cx - hx, cz - hz, cx + hx, cz - hz);
-      }
-      if (gateSide === 'south') {
-        addFenceSegment(cx - hx, cz + hz, cx - gateHalf, cz + hz);
-        addFenceSegment(cx + gateHalf, cz + hz, cx + hx, cz + hz);
-      } else {
-        addFenceSegment(cx - hx, cz + hz, cx + hx, cz + hz);
-      }
-      if (gateSide === 'west') {
-        addFenceSegment(cx - hx, cz - hz, cx - hx, cz - gateHalf);
-        addFenceSegment(cx - hx, cz + gateHalf, cx - hx, cz + hz);
-      } else {
-        addFenceSegment(cx - hx, cz - hz, cx - hx, cz + hz);
-      }
-      addFenceSegment(cx + hx, cz - hz, cx + hx, cz + hz);
-
-      // Cozy cream gate arch + warm lanterns + cute signboard
-      const arch = new THREE.Group();
-      if (gateSide === 'south') {
-        arch.position.set(cx, 0, cz + hz);
-        addLantern(cx - gateHalf, 2.75, cz + hz);
-        addLantern(cx + gateHalf, 2.75, cz + hz);
-      } else if (gateSide === 'north') {
-        arch.position.set(cx, 0, cz - hz);
-        arch.rotation.y = Math.PI;
-        addLantern(cx - gateHalf, 2.75, cz - hz);
-        addLantern(cx + gateHalf, 2.75, cz - hz);
-      } else {
-        arch.position.set(cx - hx, 0, cz);
-        arch.rotation.y = -Math.PI * 0.5;
-        addLantern(cx - hx, 2.75, cz - gateHalf);
-        addLantern(cx - hx, 2.75, cz + gateHalf);
-      }
-
-      for (const gx of [-gateHalf, gateHalf]) {
-        const gp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 2.65, 10), creamPostMat);
-        gp.position.set(gx, 1.32, 0);
-        gp.castShadow = true;
-        arch.add(gp);
-      }
-      const topBeam = new THREE.Mesh(new THREE.BoxGeometry(gateHalf * 2 + 0.55, 0.20, 0.22), creamPostMat);
-      topBeam.position.set(0, 2.62, 0);
-      topBeam.castShadow = true;
-      arch.add(topBeam);
-
-      const signTex = createSignboardTexture(title, subtitle, signBg, signBorder);
-      const signMat = new THREE.MeshBasicMaterial({ map: signTex });
-      const signFront = new THREE.Mesh(new THREE.PlaneGeometry(2.75, 0.70), signMat);
-      signFront.position.set(0, 2.76, 0.13);
-      const signBack = new THREE.Mesh(new THREE.PlaneGeometry(2.75, 0.70), signMat);
-      signBack.position.set(0, 2.76, -0.13);
-      signBack.rotation.y = Math.PI;
-      arch.add(signFront, signBack);
-      this.parent.add(arch);
-    };
-
-    // Cute flower cart right beside the West pasture entrance
-    addFlowerCart(-18.2, -0.2, 0.28);
-
-    // ---------------------------------------------------------
-    // 1. 🐄 CHUỒNG BÒ SỮA (Cozy Dairy Cow & Calf Pasture)
-    // ---------------------------------------------------------
-    buildPenShell({
-      cx: -24.0,
-      cz: -5.0,
-      w: 10.0,
-      d: 9.0,
-      gateSide: 'south',
-      title: '🐄 CHUỒNG BÒ SỮA',
-      subtitle: 'COZY DAIRY PASTURE',
-      signBg: '#2b5075',
-      signBorder: '#fef08a'
-    });
-    addCozyShelter(-24.0, -7.8, 5.0, 2.3, 2.15);
-    addWoodenHayFeeder(-27.6, -5.2, Math.PI * 0.5);
-    addStoneWaterTrough(-20.2, -5.2, Math.PI * 0.5);
-    addHayMat(-25.8, -2.4, 0.2);
-    addHayMat(-22.2, -3.0, -0.15);
-    this.spawnCow(-25.5, -3.4, -27.4, -21.0, -6.0, -1.6);
-    this.spawnCow(-22.4, -4.4, -27.4, -21.0, -6.0, -1.6);
-    this.spawnBrownCalf(-24.0, -2.2, -27.4, -21.0, -6.0, -1.6);
-
-    // ---------------------------------------------------------
-    // 2. 🐥 CHUỒNG GÀ & VỊT (Cute White Duck & Chick Coop)
-    // ---------------------------------------------------------
-    buildPenShell({
-      cx: 26.5,
-      cz: -5.5,
-      w: 8.4,
-      d: 8.4,
-      gateSide: 'south',
-      title: '🐥 CHUỒNG GÀ & VỊT',
-      subtitle: 'SUNNY DUCK & CHICK COOP',
-      signBg: '#b45309',
-      signBorder: '#fef08a'
-    });
-    // Cute storybook coop house
-    const coopHouse = new THREE.Group();
-    coopHouse.position.set(26.5, 0, -8.0);
-    const coopBody = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.45, 1.9), creamPostMat);
-    coopBody.position.y = 1.18;
-    coopBody.castShadow = true;
-    const coopRoof = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.15, 4), cottageRoofMat);
-    coopRoof.rotation.y = Math.PI * 0.25;
-    coopRoof.position.y = 2.48;
-    coopRoof.castShadow = true;
-    const coopDoor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.08), warmWoodMat);
-    coopDoor.position.set(0, 0.84, 0.96);
-    const coopRamp = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 1.3), creamRailMat);
-    coopRamp.position.set(0, 0.34, 1.46);
-    coopRamp.rotation.x = 0.42;
-    for (const lx of [-1.3, 1.3]) {
-      for (const lz of [-0.75, 0.75]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.5, 8), warmWoodMat);
-        leg.position.set(lx, 0.25, lz);
-        coopHouse.add(leg);
-      }
-    }
-    coopHouse.add(coopBody, coopRoof, coopDoor, coopRamp);
-    this.parent.add(coopHouse);
-    this.boxColliders.push({ cx: 26.5, cz: -8.0, hx: 1.65, hz: 1.1 });
-    addStoneWaterTrough(29.3, -4.6, Math.PI * 0.5);
-    addHayMat(24.0, -4.4, 0.1);
-    for (let i = 0; i < 6; i++) {
-      const cx = 23.8 + (i % 3) * 2.3;
-      const cz = -5.6 + Math.floor(i / 3) * 2.1;
-      this.spawnDuck(cx, cz, 23.4, 28.6, -6.2, -2.2, i >= 4);
     }
 
-    // ---------------------------------------------------------
-    // 3. 🐷 CHUỒNG HEO (Cute Chibi Pink Piggy Pen)
-    // ---------------------------------------------------------
-    buildPenShell({
-      cx: 26.5,
-      cz: 9.5,
-      w: 8.4,
-      d: 8.4,
-      gateSide: 'north',
-      title: '🐷 CHUỒNG HEO',
-      subtitle: 'PINK PIGGY MEADOW',
-      signBg: '#be185d',
-      signBorder: '#fef08a'
-    });
-    addCozyShelter(26.5, 12.1, 4.4, 2.1, 1.85);
-    addWoodenHayFeeder(23.6, 9.2, Math.PI * 0.5);
-    addStoneWaterTrough(29.3, 9.2, Math.PI * 0.5);
-    addHayMat(26.2, 8.6, -0.2);
-    for (const [px, pz] of [[24.8, 8.0], [27.4, 8.2], [25.6, 10.0], [27.8, 9.8]]) {
-      this.spawnPig(px, pz, 24.2, 28.5, 6.4, 10.5);
+    const flowerColors = [0xffffff, 0xfef08a, 0xfbcfe8];
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x4ca64c, roughness: 0.85 });
+    for (let i = 0; i < 36; i++) {
+      const fx = ((Math.sin(i * 19.3) * 0.5) * 23.0);
+      const fz = 2.0 + ((Math.cos(i * 27.1) * 0.5) * 16.0);
+      const petalMat = new THREE.MeshBasicMaterial({ color: flowerColors[i % flowerColors.length] });
+      const f = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 6), petalMat);
+      f.scale.set(1.25, 0.45, 1.25);
+      f.position.set(fx, 0.10, fz);
+      const s = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.09, 4), stemMat);
+      s.position.set(fx, 0.045, fz);
+      this.parent.add(f, s);
     }
 
-    // ---------------------------------------------------------
-    // 4. 🐑 CHUỒNG CỪU (Fluffy Cloud Sheep Meadow)
-    // ---------------------------------------------------------
-    buildPenShell({
-      cx: 8.8,
-      cz: -24.5,
-      w: 10.0,
-      d: 8.4,
-      gateSide: 'west',
-      title: '🐑 CHUỒNG CỪU',
-      subtitle: 'FLUFFY CLOUD SHEEP',
-      signBg: '#15803d',
-      signBorder: '#fef08a'
-    });
-    addCozyShelter(11.6, -26.8, 3.8, 2.2, 1.95);
-    addWoodenHayFeeder(6.6, -27.4, 0);
-    addStoneWaterTrough(6.6, -21.6, 0);
-    addHayMat(9.2, -23.6, 0.3);
-    for (const [sx, sz] of [[6.4, -24.8], [8.8, -23.4], [10.4, -24.6], [7.6, -25.8]]) {
-      this.spawnSheep(sx, sz, 5.2, 12.0, -26.5, -22.2);
+    // 5. Big Lush Storybook Trees & Smooth Pale Boulders framing the pasture (just like video!)
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c5334, roughness: 0.9 });
+    const canopyLightMat = new THREE.MeshStandardMaterial({ color: 0x67b84c, roughness: 0.84 });
+    const canopyDeepMat = new THREE.MeshStandardMaterial({ color: 0x4b933b, roughness: 0.86 });
+    const treePositions: [number, number, number][] = [
+      [-17.2, -10.5, 1.25],
+      [-11.5, -13.5, 1.35],
+      [15.8, -10.2, 1.30],
+      [17.8, 2.5, 1.15],
+      [-17.6, 4.0, 1.20]
+    ];
+    for (const [tx, tz, sc] of treePositions) {
+      const tr = new THREE.Group();
+      tr.position.set(tx, 0, tz);
+      tr.scale.setScalar(sc);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.95, 3.8, 10), trunkMat);
+      trunk.position.y = 1.9;
+      trunk.castShadow = true;
+      tr.add(trunk);
+      for (const [cx, cy, cz, r, deep] of [
+        [0, 4.8, 0, 2.3, false],
+        [-1.4, 4.2, 0.7, 1.65, true],
+        [1.4, 4.3, -0.6, 1.7, false],
+        [0.2, 5.8, -0.4, 1.65, false],
+        [-0.7, 4.4, -1.2, 1.5, true]
+      ] as [number, number, number, number, boolean][]) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), deep ? canopyDeepMat : canopyLightMat);
+        puff.position.set(cx, cy, cz);
+        puff.castShadow = true;
+        tr.add(puff);
+      }
+      this.parent.add(tr);
+      this.circleColliders.push({ x: tx, z: tz, r: 1.05 * sc });
     }
+
+    // Smooth pale storybook boulders near the back fence
+    const boulderMat = new THREE.MeshStandardMaterial({ color: 0xdedbd2, roughness: 0.88 });
+    for (const [bx, bz, sx, sy, sz] of [
+      [-9.5, -10.0, 1.6, 0.95, 1.2],
+      [11.2, -10.2, 1.8, 1.05, 1.4]
+    ]) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.0, 1), boulderMat);
+      rock.scale.set(sx, sy, sz);
+      rock.position.set(bx, sy * 0.45, bz);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      this.parent.add(rock);
+      this.circleColliders.push({ x: bx, z: bz, r: Math.max(sx, sz) * 0.85 });
+    }
+  }
+
+  private buildFireflies(): void {
+    const count = 48;
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 26;
+      pos[i * 3 + 1] = 0.6 + Math.random() * 2.6;
+      pos[i * 3 + 2] = 2.0 + (Math.random() - 0.5) * 18;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xffe588,
+      size: 0.22,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false
+    });
+    this.fireflies = new THREE.Points(geo, mat);
+    this.fireflies.visible = false;
+    this.parent.add(this.fireflies);
+  }
+
+  private spawnAllCuteAnimals(): void {
+    // Roaming bounds comfortably inside the big central pasture (avoiding feeder/troughs)
+    const minX = -7.6;
+    const maxX = 7.6;
+    const minZ = -5.2;
+    const maxZ = 9.2;
+
+    // 2× Big Ultra-Chubby Dairy Cows (right in the sunny middle-right like the video!)
+    this.spawnCow(3.2, 2.2, minX, maxX, minZ, maxZ);
+    this.spawnCow(-2.4, -2.2, minX, maxX, minZ, maxZ);
+
+    // 2× Super-Chubby Pastel-Pink Piggies
+    this.spawnPig(-0.6, 3.8, minX, maxX, minZ, maxZ);
+    this.spawnPig(4.8, -1.6, minX, maxX, minZ, maxZ);
+
+    // 3× Fluffy Snow-White Cloud Sheep (near the hay feeder on the left like the video!)
+    this.spawnSheep(-6.2, 0.4, minX, maxX, minZ, maxZ);
+    this.spawnSheep(-5.0, -3.2, minX, maxX, minZ, maxZ);
+    this.spawnSheep(1.4, -3.8, minX, maxX, minZ, maxZ);
+
+    // 3× Cute Snow-White Ducks / Chicks
+    this.spawnDuck(-2.2, 0.8, minX, maxX, minZ, maxZ);
+    this.spawnDuck(1.8, 5.4, minX, maxX, minZ, maxZ);
+    this.spawnDuck(-3.8, 5.2, minX, maxX, minZ, maxZ);
+
+    // 2× Chubby Warm-Brown Capybaras / Calves (just like the brown friend in the video!)
+    this.spawnBrownCapy(-4.2, 3.2, minX, maxX, minZ, maxZ);
+    this.spawnBrownCapy(5.6, 1.2, minX, maxX, minZ, maxZ);
   }
 
   private createBubble(y: number): THREE.Sprite {
@@ -691,308 +717,240 @@ export class FarmLivestockManager {
   }
 
   private addCuteEyesAndBlush(head: THREE.Group, eyeX: number, eyeY: number, eyeZ: number, blushY: number): void {
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x262121 });
     const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const blushMat = new THREE.MeshBasicMaterial({ color: 0xfda4af, transparent: true, opacity: 0.72 });
+    const blushMat = new THREE.MeshBasicMaterial({ color: 0xfda4af, transparent: true, opacity: 0.78 });
     for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), eyeMat);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeMat);
       eye.position.set(side * eyeX, eyeY, eyeZ);
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), shineMat);
-      shine.position.set(side * eyeX + 0.014, eyeY + 0.016, eyeZ + 0.036);
-      const blush = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), blushMat);
-      blush.scale.set(1.3, 0.65, 0.4);
-      blush.position.set(side * (eyeX + 0.07), blushY, eyeZ - 0.01);
+      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), shineMat);
+      shine.position.set(side * eyeX + 0.016, eyeY + 0.018, eyeZ + 0.042);
+      const blush = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 6), blushMat);
+      blush.scale.set(1.35, 0.65, 0.4);
+      blush.position.set(side * (eyeX + 0.08), blushY, eyeZ - 0.01);
       head.add(eye, shine, blush);
     }
   }
 
   private spawnCow(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+    // Extra-chubby, low-slung plush dairy cow (scaled 1.22x so it's the gentle giant of the pasture!)
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.78 });
-    const spotMat = new THREE.MeshStandardMaterial({ color: 0x3b2f2f, roughness: 0.82 });
-    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xfbcfe8, roughness: 0.72 });
-    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.65 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.85 });
+    const spotMat = new THREE.MeshStandardMaterial({ color: 0x3a2d28, roughness: 0.86 });
+    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xffd1c9, roughness: 0.78 });
+    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.68 });
 
-    // Plump chibi-marshmallow body
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 14), whiteMat);
-    body.scale.set(1.02, 0.88, 1.32);
-    body.position.set(0, 0.74, 0);
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.76, 18, 14), whiteMat);
+    body.scale.set(1.08, 0.86, 1.28);
+    body.position.set(0, 0.76, 0);
     body.castShadow = true;
     g.add(body);
 
-    // Cute rounded cow spots
-    const spot1 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), spotMat);
-    spot1.scale.set(1.15, 0.85, 1.1);
-    spot1.position.set(-0.34, 0.84, -0.18);
-    const spot2 = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), spotMat);
-    spot2.scale.set(1.1, 0.85, 1.0);
-    spot2.position.set(0.36, 0.78, 0.25);
-    const spot3 = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 10), spotMat);
-    spot3.position.set(0.08, 0.96, -0.42);
-    g.add(spot1, spot2, spot3);
+    // Big soft dark-brown cow spots
+    for (const [sx, sy, sz, r] of [
+      [-0.44, 0.88, -0.22, 0.38],
+      [0.46, 0.82, 0.24, 0.34],
+      [0.10, 1.04, -0.45, 0.30],
+      [-0.22, 0.72, 0.42, 0.28]
+    ]) {
+      const sp = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), spotMat);
+      sp.scale.set(1.1, 0.85, 1.05);
+      sp.position.set(sx, sy, sz);
+      g.add(sp);
+    }
 
-    // Oversized cute rounded head
+    // Huge adorable rounded head with big soft pastel-peach muzzle
     const head = new THREE.Group();
-    head.position.set(0, 0.94, 0.72);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), whiteMat);
-    skull.scale.set(1.08, 0.95, 1.0);
+    head.position.set(0, 0.90, 0.82);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.50, 16, 12), whiteMat);
+    skull.scale.set(1.12, 0.96, 1.0);
     skull.castShadow = true;
-    const headSpot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), spotMat);
-    headSpot.position.set(-0.22, 0.14, 0.08);
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.30, 12, 10), snoutMat);
-    snout.scale.set(1.22, 0.74, 0.82);
-    snout.position.set(0, -0.14, 0.28);
+    const headSpot = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), spotMat);
+    headSpot.position.set(-0.26, 0.16, 0.06);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 10), snoutMat);
+    snout.scale.set(1.26, 0.72, 0.82);
+    snout.position.set(0, -0.16, 0.30);
     for (const side of [-1, 1]) {
-      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), spotMat);
-      nostril.position.set(side * 0.11, -0.12, 0.51);
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), spotMat);
-      ear.scale.set(1.4, 0.65, 0.75);
-      ear.position.set(side * 0.44, 0.12, -0.02);
-      ear.rotation.z = side * -0.25;
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.20, 8), hornMat);
-      horn.position.set(side * 0.22, 0.38, -0.02);
-      horn.rotation.z = side * -0.32;
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), spotMat);
+      nostril.position.set(side * 0.14, -0.14, 0.58);
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), spotMat);
+      ear.scale.set(1.45, 0.65, 0.75);
+      ear.position.set(side * 0.52, 0.14, -0.04);
+      ear.rotation.z = side * -0.22;
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 8), hornMat);
+      horn.position.set(side * 0.25, 0.44, -0.04);
+      horn.rotation.z = side * -0.30;
       head.add(nostril, ear, horn);
     }
-    this.addCuteEyesAndBlush(head, 0.17, 0.05, 0.36, -0.04);
+    this.addCuteEyesAndBlush(head, 0.21, 0.08, 0.44, -0.02);
     head.add(skull, headSpot, snout);
     g.add(head);
 
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.42, 8), spotMat);
-    tail.position.set(0, 0.68, -0.82);
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.42, 8), spotMat);
+    tail.position.set(0, 0.66, -0.96);
     tail.rotation.x = 0.35;
     g.add(tail);
 
     const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.28, 0.38], [0.28, 0.38], [-0.28, -0.38], [0.28, -0.38]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.10, 0.42, 10), whiteMat);
-      leg.position.set(lx, 0.21, lz);
+    for (const [lx, lz] of [[-0.36, 0.44], [0.36, 0.44], [-0.36, -0.44], [0.36, -0.44]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.12, 0.34, 10), whiteMat);
+      leg.position.set(lx, 0.17, lz);
       leg.castShadow = true;
-      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.11, 0.10, 10), spotMat);
-      hoof.position.y = -0.17;
+      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.13, 0.09, 10), spotMat);
+      hoof.position.y = -0.14;
       leg.add(hoof);
       g.add(leg);
       legs.push(leg);
     }
 
-    const bubble = this.createBubble(1.88);
+    const bubble = this.createBubble(2.05);
     g.add(bubble);
     this.parent.add(g);
     this.animals.push({
       group: g, kind: 'cow', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.68, baseY: 0,
+      targetX: x, targetZ: z, speed: 0.62,
       pauseTimer: Math.random() * 2.5, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.88,
-      bubbleTimer: 1.2 + Math.random() * 4, bubbleVisible: Math.random() > 0.5
-    });
-  }
-
-  private spawnBrownCalf(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const furMat = new THREE.MeshStandardMaterial({ color: 0xb46238, roughness: 0.82 });
-    const muzzleMat = new THREE.MeshStandardMaterial({ color: 0xd99b72, roughness: 0.78 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.85 });
-
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.44, 14, 12), furMat);
-    body.scale.set(0.95, 0.85, 1.32);
-    body.position.set(0, 0.52, 0);
-    body.castShadow = true;
-    g.add(body);
-
-    const head = new THREE.Group();
-    head.position.set(0, 0.68, 0.52);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.31, 12, 10), furMat);
-    skull.scale.set(1.0, 0.92, 1.15);
-    skull.castShadow = true;
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), muzzleMat);
-    snout.scale.set(1.15, 0.8, 0.9);
-    snout.position.set(0, -0.07, 0.25);
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 6), furMat);
-      ear.scale.set(1.1, 0.7, 0.7);
-      ear.position.set(side * 0.26, 0.16, -0.05);
-      head.add(ear);
-    }
-    this.addCuteEyesAndBlush(head, 0.13, 0.04, 0.27, -0.03);
-    head.add(skull, snout);
-    g.add(head);
-
-    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), darkMat);
-    tail.position.set(0, 0.54, -0.58);
-    g.add(tail);
-
-    const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.20, 0.28], [0.20, 0.28], [-0.20, -0.28], [0.20, -0.28]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.08, 0.32, 8), darkMat);
-      leg.position.set(lx, 0.16, lz);
-      leg.castShadow = true;
-      g.add(leg);
-      legs.push(leg);
-    }
-
-    const bubble = this.createBubble(1.42);
-    g.add(bubble);
-    this.parent.add(g);
-    this.animals.push({
-      group: g, kind: 'calf', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.85, baseY: 0,
-      pauseTimer: Math.random() * 2.2, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.42,
-      bubbleTimer: 1.5 + Math.random() * 4, bubbleVisible: true
+      head, tail, legs, bubble, bubbleBaseY: 2.05,
+      bubbleTimer: 0.6 + Math.random() * 3, bubbleVisible: true
     });
   }
 
   private spawnPig(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xffc4d4, roughness: 0.74 });
-    const earMat = new THREE.MeshStandardMaterial({ color: 0xf9a8be, roughness: 0.72 });
-    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xf48fb1, roughness: 0.68 });
+    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xffcad8, roughness: 0.8 });
+    const earMat = new THREE.MeshStandardMaterial({ color: 0xfba8be, roughness: 0.78 });
+    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xf592b0, roughness: 0.74 });
     const darkMat = new THREE.MeshBasicMaterial({ color: 0x3b2f2f });
 
-    // Super round marshmallow piggy body
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 14), pinkMat);
-    body.scale.set(1.08, 0.94, 1.22);
-    body.position.set(0, 0.52, 0);
+    // Super chubby marshmallow-round pink piggy!
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.56, 16, 14), pinkMat);
+    body.scale.set(1.10, 0.92, 1.24);
+    body.position.set(0, 0.54, 0);
     body.castShadow = true;
     g.add(body);
 
     const head = new THREE.Group();
-    head.position.set(0, 0.60, 0.46);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), pinkMat);
-    skull.scale.set(1.06, 0.98, 0.96);
+    head.position.set(0, 0.62, 0.50);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), pinkMat);
+    skull.scale.set(1.08, 0.98, 0.96);
     skull.castShadow = true;
-    const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.12, 12), snoutMat);
+    const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.12, 12), snoutMat);
     snout.rotation.x = Math.PI * 0.5;
-    snout.scale.set(1.25, 1.0, 0.85);
-    snout.position.set(0, -0.05, 0.34);
+    snout.scale.set(1.28, 1.0, 0.85);
+    snout.position.set(0, -0.05, 0.38);
     for (const side of [-1, 1]) {
-      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 6), darkMat);
-      nostril.position.set(side * 0.06, -0.05, 0.40);
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), earMat);
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), darkMat);
+      nostril.position.set(side * 0.065, -0.05, 0.45);
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), earMat);
       ear.scale.set(0.85, 1.15, 0.55);
-      ear.position.set(side * 0.25, 0.28, 0.02);
+      ear.position.set(side * 0.28, 0.30, 0.02);
       ear.rotation.z = side * -0.42;
       ear.rotation.x = 0.25;
       head.add(nostril, ear);
     }
-    this.addCuteEyesAndBlush(head, 0.14, 0.06, 0.31, -0.03);
+    this.addCuteEyesAndBlush(head, 0.16, 0.07, 0.36, -0.02);
     head.add(skull, snout);
     g.add(head);
 
-    const tail = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.03, 6, 10), snoutMat);
-    tail.position.set(0, 0.56, -0.58);
+    const tail = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.032, 6, 10), snoutMat);
+    tail.position.set(0, 0.58, -0.68);
     g.add(tail);
 
     const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.22, 0.24], [0.22, 0.24], [-0.22, -0.24], [0.22, -0.24]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.24, 8), earMat);
-      leg.position.set(lx, 0.12, lz);
+    for (const [lx, lz] of [[-0.24, 0.26], [0.24, 0.26], [-0.24, -0.26], [0.24, -0.26]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.085, 0.22, 8), earMat);
+      leg.position.set(lx, 0.11, lz);
       leg.castShadow = true;
       g.add(leg);
       legs.push(leg);
     }
 
-    const bubble = this.createBubble(1.42);
+    const bubble = this.createBubble(1.56);
     g.add(bubble);
     this.parent.add(g);
     this.animals.push({
       group: g, kind: 'pig', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.90, baseY: 0,
+      targetX: x, targetZ: z, speed: 0.86,
       pauseTimer: Math.random() * 2.0, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.42,
-      bubbleTimer: 1.0 + Math.random() * 3.5, bubbleVisible: Math.random() > 0.4
+      head, tail, legs, bubble, bubbleBaseY: 1.56,
+      bubbleTimer: 0.8 + Math.random() * 3.0, bubbleVisible: true
     });
   }
 
-  private spawnDuck(
-    x: number,
-    z: number,
-    minX: number,
-    maxX: number,
-    minZ: number,
-    maxZ: number,
-    isYellowChick: boolean
-  ): void {
+  private spawnDuck(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: isYellowChick ? 0xfef08a : 0xffffff,
-      roughness: 0.72
-    });
-    const wingMat = new THREE.MeshStandardMaterial({
-      color: isYellowChick ? 0xfde047 : 0xf1f5f9,
-      roughness: 0.78
-    });
-    const beakMat = new THREE.MeshStandardMaterial({ color: 0xfb923c, roughness: 0.55 });
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.82 });
+    const beakMat = new THREE.MeshStandardMaterial({ color: 0xfb923c, roughness: 0.58 });
 
-    // Plump snow-white (or sunny yellow) round duck/chick body
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.27, 14, 12), bodyMat);
-    body.scale.set(0.95, 0.88, 1.24);
-    body.position.set(0, 0.30, 0);
+    // Two adorable stacked snow-white spheres (just like the duck in the video!)
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), bodyMat);
+    body.scale.set(0.96, 0.86, 1.24);
+    body.position.set(0, 0.32, 0);
     body.castShadow = true;
-    const wingL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), wingMat);
+    const wingL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), wingMat);
     wingL.scale.set(0.45, 0.78, 1.15);
-    wingL.position.set(-0.24, 0.32, -0.02);
+    wingL.position.set(-0.28, 0.34, -0.02);
     const wingR = wingL.clone();
-    wingR.position.x = 0.24;
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.20, 8), bodyMat);
+    wingR.position.x = 0.28;
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 8), bodyMat);
     tail.rotation.x = -0.95;
-    tail.position.set(0, 0.38, -0.32);
+    tail.position.set(0, 0.42, -0.38);
     g.add(body, wingL, wingR, tail);
 
     const head = new THREE.Group();
-    head.position.set(0, 0.56, 0.16);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), bodyMat);
+    head.position.set(0, 0.62, 0.16);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), bodyMat);
     skull.castShadow = true;
-    const beak = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), beakMat);
+    const beak = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), beakMat);
     beak.scale.set(1.25, 0.55, 1.35);
-    beak.position.set(0, -0.02, 0.21);
-    this.addCuteEyesAndBlush(head, 0.10, 0.04, 0.17, -0.02);
+    beak.position.set(0, -0.02, 0.24);
+    this.addCuteEyesAndBlush(head, 0.11, 0.04, 0.20, -0.02);
     head.add(skull, beak);
     g.add(head);
 
     const legs: THREE.Object3D[] = [];
-    for (const lx of [-0.08, 0.08]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 6), beakMat);
+    for (const lx of [-0.09, 0.09]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.14, 6), beakMat);
       leg.position.set(lx, 0.07, 0.02);
       g.add(leg);
       legs.push(leg);
     }
 
-    const bubble = this.createBubble(1.18);
+    const bubble = this.createBubble(1.30);
     g.add(bubble);
     this.parent.add(g);
     this.animals.push({
       group: g, kind: 'duck', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 1.05, baseY: 0,
+      targetX: x, targetZ: z, speed: 1.02,
       pauseTimer: Math.random() * 1.8, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.18,
-      bubbleTimer: 1.2 + Math.random() * 4.0, bubbleVisible: Math.random() > 0.55
+      head, tail, legs, bubble, bubbleBaseY: 1.30,
+      bubbleTimer: 1.0 + Math.random() * 3.5, bubbleVisible: true
     });
   }
 
   private spawnSheep(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const woolMat = new THREE.MeshStandardMaterial({ color: 0xfffef9, roughness: 0.94 });
-    const faceMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 });
+    const woolMat = new THREE.MeshStandardMaterial({ color: 0xfffef9, roughness: 0.96 });
+    const faceMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.82 });
 
-    // Super fluffy cloud-cluster wool body!
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.52, 14, 12), woolMat);
-    core.scale.set(1.06, 0.94, 1.22);
-    core.position.set(0, 0.62, 0);
+    // Super fluffy big white cloud-puff sheep (just like the video!)
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 12), woolMat);
+    core.scale.set(1.08, 0.95, 1.18);
+    core.position.set(0, 0.66, 0);
     core.castShadow = true;
     g.add(core);
     for (const [px, py, pz, r] of [
-      [-0.30, 0.72, 0.15, 0.30],
-      [0.30, 0.72, 0.15, 0.30],
-      [-0.28, 0.68, -0.28, 0.30],
-      [0.28, 0.68, -0.28, 0.30],
-      [0.0, 0.92, -0.05, 0.34],
-      [0.0, 0.66, -0.48, 0.28]
+      [-0.36, 0.76, 0.18, 0.36],
+      [0.36, 0.76, 0.18, 0.36],
+      [-0.34, 0.72, -0.30, 0.36],
+      [0.34, 0.72, -0.30, 0.36],
+      [0.0, 1.00, -0.06, 0.40],
+      [0.0, 0.70, -0.54, 0.34]
     ]) {
       const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 10), woolMat);
       puff.position.set(px, py, pz);
@@ -1001,46 +959,102 @@ export class FarmLivestockManager {
     }
 
     const head = new THREE.Group();
-    head.position.set(0, 0.74, 0.58);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 10), faceMat);
-    skull.scale.set(0.95, 0.92, 1.1);
+    head.position.set(0, 0.76, 0.66);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), faceMat);
+    skull.scale.set(0.96, 0.92, 1.08);
     skull.castShadow = true;
-    const crownWool = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), woolMat);
-    crownWool.scale.set(1.15, 0.78, 0.95);
-    crownWool.position.set(0, 0.20, -0.04);
+    const crownWool = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), woolMat);
+    crownWool.scale.set(1.18, 0.8, 0.98);
+    crownWool.position.set(0, 0.22, -0.04);
     for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), faceMat);
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), faceMat);
       ear.scale.set(1.4, 0.6, 0.7);
-      ear.position.set(side * 0.28, 0.04, -0.04);
+      ear.position.set(side * 0.30, 0.04, -0.04);
       ear.rotation.z = side * -0.45;
       head.add(ear);
     }
-    this.addCuteEyesAndBlush(head, 0.11, 0.04, 0.23, -0.03);
+    this.addCuteEyesAndBlush(head, 0.11, 0.04, 0.24, -0.03);
     head.add(skull, crownWool);
     g.add(head);
 
-    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), woolMat);
-    tail.position.set(0, 0.64, -0.68);
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), woolMat);
+    tail.position.set(0, 0.66, -0.78);
     g.add(tail);
 
     const legs: THREE.Object3D[] = [];
-    for (const [lx, lz] of [[-0.22, 0.28], [0.22, 0.28], [-0.22, -0.28], [0.22, -0.28]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.34, 8), faceMat);
-      leg.position.set(lx, 0.17, lz);
+    for (const [lx, lz] of [[-0.24, 0.30], [0.24, 0.30], [-0.24, -0.30], [0.24, -0.30]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.28, 8), faceMat);
+      leg.position.set(lx, 0.14, lz);
       leg.castShadow = true;
       g.add(leg);
       legs.push(leg);
     }
 
-    const bubble = this.createBubble(1.62);
+    const bubble = this.createBubble(1.75);
     g.add(bubble);
     this.parent.add(g);
     this.animals.push({
       group: g, kind: 'sheep', minX, maxX, minZ, maxZ,
-      targetX: x, targetZ: z, speed: 0.78, baseY: 0,
+      targetX: x, targetZ: z, speed: 0.72,
       pauseTimer: Math.random() * 2.5, phase: Math.random() * Math.PI * 2,
-      head, tail, legs, bubble, bubbleBaseY: 1.62,
-      bubbleTimer: 1.2 + Math.random() * 3.8, bubbleVisible: Math.random() > 0.45
+      head, tail, legs, bubble, bubbleBaseY: 1.75,
+      bubbleTimer: 1.4 + Math.random() * 4.0, bubbleVisible: Math.random() > 0.5
+    });
+  }
+
+  private spawnBrownCapy(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const furMat = new THREE.MeshStandardMaterial({ color: 0xb55d34, roughness: 0.86 });
+    const muzzleMat = new THREE.MeshStandardMaterial({ color: 0xd38862, roughness: 0.82 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.86 });
+
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.48, 14, 12), furMat);
+    body.scale.set(0.92, 0.84, 1.36);
+    body.position.set(0, 0.50, 0);
+    body.castShadow = true;
+    g.add(body);
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.66, 0.56);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), furMat);
+    skull.scale.set(0.98, 0.92, 1.18);
+    skull.castShadow = true;
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), muzzleMat);
+    snout.scale.set(1.12, 0.82, 0.92);
+    snout.position.set(0, -0.06, 0.27);
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 6), furMat);
+      ear.scale.set(1.1, 0.7, 0.7);
+      ear.position.set(side * 0.25, 0.17, -0.06);
+      head.add(ear);
+    }
+    this.addCuteEyesAndBlush(head, 0.13, 0.05, 0.28, -0.03);
+    head.add(skull, snout);
+    g.add(head);
+
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), darkMat);
+    tail.position.set(0, 0.52, -0.64);
+    g.add(tail);
+
+    const legs: THREE.Object3D[] = [];
+    for (const [lx, lz] of [[-0.20, 0.28], [0.20, 0.28], [-0.20, -0.28], [0.20, -0.28]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.08, 0.26, 8), darkMat);
+      leg.position.set(lx, 0.13, lz);
+      leg.castShadow = true;
+      g.add(leg);
+      legs.push(leg);
+    }
+
+    const bubble = this.createBubble(1.48);
+    g.add(bubble);
+    this.parent.add(g);
+    this.animals.push({
+      group: g, kind: 'capy', minX, maxX, minZ, maxZ,
+      targetX: x, targetZ: z, speed: 0.88,
+      pauseTimer: Math.random() * 2.2, phase: Math.random() * Math.PI * 2,
+      head, tail, legs, bubble, bubbleBaseY: 1.48,
+      bubbleTimer: 1.0 + Math.random() * 3.5, bubbleVisible: true
     });
   }
 }
