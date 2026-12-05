@@ -391,7 +391,13 @@ mapManager.registerMap({
   },
   onUpdate: (dt, elapsed) => {
     const focus = skiff.getActiveFocusWorldPos();
-    farmWorld.update(dt, elapsed, controller.tod, controller.weather, focus, scene);
+    const farmActors: { x: number; z: number }[] = [{ x: focus.x, z: focus.z }];
+    for (const rp of mpClient.remotePlayers.values()) {
+      if (rp.mapId === 'farm-world') {
+        farmActors.push({ x: rp.x, z: rp.z });
+      }
+    }
+    farmWorld.update(dt, elapsed, controller.tod, controller.weather, focus, scene, farmActors);
     sound.updateAmbience(dt, controller.tod, controller.weather, 0);
   }
 });

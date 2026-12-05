@@ -422,7 +422,8 @@ export class FarmWorldScene {
     tod: TimeOfDay,
     weather: WeatherMode,
     focusPos: THREE.Vector3,
-    scene: THREE.Scene
+    scene: THREE.Scene,
+    actorPositions?: { x: number; z: number }[]
   ): void {
     if (!this.group.visible) return;
     const isRain = weather === 'rain';
@@ -483,7 +484,8 @@ export class FarmWorldScene {
       bf.wingR.rotation.z = -0.22 - flap;
     }
 
-    this.livestock.update(dt, elapsed, tod, isRain);
+    const gateActors = actorPositions && actorPositions.length > 0 ? actorPositions : [focusPos];
+    this.livestock.update(dt, elapsed, tod, isRain, gateActors);
     this.updateAtmosphere(dt, tod, weather, focusPos, scene);
   }
 

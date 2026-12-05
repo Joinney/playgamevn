@@ -198,6 +198,18 @@ interface PenSpec {
   gateSide: 'east' | 'west' | 'south' | 'north';
 }
 
+interface PenGate {
+  x: number;
+  z: number;
+  northLeaf: THREE.Group;
+  southLeaf: THREE.Group;
+  isOpen: boolean;
+  swingSign: 1 | -1; // +1 swings East (+X), -1 swings West (-X)
+  curAngle: number;
+  angVel: number;
+  closeTimer: number;
+}
+
 /**
  * Storybook Cozy Animal Sanctuary (`FarmLivestockManager`):
  * 7 dedicated, spacious cream-fenced pens — ONE species per pen — arranged cleanly
@@ -213,6 +225,7 @@ interface PenSpec {
 export class FarmLivestockManager {
   private readonly factory = new FarmAnimalsFactory();
   private readonly animals: DetailedAnimal[] = [];
+  private readonly gates: PenGate[] = [];
   private readonly glowMats: THREE.MeshStandardMaterial[] = [];
   private cottageWindmillHub!: THREE.Group;
   private cottageLight!: THREE.PointLight;
@@ -251,8 +264,65 @@ export class FarmLivestockManager {
     }));
   }
 
-  public update(dt: number, elapsed: number, tod: TimeOfDay, isRain: boolean): void {
+  public update(
+    dt: number,
+    elapsed: number,
+    tod: TimeOfDay,
+    isRain: boolean,
+    actorPositions?: { x: number; z: number }[]
+  ): void {
     const safeDt = Math.min(dt, 0.05);
+
+    // Proximity-driven bidirectional swinging ranch gates (auto-open away from approaching player, auto-close smoothly behind!)
+    for (const gate of this.gates) {
+      let openerX: number | null = null;
+      let someoneInKeepOpenZone = false;
+
+      if (actorPositions) {
+        for (const p of actorPositions) {
+          const dx = Math.abs(p.x - gate.x);
+          const dz = Math.abs(p.z - gate.z);
+          if (dx < 2.05 && dz < 1.65) {
+            openerX = p.x;
+            someoneInKeepOpenZone = true;
+            break;
+          }
+          if (gate.isOpen && dx < 2.55 && dz < 2.05) {
+            someoneInKeepOpenZone = true;
+          }
+        }
+      }
+
+      if (!gate.isOpen && openerX !== null) {
+        // Swing AWAY from the approaching player (inward when entering, outward when exiting!)
+        gate.swingSign = openerX >= gate.x ? -1 : 1;
+        gate.isOpen = true;
+        gate.closeTimer = 0.42;
+      } else if (gate.isOpen) {
+        if (someoneInKeepOpenZone) {
+          gate.closeTimer = 0.42;
+        } else {
+          gate.closeTimer -= safeDt;
+          if (gate.closeTimer <= 0) {
+            gate.isOpen = false;
+          }
+        }
+      }
+
+      const targetAngle = gate.isOpen ? gate.swingSign * 1.46 : 0;
+      const stiffness = gate.isOpen ? 82.0 : 42.0;
+      const damping = gate.isOpen ? 13.8 : 10.2;
+      const accel = (targetAngle - gate.curAngle) * stiffness - gate.angVel * damping;
+      gate.angVel += accel * safeDt;
+      gate.curAngle += gate.angVel * safeDt;
+      if (!gate.isOpen && Math.abs(gate.curAngle) < 0.002 && Math.abs(gate.angVel) < 0.005) {
+        gate.curAngle = 0;
+        gate.angVel = 0;
+      }
+
+      gate.northLeaf.rotation.y = gate.curAngle;
+      gate.southLeaf.rotation.y = -gate.curAngle;
+    }
 
     if (this.cottageWindmillHub) {
       this.cottageWindmillHub.rotation.z -= safeDt * (isRain ? 1.05 : 0.48);
@@ -421,6 +491,81 @@ export class FarmLivestockManager {
       }
     };
 
+    const gateWoodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xdca76d, roughness: 0.78 });
+    const gateBraceMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x9b6434, roughness: 0.82 });
+    const ironHardwareMat = new THREE.MeshStandardMaterial({ color: 0x28303a, roughness: 0.42, metalness: 0.68 });
+    const brassLatchMat = new THREE.MeshStandardMaterial({ color: 0xd4a442, roughness: 0.35, metalness: 0.72 });
+
+    const addPenGate = (gateX: number, gateZ: number, gateHalf: number) => {
+      const hingeOffset = gateHalf - 0.09; // mounts cleanly onto the inner face of each lantern gate post
+      const leafLen = hingeOffset - 0.03;
+
+      const buildLeaf = (dir: 1 | -1): THREE.Group => {
+        const pivot = new THREE.Group();
+        pivot.position.set(gateX, 0, gateZ - dir * hingeOffset);
+
+        // Vertical hinge & latch stiles
+        const hingeStile = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.86, 0.10), gateBraceMat);
+        hingeStile.position.set(0, 0.54, dir * 0.05);
+        hingeStile.castShadow = true;
+
+        const latchStile = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.86, 0.10), gateBraceMat);
+        latchStile.position.set(0, 0.54, dir * (leafLen - 0.05));
+        latchStile.castShadow = true;
+
+        // Three horizontal honey-oak gate rails
+        for (const [ry, rh] of [[0.84, 0.11], [0.54, 0.09], [0.24, 0.11]] as [number, number][]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.085, rh, leafLen), gateWoodMat);
+          rail.position.set(0, ry, dir * (leafLen * 0.5));
+          rail.castShadow = true;
+          rail.receiveShadow = true;
+          pivot.add(rail);
+        }
+
+        // Classic diagonal ranch Z-brace
+        const diagLen = Math.hypot(leafLen - 0.14, 0.54);
+        const diag = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.085, diagLen), gateBraceMat);
+        diag.position.set(0, 0.54, dir * (leafLen * 0.5));
+        diag.rotation.x = -dir * Math.atan2(0.54, leafLen - 0.14);
+        diag.castShadow = true;
+
+        // Wrought-iron strap hinges on the post side
+        for (const hy of [0.84, 0.24]) {
+          const strap = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.065, 0.28), ironHardwareMat);
+          strap.position.set(0, hy, dir * 0.13);
+          const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.13, 6), ironHardwareMat);
+          pin.position.set(0, hy, 0);
+          pivot.add(strap, pin);
+        }
+
+        // Brass center slide latch & rounded handle knob where the two leaves meet
+        const latchPlate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.12), ironHardwareMat);
+        latchPlate.position.set(0, 0.68, dir * (leafLen - 0.07));
+        const knobL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 7, 6), brassLatchMat);
+        knobL.position.set(0.08, 0.68, dir * (leafLen - 0.07));
+        const knobR = knobL.clone();
+        knobR.position.x = -0.08;
+
+        pivot.add(hingeStile, latchStile, diag, latchPlate, knobL, knobR);
+        this.parent.add(pivot);
+        return pivot;
+      };
+
+      const northLeaf = buildLeaf(1);
+      const southLeaf = buildLeaf(-1);
+      this.gates.push({
+        x: gateX,
+        z: gateZ,
+        northLeaf,
+        southLeaf,
+        isOpen: false,
+        swingSign: 1,
+        curAngle: 0,
+        angVel: 0,
+        closeTimer: 0
+      });
+    };
+
     const addPenSignpost = (x: number, z: number, label: string, accentHex: string) => {
       const sg = new THREE.Group();
       sg.position.set(x, 0, z);
@@ -515,6 +660,7 @@ export class FarmLivestockManager {
         addFenceSpan(x1, cz + gateHalf, x1, z2);
         addLantern(x1, 1.16, cz - gateHalf);
         addLantern(x1, 1.16, cz + gateHalf);
+        addPenGate(x1, cz, gateHalf);
         addPenSignpost(x1 - 0.1, cz + gateHalf + 1.15, label, accentHex);
       } else {
         addFenceSpan(x1, z1, x1, z2);
@@ -526,6 +672,7 @@ export class FarmLivestockManager {
         addFenceSpan(x2, cz + gateHalf, x2, z2);
         addLantern(x2, 1.16, cz - gateHalf);
         addLantern(x2, 1.16, cz + gateHalf);
+        addPenGate(x2, cz, gateHalf);
         addPenSignpost(x2 + 0.1, cz + gateHalf + 1.15, label, accentHex);
       } else {
         addFenceSpan(x2, z1, x2, z2);
