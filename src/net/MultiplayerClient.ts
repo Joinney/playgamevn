@@ -43,6 +43,33 @@ export interface MultiplayerChatMessage {
 }
 
 export type ConnectionMode = 'cloudflare-ws' | 'local-tabs' | 'connecting';
+export type MultiplayerServerId = 'cf-apac' | 'nodaroo-nl1';
+
+export interface MultiplayerServerInfo {
+  id: MultiplayerServerId;
+  shortLabel: string;
+  label: string;
+  wsUrl: string;
+}
+
+const NODAROO_ENV_WSS = (import.meta.env.VITE_NODAROO_WSS_URL as string | undefined)?.trim();
+
+export const MULTIPLAYER_SERVERS: MultiplayerServerInfo[] = [
+  {
+    id: 'cf-apac',
+    shortLabel: 'SV1',
+    label: 'Server 1 · Cloudflare Asia (WSS)',
+    wsUrl: 'wss://fishingpro3d-multiplayer.voduyduydlk.workers.dev'
+  },
+  {
+    id: 'nodaroo-nl1',
+    shortLabel: 'SV2',
+    label: 'Server 2 · Nodaroo NL1 (nl1.nodaroo.fun:27152)',
+    wsUrl: NODAROO_ENV_WSS || 'ws://nl1.nodaroo.fun:27152'
+  }
+];
+
+const SERVER_PREF_KEY = 'fishingpro3d_mp_server_v1';
 
 const NAME_STORAGE_KEY = 'sanctuary_cove_player_name_v1';
 const TAB_SESSION_ID_KEY = 'sanctuary_cove_tab_session_id_v1';
@@ -102,6 +129,7 @@ export class MultiplayerClient {
   public selfSlot = 0;
   public playerName: string;
   public roomId = 'sanctuary-vn-1';
+  public activeServerId: MultiplayerServerId = 'cf-apac';
   public connectionMode: ConnectionMode = 'connecting';
   public pingMs: number | null = null;
   public readonly remotePlayers = new Map<string, RemotePlayerState>();
@@ -141,10 +169,31 @@ export class MultiplayerClient {
       this.roomId = roomParam;
     }
 
-    const defaultLiveWs = 'wss://fishingpro3d-multiplayer.voduyduydlk.workers.dev';
     const envUrl = (import.meta.env.VITE_MULTIPLAYER_WS_URL as string | undefined)?.trim();
     const queryWs = params.get('ws')?.trim();
-    const baseWs = queryWs === 'local' ? '' : queryWs || envUrl || defaultLiveWs;
+    const queryServer = params.get('server')?.trim();
+
+    let savedServer: MultiplayerServerId = 'cf-apac';
+    try {
+      const raw = window.localStorage.getItem(SERVER_PREF_KEY);
+      if (raw === 'nodaroo-nl1' || raw === 'cf-apac') savedServer = raw;
+    } catch {
+      // ignore
+    }
+    if (queryServer === 'sv2' || queryServer === 'nodaroo-nl1') {
+      savedServer = 'nodaroo-nl1';
+    } else if (queryServer === 'sv1' || queryServer === 'cf-apac') {
+      savedServer = 'cf-apac';
+    }
+
+    // On HTTPS pages, browsers block insecure ws:// sockets (mixed content), so safely default to WSS SV1 unless SV2 has a wss:// proxy URL
+    const selectedServer = MULTIPLAYER_SERVERS.find((s) => s.id === savedServer) ?? MULTIPLAYER_SERVERS[0];
+    const blockedMixedContent =
+      window.location.protocol === 'https:' && selectedServer.wsUrl.startsWith('ws://');
+    this.activeServerId = blockedMixedContent ? 'cf-apac' : selectedServer.id;
+
+    const chosenServer = this.getActiveServer();
+    const baseWs = queryWs === 'local' ? '' : queryWs || envUrl || chosenServer.wsUrl;
 
     if (baseWs) {
       this.wsEndpoint = baseWs.replace(/\/+$/, '');
@@ -190,6 +239,53 @@ export class MultiplayerClient {
     return 1 + this.remotePlayers.size;
   }
 
+  public getActiveServer(): MultiplayerServerInfo {
+    return MULTIPLAYER_SERVERS.find((s) => s.id === this.activeServerId) ?? MULTIPLAYER_SERVERS[0];
+  }
+
+  public switchServer(targetId: MultiplayerServerId): { ok: boolean; message: string } {
+    const server = MULTIPLAYER_SERVERS.find((s) => s.id === targetId);
+    if (!server) return { ok: false, message: 'Server không tồn tại.' };
+
+    if (window.location.protocol === 'https:' && server.wsUrl.startsWith('ws://')) {
+      return {
+        ok: false,
+        message:
+          'Trình duyệt chặn kết nối ws:// không mã hóa từ trang HTTPS. Hãy mở qua http://localhost:5174 hoặc gắn SSL/Cloudflare Tunnel (wss://) cho Nodaroo SV2!'
+      };
+    }
+
+    this.activeServerId = server.id;
+    try {
+      window.localStorage.setItem(SERVER_PREF_KEY, server.id);
+    } catch {
+      // ignore
+    }
+
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.stopPingLoop();
+    this.reconnectAttempt = 0;
+    this.pingMs = null;
+
+    if (this.ws) {
+      const oldWs = this.ws;
+      this.ws = null;
+      try {
+        oldWs.close(1000, 'Switching server');
+      } catch {
+        // ignore
+      }
+    }
+
+    this.clearAllRemotePlayers();
+    this.wsEndpoint = server.wsUrl.replace(/\/+$/, '');
+    this.connectWebSocket();
+    return { ok: true, message: `Đã chuyển sang ${server.label}` };
+  }
+
   private connectWebSocket(): void {
     if (!this.wsEndpoint) return;
     this.connectionMode = 'connecting';
@@ -222,7 +318,8 @@ export class MultiplayerClient {
       });
 
       ws.addEventListener('close', () => {
-        if (this.ws === ws) this.ws = null;
+        if (this.ws !== ws) return;
+        this.ws = null;
         this.clearAllRemotePlayers();
         this.scheduleReconnect();
       });

@@ -1,4 +1,4 @@
-import { MultiplayerChatMessage, MultiplayerClient } from './MultiplayerClient';
+import { MULTIPLAYER_SERVERS, MultiplayerChatMessage, MultiplayerClient } from './MultiplayerClient';
 
 /**
  * Compact, unobtrusive Multiplayer HUD (`src/net/MultiplayerHUD.ts`):
@@ -9,6 +9,7 @@ import { MultiplayerChatMessage, MultiplayerClient } from './MultiplayerClient';
 export class MultiplayerHUD {
   public readonly root: HTMLDivElement;
   private statusEl: HTMLSpanElement;
+  private serverBtn: HTMLButtonElement;
   private nameBtn: HTMLButtonElement;
   private avatarThumb: HTMLSpanElement;
   private nameText: HTMLSpanElement;
@@ -90,6 +91,29 @@ export class MultiplayerHUD {
     this.statusEl = document.createElement('span');
     this.statusEl.style.cssText = 'font-weight:600;white-space:nowrap;';
 
+    this.serverBtn = document.createElement('button');
+    this.serverBtn.type = 'button';
+    this.serverBtn.style.cssText =
+      'padding:2px 7px;border-radius:999px;border:1px solid rgba(167,243,208,0.4);background:rgba(16,185,129,0.22);color:#d1fae5;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;';
+    this.serverBtn.addEventListener('click', () => {
+      this.serverBtn.blur();
+      const idx = MULTIPLAYER_SERVERS.findIndex((s) => s.id === this.client.activeServerId);
+      const next = MULTIPLAYER_SERVERS[(idx + 1) % MULTIPLAYER_SERVERS.length];
+      const res = this.client.switchServer(next.id);
+      if (!res.ok) {
+        window.alert(res.message);
+      } else {
+        this.pushChatMessage({
+          playerId: 'system',
+          name: '🌐 Server',
+          text: res.message,
+          ts: Date.now(),
+          isSystem: true
+        });
+      }
+      this.syncStatus();
+    });
+
     this.nameBtn = document.createElement('button');
     this.nameBtn.type = 'button';
     this.nameBtn.title = 'Mở Hồ Sơ, Ảnh Đại Diện & Tài Khoản Supabase';
@@ -126,6 +150,7 @@ export class MultiplayerHUD {
     });
 
     bar.appendChild(this.statusEl);
+    bar.appendChild(this.serverBtn);
     bar.appendChild(this.nameBtn);
     bar.appendChild(chatToggleBtn);
 
@@ -167,6 +192,9 @@ export class MultiplayerHUD {
           ? 'Đang kết nối...'
           : 'Local';
     this.statusEl.textContent = `${dot} ${count} online · ${modeLabel}`;
+    const sv = this.client.getActiveServer();
+    this.serverBtn.textContent = `🌐 ${sv.shortLabel}`;
+    this.serverBtn.title = `${sv.label} · Click để chuyển Server`;
     const av = this.getAvatarUrl?.() ?? null;
     this.avatarThumb.innerHTML = '';
     if (av) {
