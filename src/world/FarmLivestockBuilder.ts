@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { TimeOfDay } from '../types';
 import { DetailedAnimal, FarmAnimalsFactory } from './FarmAnimalsBuilder';
+import { CoveFoliageVariant, createFoliageMassAsset } from './FoliageMassDecor';
+import { createPainterlyRockTexture, fbm3D } from './ProceduralArt';
 
 export interface FarmPenBoxCollider {
   cx: number;
@@ -298,12 +300,18 @@ export class FarmLivestockManager {
     sunGlow.position.set(0, 0.018, 3.0);
     this.parent.add(sunGlow);
 
-    // Subtle warm stepping-stone garden walkway down the central lane (x = 0, z = -10..14)
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe7dfd1, roughness: 0.88 });
-    for (let z = -9.5; z <= 13.5; z += 1.85) {
-      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.05, 10), stoneMat);
-      st.scale.set(1.25, 1, 0.82);
-      st.position.set(Math.sin(z * 1.3) * 0.28, 0.02, z);
+    // Textured natural garden stepping-stone walkway down the central lane (x = 0, z = -10..14)
+    const rockTex = createPainterlyRockTexture();
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: rockTex,
+      color: 0xe9e2d4,
+      roughness: 0.86
+    });
+    for (let z = -9.5; z <= 13.5; z += 1.75) {
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.60, 0.68, 0.06, 12), stoneMat);
+      st.scale.set(1.25 + Math.sin(z * 2.1) * 0.1, 1, 0.82 + Math.cos(z * 1.7) * 0.08);
+      st.position.set(Math.sin(z * 1.3) * 0.24, 0.022, z);
+      st.rotation.y = Math.sin(z * 3.1) * 0.35;
       st.receiveShadow = true;
       this.parent.add(st);
     }
@@ -734,19 +742,19 @@ export class FarmLivestockManager {
     atticGlow.position.set(0, 4.92, 2.60);
     cottage.add(atticFrame, atticGlow);
 
-    // Attached Windmill Tower + 4 Wooden-Lattice Cloth Sails
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 2.05, 6.4, 12), stuccoMat);
-    tower.position.set(-2.65, 3.2, 0.2);
+    // Attached Windmill Tower + 4 Wooden-Lattice Cloth Sails (positioned cleanly clear of cottage gable roof!)
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 2.05, 6.8, 12), stuccoMat);
+    tower.position.set(-3.35, 3.4, 1.25);
     tower.castShadow = true;
     const towerBand = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.62, 0.34, 12), trimWoodMat);
-    towerBand.position.set(-2.65, 5.5, 0.2);
+    towerBand.position.set(-3.35, 5.85, 1.25);
     const towerCap = new THREE.Mesh(new THREE.ConeGeometry(2.0, 1.9, 12), roofTileMat);
-    towerCap.position.set(-2.65, 7.35, 0.2);
+    towerCap.position.set(-3.35, 7.75, 1.25);
     towerCap.castShadow = true;
     cottage.add(tower, towerBand, towerCap);
 
     this.cottageWindmillHub = new THREE.Group();
-    this.cottageWindmillHub.position.set(-2.65, 5.2, 1.85);
+    this.cottageWindmillHub.position.set(-3.35, 5.65, 2.95);
     const hubCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.55, 12), darkWoodMat);
     hubCyl.rotation.x = Math.PI * 0.5;
     this.cottageWindmillHub.add(hubCyl);
@@ -876,70 +884,70 @@ export class FarmLivestockManager {
   }
 
   private buildGnarledTreesAndBoulders(): void {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x764f32, roughness: 0.92 });
-    const canopyLightMat = new THREE.MeshStandardMaterial({ color: 0x70c048, roughness: 0.84 });
-    const canopyMidMat = new THREE.MeshStandardMaterial({ color: 0x519e3c, roughness: 0.86 });
-    const canopyDeepMat = new THREE.MeshStandardMaterial({ color: 0x3b7a35, roughness: 0.88 });
-
-    const trunkPts = [
-      new THREE.Vector2(1.32, 0.0),
-      new THREE.Vector2(0.95, 0.65),
-      new THREE.Vector2(0.72, 1.8),
-      new THREE.Vector2(0.62, 3.2),
-      new THREE.Vector2(0.84, 4.2)
+    // Realistic GPU-wind-animated hero trees framing the Windmill Cottage & animal pens (100% clear of Barn, Hay Bales & all 7 pens!)
+    const heroTrees: [number, number, CoveFoliageVariant, number, number, boolean][] = [
+      [-15.2, -21.8, 'ghibli-cloud-oak', 8.2, 0, true],
+      [-9.8, -17.4, 'sakura-bonsai', 7.2, 0, true],
+      [15.4, -14.8, 'painterly-oak', 8.8, 0, true],
+      [30.5, -8.5, 'maple-autumn', 7.8, 0, false],
+      [30.8, 4.5, 'meadow-birch', 8.0, 0, false],
+      [-30.8, 4.5, 'painterly-oak', 7.8, 1, false],
+      [-24.4, -5.2, 'willow-hero', 8.2, 0, true]
     ];
-    const trunkGeo = new THREE.LatheGeometry(trunkPts, 12);
-
-    // Big ancient storybook trees framing the outer sanctuary perimeter (clear of all 7 pens!)
-    const treePositions: [number, number, number][] = [
-      [-16.5, -14.2, 1.32],
-      [-10.2, -16.2, 1.38],
-      [15.2, -14.2, 1.36],
-      [30.5, -8.5, 1.28],
-      [30.8, 4.5, 1.22],
-      [-30.8, 4.5, 1.24],
-      [-22.5, -5.5, 1.32]
-    ];
-    for (const [tx, tz, sc] of treePositions) {
-      const tr = new THREE.Group();
+    for (let i = 0; i < heroTrees.length; i++) {
+      const [tx, tz, variant, height, vIdx, isHero] = heroTrees[i];
+      const tr = createFoliageMassAsset(variant, vIdx, height, isHero);
       tr.position.set(tx, 0, tz);
-      tr.scale.setScalar(sc);
-      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-      trunk.castShadow = true;
-      trunk.receiveShadow = true;
-      tr.add(trunk);
-
-      const crownPuffs: [number, number, number, number, THREE.Material][] = [
-        [0, 5.2, 0, 2.5, canopyMidMat],
-        [-1.6, 4.5, 0.8, 1.85, canopyDeepMat],
-        [1.6, 4.7, -0.6, 1.9, canopyLightMat],
-        [0.2, 6.4, -0.3, 1.85, canopyLightMat],
-        [-0.9, 4.7, -1.3, 1.7, canopyDeepMat],
-        [1.1, 4.4, 1.2, 1.65, canopyMidMat]
-      ];
-      for (const [cx, cy, cz, r, mat] of crownPuffs) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), mat);
-        puff.position.set(cx, cy, cz);
-        puff.castShadow = true;
-        tr.add(puff);
-      }
+      tr.rotation.y = i * 1.37;
       this.parent.add(tr);
-      this.circleColliders.push({ x: tx, z: tz, r: 1.25 * sc });
+      this.circleColliders.push({ x: tx, z: tz, r: variant === 'willow-hero' ? 1.15 : 0.95 });
     }
 
-    const boulderMat = new THREE.MeshStandardMaterial({ color: 0xe2dfd6, roughness: 0.88 });
-    for (const [bx, bz, sx, sy, sz] of [
-      [-12.2, -11.5, 1.85, 0.82, 1.35],
-      [12.2, -11.8, 1.95, 0.92, 1.45]
-    ]) {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.0, 1), boulderMat);
+    // Sculpted mossy granite boulders with tucked ferns & hydrangeas flanking the North plaza
+    const rockTex = createPainterlyRockTexture();
+    const boulderMat = new THREE.MeshStandardMaterial({
+      map: rockTex,
+      color: 0xd8d5cb,
+      roughness: 0.90,
+      metalness: 0.04
+    });
+    const makeSculptedRock = (seed: number) => {
+      const geo = new THREE.IcosahedronGeometry(1.0, 2);
+      const pos = geo.attributes.position;
+      for (let k = 0; k < pos.count; k++) {
+        const vx = pos.getX(k);
+        const vy = pos.getY(k);
+        const vz = pos.getZ(k);
+        const n = fbm3D(vx * 1.6 + seed, vy * 1.6, vz * 1.6 - seed, 3);
+        const d = 0.84 + n * 0.34;
+        pos.setXYZ(k, vx * d, vy * d, vz * d);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    };
+    const boulderSpecs: [number, number, number, number, number][] = [
+      [-12.2, -11.5, 1.85, 0.86, 1.38],
+      [12.2, -11.8, 1.95, 0.94, 1.48]
+    ];
+    boulderSpecs.forEach(([bx, bz, sx, sy, sz], idx) => {
+      const rock = new THREE.Mesh(makeSculptedRock(idx * 7.3 + 2.1), boulderMat);
       rock.scale.set(sx, sy, sz);
       rock.position.set(bx, sy * 0.42, bz);
+      rock.rotation.y = idx * 1.8;
       rock.castShadow = true;
       rock.receiveShadow = true;
       this.parent.add(rock);
-      this.circleColliders.push({ x: bx, z: bz, r: Math.max(sx, sz) * 0.85 });
-    }
+      this.circleColliders.push({ x: bx, z: bz, r: Math.max(sx, sz) * 0.82 });
+
+      const fern = createFoliageMassAsset('fern-clump', idx % 2, 0.95, false);
+      fern.position.set(bx + (idx === 0 ? 1.55 : -1.55), 0, bz + 0.72);
+      fern.rotation.y = idx * 2.1;
+      this.parent.add(fern);
+
+      const hyd = createFoliageMassAsset('hydrangea-bush', idx % 2, 0.82, false);
+      hyd.position.set(bx + (idx === 0 ? -1.45 : 1.45), 0, bz + 0.55);
+      this.parent.add(hyd);
+    });
   }
 
   private buildSunbeamsAndFireflies(): void {
