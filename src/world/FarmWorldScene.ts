@@ -268,7 +268,7 @@ export class FarmWorldScene {
   }
 
   public getEntrySpawn(): { x: number; y: number; z: number; yaw: number } {
-    return { x: 0, y: 0, z: 15.8, yaw: Math.PI }; // Facing North (-Z) directly into the Storybook Pasture!
+    return { x: 0, y: 0, z: 16.5, yaw: Math.PI }; // Facing North (-Z) right down the central animal sanctuary lane!
   }
 
   public resolveMovement(
@@ -348,12 +348,12 @@ export class FarmWorldScene {
     ground.receiveShadow = true;
     this.group.add(ground);
 
-    // Cozy entry dirt path from Exit Gate (z=25) leading straight up to the Pasture Gate (z=11.5)
+    // Cozy entry dirt path from Exit Gate (z=25) leading up to the central animal sanctuary lane (z=13.5)
     const pathTex = createFarmPathTexture();
-    pathTex.repeat.set(1, 4);
+    pathTex.repeat.set(1, 3);
     const nsPathMat = new THREE.MeshStandardMaterial({ map: pathTex, roughness: 0.9 });
-    const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.08, 14.2), nsPathMat);
-    nsRoad.position.set(0, -0.02, 18.6);
+    const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.08, 12.0), nsPathMat);
+    nsRoad.position.set(0, -0.02, 19.6);
     nsRoad.receiveShadow = true;
     this.group.add(nsRoad);
   }
@@ -564,12 +564,12 @@ export class FarmWorldScene {
 
     const kinds: ('pumpkin' | 'cabbage' | 'wheat' | 'berry')[] = ['pumpkin', 'cabbage', 'wheat', 'berry'];
     const coords: [number, number][] = [
-      // South-West organic crop garden (framing entry left, clear of central pasture)
-      [-10.5, 16.0], [-15.5, 16.0], [-20.5, 16.0],
-      [-10.5, 20.5], [-15.5, 20.5], [-20.5, 20.5],
-      // South-East organic crop garden (framing entry right, clear of central pasture)
-      [10.5, 16.0], [15.5, 16.0], [20.5, 16.0],
-      [10.5, 20.5], [15.5, 20.5], [20.5, 20.5]
+      // South-West organic crop garden (clear 2.5m walkway south of Cow & Capybara pens)
+      [-10.5, 17.6], [-15.5, 17.6], [-20.5, 17.6],
+      [-10.5, 21.6], [-15.5, 21.6], [-20.5, 21.6],
+      // South-East organic crop garden (clear 2.5m walkway south of Pig & Bunny pens)
+      [10.5, 17.6], [15.5, 17.6], [20.5, 17.6],
+      [10.5, 21.6], [15.5, 21.6], [20.5, 21.6]
     ];
 
     coords.forEach(([cx, cz], idx) => {
