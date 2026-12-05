@@ -14,6 +14,23 @@ interface FarmCircleCollider {
   r: number;
 }
 
+interface FarmAnimal {
+  group: THREE.Group;
+  kind: 'cow' | 'pig' | 'chicken' | 'sheep';
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  targetX: number;
+  targetZ: number;
+  speed: number;
+  pauseTimer: number;
+  phase: number;
+  head?: THREE.Object3D;
+  tail?: THREE.Object3D;
+  legs: THREE.Object3D[];
+}
+
 function createFarmPathTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -97,6 +114,7 @@ export class FarmWorldScene {
   public readonly group = new THREE.Group();
   private readonly boxColliders: FarmBoxCollider[] = [];
   private readonly circleColliders: FarmCircleCollider[] = [];
+  private readonly animals: FarmAnimal[] = [];
   private windmillHub!: THREE.Group;
   private exitPortalRing!: THREE.Mesh;
   private hemiLight!: THREE.HemisphereLight;
@@ -121,6 +139,7 @@ export class FarmWorldScene {
     this.buildWindmill();
     this.buildMarketStallAndWell();
     this.buildCropFields();
+    this.buildLivestockPens();
     this.buildOrchardAndFences();
   }
 
@@ -144,6 +163,7 @@ export class FarmWorldScene {
       const pulse = 1 + Math.sin(elapsed * 3.4) * 0.06;
       this.exitPortalRing.scale.set(pulse, pulse, 1);
     }
+    this.updateAnimals(dt, elapsed);
     this.updateAtmosphere(dt, tod, weather, focusPos, scene);
   }
 
@@ -279,7 +299,7 @@ export class FarmWorldScene {
       }
     }
 
-    const onRoad = Math.abs(rx) <= 2.3 || (Math.abs(rz - 2.0) <= 2.1 && Math.abs(rx) <= 22.0);
+    const onRoad = Math.abs(rx) <= 2.3 || (Math.abs(rz - 2.0) <= 2.1 && Math.abs(rx) <= 28.0);
     return { x: rx, z: rz, height: 0, surface: onRoad ? 'sand' : 'grass' };
   }
 
@@ -318,9 +338,9 @@ export class FarmWorldScene {
     this.group.add(nsRoad);
 
     const ewPathTex = createFarmPathTexture();
-    ewPathTex.repeat.set(1, 12);
+    ewPathTex.repeat.set(1, 14);
     const ewPathMat = new THREE.MeshStandardMaterial({ map: ewPathTex, roughness: 0.9 });
-    const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(46, 0.075, 4.0), ewPathMat);
+    const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(56, 0.075, 4.0), ewPathMat);
     ewRoad.position.set(0, -0.022, 2.0);
     ewRoad.receiveShadow = true;
     this.group.add(ewRoad);
@@ -599,17 +619,628 @@ export class FarmWorldScene {
     });
   }
 
+  private updateAnimals(dt: number, elapsed: number): void {
+    const safeDt = Math.min(dt, 0.05);
+    for (const a of this.animals) {
+      if (a.pauseTimer > 0) {
+        a.pauseTimer -= safeDt;
+        // Gentle idle grazing / pecking animation
+        if (a.head) {
+          if (a.kind === 'chicken') {
+            a.head.rotation.x = 0.25 + Math.max(0, Math.sin(elapsed * 7.5 + a.phase)) * 0.48;
+          } else {
+            a.head.rotation.x = 0.28 + Math.sin(elapsed * 2.1 + a.phase) * 0.14;
+          }
+        }
+        if (a.tail) {
+          a.tail.rotation.z = Math.sin(elapsed * 4.2 + a.phase) * 0.25;
+        }
+        for (const leg of a.legs) {
+          leg.rotation.x *= 0.85;
+        }
+        a.group.position.y = 0;
+        if (a.pauseTimer <= 0) {
+          a.targetX = a.minX + Math.random() * (a.maxX - a.minX);
+          a.targetZ = a.minZ + Math.random() * (a.maxZ - a.minZ);
+        }
+        continue;
+      }
+
+      const dx = a.targetX - a.group.position.x;
+      const dz = a.targetZ - a.group.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.22) {
+        a.pauseTimer = 1.6 + Math.random() * 2.8;
+        continue;
+      }
+
+      const desiredYaw = Math.atan2(dx, dz);
+      let diff = desiredYaw - a.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      a.group.rotation.y += diff * Math.min(1, safeDt * 5.2);
+
+      const step = Math.min(dist, a.speed * safeDt);
+      a.group.position.x += (dx / dist) * step;
+      a.group.position.z += (dz / dist) * step;
+
+      const strideFreq = a.kind === 'chicken' ? 13.0 : a.kind === 'pig' ? 9.5 : 6.8;
+      const swing = Math.sin(elapsed * strideFreq + a.phase);
+      if (a.legs.length >= 4) {
+        a.legs[0].rotation.x = swing * 0.42;
+        a.legs[1].rotation.x = -swing * 0.42;
+        a.legs[2].rotation.x = -swing * 0.42;
+        a.legs[3].rotation.x = swing * 0.42;
+      } else if (a.legs.length === 2) {
+        a.legs[0].rotation.x = swing * 0.55;
+        a.legs[1].rotation.x = -swing * 0.55;
+      }
+      if (a.head) {
+        a.head.rotation.x = Math.sin(elapsed * strideFreq * 0.5 + a.phase) * 0.08;
+      }
+      if (a.tail) {
+        a.tail.rotation.z = Math.sin(elapsed * 5.5 + a.phase) * 0.32;
+      }
+      a.group.position.y = a.kind === 'chicken' || a.kind === 'sheep' ? Math.abs(swing) * 0.05 : Math.abs(swing) * 0.025;
+    }
+  }
+
+  private buildLivestockPens(): void {
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x7a4e2d, roughness: 0.85 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x9b6b3e, roughness: 0.82 });
+    const roofRedMat = new THREE.MeshStandardMaterial({ color: 0xb8382c, roughness: 0.68 });
+    const roofWoodMat = new THREE.MeshStandardMaterial({ color: 0x8d5524, roughness: 0.78 });
+    const strawMat = new THREE.MeshStandardMaterial({ color: 0xdcb45a, roughness: 0.92 });
+    const troughWoodMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.86 });
+    const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25 });
+    const mudMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.96 });
+    const dirtPadMat = new THREE.MeshStandardMaterial({ color: 0xb59163, roughness: 0.95 });
+
+    const buildPenShell = (opts: {
+      cx: number;
+      cz: number;
+      w: number;
+      d: number;
+      gateSide: 'south' | 'north' | 'west';
+      title: string;
+      subtitle: string;
+      signBg: string;
+      signBorder: string;
+      groundMat: THREE.Material;
+    }) => {
+      const { cx, cz, w, d, gateSide, title, subtitle, signBg, signBorder, groundMat } = opts;
+      const hx = w * 0.5;
+      const hz = d * 0.5;
+      const gateHalf = 1.35;
+
+      // Ground bedding pad inside the pen
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(w - 0.25, 0.05, d - 0.25), groundMat);
+      pad.position.set(cx, 0.012, cz);
+      pad.receiveShadow = true;
+      this.group.add(pad);
+
+      const addFenceSegment = (x1: number, z1: number, x2: number, z2: number) => {
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.2) return;
+        const mx = (x1 + x2) * 0.5;
+        const mz = (z1 + z2) * 0.5;
+        const yaw = Math.atan2(dx, dz);
+
+        for (const ry of [0.42, 0.88]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, len), railMat);
+          rail.position.set(mx, ry, mz);
+          rail.rotation.y = yaw;
+          rail.castShadow = true;
+          this.group.add(rail);
+        }
+
+        const posts = Math.max(2, Math.round(len / 2.2) + 1);
+        for (let i = 0; i < posts; i++) {
+          const t = i / (posts - 1);
+          const px = x1 + dx * t;
+          const pz = z1 + dz * t;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.18, 0.18), postMat);
+          post.position.set(px, 0.59, pz);
+          post.castShadow = true;
+          this.group.add(post);
+        }
+
+        // Collider along fence segment
+        if (Math.abs(dx) >= Math.abs(dz)) {
+          this.boxColliders.push({ cx: mx, cz: mz, hx: len * 0.5 + 0.08, hz: 0.18 });
+        } else {
+          this.boxColliders.push({ cx: mx, cz: mz, hx: 0.18, hz: len * 0.5 + 0.08 });
+        }
+      };
+
+      // North wall (z = cz - hz)
+      if (gateSide === 'north') {
+        addFenceSegment(cx - hx, cz - hz, cx - gateHalf, cz - hz);
+        addFenceSegment(cx + gateHalf, cz - hz, cx + hx, cz - hz);
+      } else {
+        addFenceSegment(cx - hx, cz - hz, cx + hx, cz - hz);
+      }
+
+      // South wall (z = cz + hz)
+      if (gateSide === 'south') {
+        addFenceSegment(cx - hx, cz + hz, cx - gateHalf, cz + hz);
+        addFenceSegment(cx + gateHalf, cz + hz, cx + hx, cz + hz);
+      } else {
+        addFenceSegment(cx - hx, cz + hz, cx + hx, cz + hz);
+      }
+
+      // West wall (x = cx - hx)
+      if (gateSide === 'west') {
+        addFenceSegment(cx - hx, cz - hz, cx - hx, cz - gateHalf);
+        addFenceSegment(cx - hx, cz + gateHalf, cx - hx, cz + hz);
+      } else {
+        addFenceSegment(cx - hx, cz - hz, cx - hx, cz + hz);
+      }
+
+      // East wall (x = cx + hx)
+      addFenceSegment(cx + hx, cz - hz, cx + hx, cz + hz);
+
+      // Overhead wooden gate arch + signboard
+      const arch = new THREE.Group();
+      if (gateSide === 'south') {
+        arch.position.set(cx, 0, cz + hz);
+      } else if (gateSide === 'north') {
+        arch.position.set(cx, 0, cz - hz);
+        arch.rotation.y = Math.PI;
+      } else {
+        arch.position.set(cx - hx, 0, cz);
+        arch.rotation.y = -Math.PI * 0.5;
+      }
+      for (const gx of [-gateHalf, gateHalf]) {
+        const gp = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 2.85, 8), postMat);
+        gp.position.set(gx, 1.42, 0);
+        gp.castShadow = true;
+        arch.add(gp);
+      }
+      const topBeam = new THREE.Mesh(new THREE.BoxGeometry(gateHalf * 2 + 0.65, 0.22, 0.24), postMat);
+      topBeam.position.set(0, 2.82, 0);
+      topBeam.castShadow = true;
+      arch.add(topBeam);
+
+      const signTex = createSignboardTexture(title, subtitle, signBg, signBorder);
+      const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+      const signFront = new THREE.Mesh(new THREE.PlaneGeometry(2.85, 0.72), signMat);
+      signFront.position.set(0, 2.95, 0.14);
+      const signBack = new THREE.Mesh(new THREE.PlaneGeometry(2.85, 0.72), signMat);
+      signBack.position.set(0, 2.95, -0.14);
+      signBack.rotation.y = Math.PI;
+      arch.add(signFront, signBack);
+      this.group.add(arch);
+    };
+
+    const addTrough = (x: number, z: number, rotY: number, isWater: boolean) => {
+      const tg = new THREE.Group();
+      tg.position.set(x, 0, z);
+      tg.rotation.y = rotY;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.45, 0.68), troughWoodMat);
+      box.position.y = 0.225;
+      box.castShadow = true;
+      const fill = new THREE.Mesh(
+        new THREE.BoxGeometry(1.55, 0.14, 0.5),
+        isWater ? waterMat : strawMat
+      );
+      fill.position.y = 0.41;
+      tg.add(box, fill);
+      this.group.add(tg);
+    };
+
+    const addShelter = (x: number, z: number, w: number, d: number, h: number, roofMat: THREE.Material) => {
+      const sh = new THREE.Group();
+      sh.position.set(x, 0, z);
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.16), postMat);
+      backWall.position.set(0, h * 0.5, -d * 0.5 + 0.08);
+      backWall.castShadow = true;
+      sh.add(backWall);
+
+      for (const sx of [-w * 0.5 + 0.12, w * 0.5 - 0.12]) {
+        for (const sz of [-d * 0.5 + 0.12, d * 0.5 - 0.12]) {
+          const p = new THREE.Mesh(new THREE.BoxGeometry(0.18, h, 0.18), postMat);
+          p.position.set(sx, h * 0.5, sz);
+          p.castShadow = true;
+          sh.add(p);
+        }
+      }
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.16, d + 0.55), roofMat);
+      roof.position.set(0, h + 0.12, 0.05);
+      roof.rotation.x = 0.14;
+      roof.castShadow = true;
+      sh.add(roof);
+
+      const bedding = new THREE.Mesh(new THREE.BoxGeometry(w - 0.3, 0.08, d - 0.3), strawMat);
+      bedding.position.set(0, 0.05, 0);
+      sh.add(bedding);
+      this.group.add(sh);
+      this.boxColliders.push({ cx: x, cz: z - d * 0.5 + 0.12, hx: w * 0.5, hz: 0.24 });
+    };
+
+    // ---------------------------------------------------------
+    // 1. 🐄 CHUỒNG BÒ SỮA (Cow Pen) — West-North Pasture (-24, -5)
+    // ---------------------------------------------------------
+    buildPenShell({
+      cx: -24.0,
+      cz: -5.0,
+      w: 10.0,
+      d: 9.0,
+      gateSide: 'south',
+      title: '🐄 CHUỒNG BÒ SỮA',
+      subtitle: 'DAIRY COW PASTURE',
+      signBg: '#1e3a5f',
+      signBorder: '#fde047',
+      groundMat: dirtPadMat
+    });
+    addShelter(-24.0, -7.8, 5.2, 2.4, 2.25, roofRedMat);
+    addTrough(-20.4, -7.4, Math.PI * 0.5, false);
+    addTrough(-27.6, -7.4, Math.PI * 0.5, true);
+    for (const [ax, az] of [[-25.8, -3.2], [-22.4, -4.4], [-24.2, -2.0]]) {
+      this.spawnCow(ax, az, -27.8, -20.2, -6.0, -1.6);
+    }
+
+    // ---------------------------------------------------------
+    // 2. 🐔 CHUỒNG GÀ (Chicken Coop) — East-North Pasture (26.5, -5.5)
+    // ---------------------------------------------------------
+    buildPenShell({
+      cx: 26.5,
+      cz: -5.5,
+      w: 8.4,
+      d: 8.4,
+      gateSide: 'south',
+      title: '🐔 CHUỒNG GÀ',
+      subtitle: 'FREE-RANGE CHICKEN COOP',
+      signBg: '#9a3412',
+      signBorder: '#fde047',
+      groundMat: dirtPadMat
+    });
+    // Raised wooden coop house inside Chicken Coop
+    const coopHouse = new THREE.Group();
+    coopHouse.position.set(26.5, 0, -8.0);
+    const coopBody = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.55, 2.0), railMat);
+    coopBody.position.y = 1.25;
+    coopBody.castShadow = true;
+    const coopRoof = new THREE.Mesh(new THREE.ConeGeometry(2.35, 1.15, 4), roofRedMat);
+    coopRoof.rotation.y = Math.PI * 0.25;
+    coopRoof.position.y = 2.58;
+    coopRoof.castShadow = true;
+    const coopDoor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.08), new THREE.MeshStandardMaterial({ color: 0x3b2414 }));
+    coopDoor.position.set(0, 0.88, 1.01);
+    const coopRamp = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 1.35), postMat);
+    coopRamp.position.set(0, 0.34, 1.52);
+    coopRamp.rotation.x = 0.42;
+    for (const lx of [-1.4, 1.4]) {
+      for (const lz of [-0.8, 0.8]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.55, 0.16), postMat);
+        leg.position.set(lx, 0.27, lz);
+        coopHouse.add(leg);
+      }
+    }
+    coopHouse.add(coopBody, coopRoof, coopDoor, coopRamp);
+    this.group.add(coopHouse);
+    this.boxColliders.push({ cx: 26.5, cz: -8.0, hx: 1.75, hz: 1.15 });
+    addTrough(29.4, -4.8, Math.PI * 0.5, false);
+
+    for (let i = 0; i < 6; i++) {
+      const cx = 23.8 + (i % 3) * 2.5;
+      const cz = -5.6 + Math.floor(i / 3) * 2.2;
+      this.spawnChicken(cx, cz, 23.2, 29.5, -6.2, -2.2, i === 0);
+    }
+
+    // ---------------------------------------------------------
+    // 3. 🐷 CHUỒNG HEO (Pig Pen) — East-South Pasture (26.5, 9.5)
+    // ---------------------------------------------------------
+    buildPenShell({
+      cx: 26.5,
+      cz: 9.5,
+      w: 8.4,
+      d: 8.4,
+      gateSide: 'north',
+      title: '🐷 CHUỒNG HEO',
+      subtitle: 'SUNNY PIGGY PEN',
+      signBg: '#9d174d',
+      signBorder: '#fde047',
+      groundMat: dirtPadMat
+    });
+    // Cozy mud bath patch in Pig Pen
+    const mudPatch = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.2, 0.06, 16), mudMat);
+    mudPatch.position.set(25.2, 0.03, 9.2);
+    mudPatch.receiveShadow = true;
+    this.group.add(mudPatch);
+    addShelter(26.5, 12.1, 4.4, 2.1, 1.85, roofWoodMat);
+    addTrough(29.4, 8.8, Math.PI * 0.5, false);
+    addTrough(23.6, 8.8, Math.PI * 0.5, true);
+
+    for (const [px, pz] of [[24.8, 8.4], [27.6, 8.2], [25.6, 10.2], [28.0, 10.0]]) {
+      this.spawnPig(px, pz, 23.4, 29.4, 6.4, 10.6);
+    }
+
+    // ---------------------------------------------------------
+    // 4. 🐑 CHUỒNG CỪU (Sheep Pen) — North-East Meadow (8.8, -24.5)
+    // ---------------------------------------------------------
+    buildPenShell({
+      cx: 8.8,
+      cz: -24.5,
+      w: 10.0,
+      d: 8.4,
+      gateSide: 'west',
+      title: '🐑 CHUỒNG CỪU',
+      subtitle: 'FLUFFY SHEEP MEADOW',
+      signBg: '#166534',
+      signBorder: '#fde047',
+      groundMat: new THREE.MeshStandardMaterial({ color: 0x7bc25c, roughness: 0.92 })
+    });
+    addShelter(11.6, -26.8, 3.8, 2.2, 1.95, roofWoodMat);
+    addTrough(6.6, -27.4, 0, false);
+    addTrough(6.6, -21.6, 0, true);
+
+    for (const [sx, sz] of [[6.4, -24.8], [8.8, -23.4], [10.4, -24.6], [7.6, -25.8]]) {
+      this.spawnSheep(sx, sz, 5.0, 12.4, -26.8, -21.6);
+    }
+  }
+
+  private spawnCow(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78 });
+    const blackMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.72 });
+    const hornMat = new THREE.MeshStandardMaterial({ color: 0xe5d3b3, roughness: 0.65 });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.76, 1.48), whiteMat);
+    body.position.set(0, 0.96, 0);
+    body.castShadow = true;
+    g.add(body);
+
+    // Classic dairy cow black patches
+    const spot1 = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.38, 0.52), blackMat);
+    spot1.position.set(0, 1.06, -0.22);
+    const spot2 = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.34, 0.42), blackMat);
+    spot2.position.set(0, 0.88, 0.36);
+    g.add(spot1, spot2);
+
+    const head = new THREE.Group();
+    head.position.set(0, 1.18, 0.82);
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.48, 0.56), whiteMat);
+    skull.castShadow = true;
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.22), snoutMat);
+    snout.position.set(0, -0.09, 0.32);
+    for (const ex of [-0.24, 0.24]) {
+      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.12), blackMat);
+      ear.position.set(ex * 1.4, 0.14, -0.05);
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 6), hornMat);
+      horn.position.set(ex * 0.82, 0.30, -0.06);
+      horn.rotation.z = ex > 0 ? -0.35 : 0.35;
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.04), blackMat);
+      eye.position.set(ex * 0.75, 0.08, 0.28);
+      head.add(ear, horn, eye);
+    }
+    head.add(skull, snout);
+    g.add(head);
+
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 0.08), blackMat);
+    tail.position.set(0, 0.86, -0.78);
+    g.add(tail);
+
+    const legs: THREE.Object3D[] = [];
+    for (const [lx, lz] of [[-0.28, 0.50], [0.28, 0.50], [-0.28, -0.50], [0.28, -0.50]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.18), whiteMat);
+      leg.position.set(lx, 0.31, lz);
+      leg.castShadow = true;
+      g.add(leg);
+      legs.push(leg);
+    }
+
+    this.group.add(g);
+    this.animals.push({
+      group: g,
+      kind: 'cow',
+      minX, maxX, minZ, maxZ,
+      targetX: x, targetZ: z,
+      speed: 0.75,
+      pauseTimer: Math.random() * 2.5,
+      phase: Math.random() * Math.PI * 2,
+      head, tail, legs
+    });
+  }
+
+  private spawnPig(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xf4a4b8, roughness: 0.72 });
+    const snoutMat = new THREE.MeshStandardMaterial({ color: 0xec7c98, roughness: 0.68 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.52, 0.96), pinkMat);
+    body.position.set(0, 0.54, 0);
+    body.castShadow = true;
+    g.add(body);
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.64, 0.56);
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.40, 0.42), pinkMat);
+    skull.castShadow = true;
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.16), snoutMat);
+    snout.position.set(0, -0.05, 0.24);
+    for (const ex of [-0.18, 0.18]) {
+      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.08), snoutMat);
+      ear.position.set(ex * 1.15, 0.22, 0.0);
+      ear.rotation.z = ex > 0 ? -0.35 : 0.35;
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.04), darkMat);
+      eye.position.set(ex * 0.78, 0.06, 0.21);
+      head.add(ear, eye);
+    }
+    head.add(skull, snout);
+    g.add(head);
+
+    const tail = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.028, 6, 10), snoutMat);
+    tail.position.set(0, 0.62, -0.52);
+    g.add(tail);
+
+    const legs: THREE.Object3D[] = [];
+    for (const [lx, lz] of [[-0.20, 0.30], [0.20, 0.30], [-0.20, -0.30], [0.20, -0.30]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.30, 0.14), pinkMat);
+      leg.position.set(lx, 0.15, lz);
+      leg.castShadow = true;
+      g.add(leg);
+      legs.push(leg);
+    }
+
+    this.group.add(g);
+    this.animals.push({
+      group: g,
+      kind: 'pig',
+      minX, maxX, minZ, maxZ,
+      targetX: x, targetZ: z,
+      speed: 0.95,
+      pauseTimer: Math.random() * 2.2,
+      phase: Math.random() * Math.PI * 2,
+      head, tail, legs
+    });
+  }
+
+  private spawnChicken(
+    x: number,
+    z: number,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    isRooster: boolean
+  ): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: isRooster ? 0xf59e0b : 0xfefce8,
+      roughness: 0.78
+    });
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: isRooster ? 0xb45309 : 0xe7e5e4,
+      roughness: 0.8
+    });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 });
+    const beakMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.42), bodyMat);
+    body.position.set(0, 0.32, 0);
+    body.castShadow = true;
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.28), wingMat);
+    wingL.position.set(-0.18, 0.32, -0.02);
+    const wingR = wingL.clone();
+    wingR.position.x = 0.18;
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.14), wingMat);
+    tail.position.set(0, 0.44, -0.22);
+    tail.rotation.x = -0.35;
+    g.add(body, wingL, wingR, tail);
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.48, 0.20);
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.20, 0.20), bodyMat);
+    const comb = new THREE.Mesh(new THREE.BoxGeometry(0.05, isRooster ? 0.14 : 0.08, 0.14), redMat);
+    comb.position.set(0, 0.13, 0.01);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.13, 4), beakMat);
+    beak.rotation.x = Math.PI * 0.5;
+    beak.position.set(0, -0.01, 0.14);
+    for (const ex of [-0.10, 0.10]) {
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 0.03), darkMat);
+      eye.position.set(ex, 0.03, 0.05);
+      head.add(eye);
+    }
+    head.add(skull, comb, beak);
+    g.add(head);
+
+    const legs: THREE.Object3D[] = [];
+    for (const lx of [-0.08, 0.08]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.18, 0.04), beakMat);
+      leg.position.set(lx, 0.09, 0.02);
+      g.add(leg);
+      legs.push(leg);
+    }
+
+    this.group.add(g);
+    this.animals.push({
+      group: g,
+      kind: 'chicken',
+      minX, maxX, minZ, maxZ,
+      targetX: x, targetZ: z,
+      speed: 1.15,
+      pauseTimer: Math.random() * 1.8,
+      phase: Math.random() * Math.PI * 2,
+      head, tail, legs
+    });
+  }
+
+  private spawnSheep(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const woolMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.92 });
+    const faceMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.82 });
+
+    // Fluffy cloud-like wool body
+    const core = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.64, 1.06), woolMat);
+    core.position.set(0, 0.72, 0);
+    core.castShadow = true;
+    const puffTop = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 0), woolMat);
+    puffTop.scale.set(1.05, 0.82, 1.25);
+    puffTop.position.set(0, 0.82, 0);
+    g.add(core, puffTop);
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.82, 0.64);
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.42), faceMat);
+    skull.castShadow = true;
+    const crownWool = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.28), woolMat);
+    crownWool.position.set(0, 0.18, -0.04);
+    for (const ex of [-0.22, 0.22]) {
+      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.10), faceMat);
+      ear.position.set(ex, 0.06, -0.04);
+      ear.rotation.z = ex > 0 ? -0.3 : 0.3;
+      head.add(ear);
+    }
+    head.add(skull, crownWool);
+    g.add(head);
+
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.20, 0.18), woolMat);
+    tail.position.set(0, 0.72, -0.58);
+    g.add(tail);
+
+    const legs: THREE.Object3D[] = [];
+    for (const [lx, lz] of [[-0.22, 0.34], [0.22, 0.34], [-0.22, -0.34], [0.22, -0.34]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.44, 0.12), faceMat);
+      leg.position.set(lx, 0.22, lz);
+      leg.castShadow = true;
+      g.add(leg);
+      legs.push(leg);
+    }
+
+    this.group.add(g);
+    this.animals.push({
+      group: g,
+      kind: 'sheep',
+      minX, maxX, minZ, maxZ,
+      targetX: x, targetZ: z,
+      speed: 0.85,
+      pauseTimer: Math.random() * 2.5,
+      phase: Math.random() * Math.PI * 2,
+      head, tail, legs
+    });
+  }
+
   private buildOrchardAndFences(): void {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x3f8f3d, roughness: 0.82 });
     const appleMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
     const fenceMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.84 });
 
-    // Orchard fruit trees framing the farm perimeter
+    // Orchard fruit trees framing the outer farm perimeter (clear of livestock pens)
     const treePts: [number, number][] = [
-      [-26, -24], [-18, -26], [-8, -26], [6, -26], [18, -26], [26, -24],
-      [-27, -8], [-27, 4], [-27, 16], [27, -8], [27, 4], [27, 16],
-      [-24, 24], [-12, 24], [12, 24], [24, 24]
+      [-31, -30], [-20, -31], [-8, -31], [19, -31], [31, -30],
+      [-32, -16], [-32, 6], [-32, 18], [32.5, -16], [32.5, 2], [32.5, 18],
+      [-26, 24], [-12, 24], [12, 24], [26, 24]
     ];
     for (const [tx, tz] of treePts) {
       const tr = new THREE.Group();
